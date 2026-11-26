@@ -1,0 +1,50 @@
+# Secrets — never commit
+.env
+.env.*
+!.env.example
+secrets/
+**/secrets/
+*.pem
+*.key
+*.p12
+*.pfx
+credentials.json
+**/credentials*.json
+*.token
+*.secret
+
+# Node / frontend
+node_modules/
+.pnpm-store/
+.npm/
+.yarn/*
+!.yarn/patches
+!.yarn/plugins
+!.yarn/releases
+!.yarn/sdks
+!.yarn/versions
+
+# Rust / Tauri
+target/
+src-tauri/target/
+
+# Build outputs
+dist/
+dist-ssr/
+build/
+out/
+coverage/
+.turbo/
+.vite/
+.cache/
+*.local
+
+# OS / editor
+.DS_Store
+Thumbs.db
+Desktop.ini
+*.swp
+*~
+
+# Local scratch
+.inbox-scratch/
