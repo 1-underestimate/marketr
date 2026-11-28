@@ -1,4 +1,6 @@
-# Market-Editor
+# Marktr（仮称）
+
+アプリ名は仮。作業フォルダ名は `Market-Editor`、GitHub リポジトリは `1-underestimate/marketr`（private）。
 
 ローカル優先の軽いデスクトップアプリ。調べたページをボードにクリップして、短い動画やブランドコンテンツの脚本・絵コンテに落とす。
 
@@ -8,7 +10,7 @@ Zed のように軽く、Obsidian 互換の Markdown メモ、ホワイトボー
 
 `C:\Users\Spla2\minecraft_geek_hacking\GeekEd\AgentFarm\projects\Market-Editor`
 
-x-brand の世界観作りで自分用に使いながら（ドッグフード）、X で制作過程を公開して反応を見る。
+特定の案件に縛られない汎用のマーケティングアプリとして作る。実際のマーケ作業で自分用に使いながら（ドッグフード）、X で制作過程を公開して反応を見る。
 
 ## まず読むもの
 
