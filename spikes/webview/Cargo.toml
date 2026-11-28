@@ -1,0 +1,42 @@
+[package]
+name = "webview-spike"
+description = "Throwaway spike: web pages inside GPUI tiling panes on Windows."
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Standalone: not part of the main workspace; builds into its own ./target.
+[workspace]
+
+[dependencies]
+gpui-kit = "0.11"
+gpui-webview = "0.11"
+# Same wry fork and versions gpui-webview 0.11 builds on.
+wry = { package = "lb-wry", version = "0.53.3" }
+webview2-com = "0.38"
+windows-core = "0.61"
+raw-window-handle = "0.6"
+png = "0.18"
+
+[dependencies.windows]
+version = "0.61"
+features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Storage_Xps",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_Memory",
+    "Win32_System_ProcessStatus",
+    "Win32_System_Threading",
+    "Win32_UI_HiDpi",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_UI_Input_KeyboardAndMouse",
+]
+
+[profile.dev]
+opt-level = 1
+
+[profile.release]
+debug = false

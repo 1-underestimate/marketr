@@ -1,0 +1,859 @@
+//! The look of the shell in one place: sizes, radii, gaps, colours and the
+//! theme install. Change a number here and rebuild to see it.
+//!
+//! Colours live in the theme config (see `DARK_ACCENT` and `DARK_SURFACES`),
+//! so library components and the shell's own chrome read the same values and
+//! a light/dark switch reloads them. The shell reads surfaces through
+//! `canvas`, `card` and `strip` below.
+
+use std::rc::Rc;
+
+use gpui_kit::base::{ResizeHandleContext, ResizeHandleRenderer, ResizeHandleState};
+use gpui_kit::component::{ActiveTheme as _, Theme, ThemeConfig, ThemeMode, ThemeRegistry};
+use gpui_kit::*;
+
+// Window at startup.
+pub const WINDOW_WIDTH: f32 = 1440.;
+pub const WINDOW_HEIGHT: f32 = 900.;
+/// The window cannot get smaller than this, so the menus, the window
+/// buttons and the navigation rail always fit.
+pub const WINDOW_MIN_WIDTH: f32 = 760.;
+pub const WINDOW_MIN_HEIGHT: f32 = 500.;
+
+// Theme radii: controls (buttons, inputs, menus rows) and large surfaces
+// (dialogs, popovers). Rounded pills use the theme's "full" radius.
+pub const THEME_RADIUS: usize = 10;
+pub const THEME_RADIUS_LG: usize = 14;
+/// Radius that turns any small control into a pill.
+pub const PILL_RADIUS: f32 = 999.;
+/// Thickness of divider lines in the navigation rail.
+pub const HAIRLINE: f32 = 1.;
+
+// Title bar (menus left, product name right) and status bar.
+pub const TITLE_BAR_HEIGHT: f32 = 38.;
+pub const TITLE_BAR_GAP: f32 = 8.;
+pub const STATUS_BAR_HEIGHT: f32 = 26.;
+pub const STATUS_DOT: f32 = 6.;
+/// Between the status dot and the section name.
+pub const STATUS_GAP: f32 = 6.;
+
+// Navigation rail (left). Collapsed: a column of icons with tooltips.
+// Expanded: one row per entry with its icon and name. The icons keep their
+// place between the two, so the toggle and every entry stay under the hand.
+/// Width when collapsed: one entry plus an even inset on each side.
+pub const NAV_WIDTH: f32 = 44.;
+/// Width when expanded: room for the longest view name.
+pub const NAV_EXPANDED_WIDTH: f32 = 184.;
+pub const NAV_PADDING_Y: f32 = 8.;
+/// Height of every entry; collapsed, its width too.
+pub const NAV_ENTRY_SIZE: f32 = 32.;
+pub const NAV_ICON_SIZE: f32 = 16.;
+pub const NAV_ENTRY_GAP: f32 = 4.;
+pub const NAV_ENTRY_RADIUS: f32 = 10.;
+/// Between an entry's icon and its name.
+pub const NAV_LABEL_GAP: f32 = 10.;
+/// Divider ends held back from the entry edges (20px long when collapsed).
+pub const NAV_DIVIDER_INSET: f32 = 6.;
+/// Fill of the active view's entry on hover and press; at rest the button
+/// library tints it at 20%.
+pub const ACTIVE_ENTRY_HOVER_ALPHA: f32 = 0.28;
+pub const ACTIVE_ENTRY_PRESS_ALPHA: f32 = 0.36;
+
+// Floating cards (panes and the sidebar) and the gaps between them.
+pub const GAP: f32 = 8.;
+pub const CARD_RADIUS: f32 = 12.;
+pub const CARD_BORDER: f32 = 1.;
+/// Opacity of the orange border around the focused pane; below the lit tab,
+/// so the tab leads and the border supports it.
+pub const FOCUS_BORDER_ALPHA: f32 = 0.6;
+
+// Sidebar.
+pub const SIDEBAR_WIDTH: f32 = 240.;
+pub const SIDEBAR_MIN_WIDTH: f32 = 160.;
+pub const SIDEBAR_MAX_WIDTH: f32 = 480.;
+pub const SIDEBAR_HEADER_HEIGHT: f32 = 32.;
+pub const SIDEBAR_HEADER_PADDING_X: f32 = 14.;
+/// Inset of the tree inside its card; keeps rows clear of the round corners.
+pub const SIDEBAR_PADDING: f32 = 6.;
+pub const TREE_INDENT: f32 = 14.;
+pub const TREE_ROW_INSET: f32 = 10.;
+/// Between a tree row's icon and its name.
+pub const TREE_ICON_GAP: f32 = 8.;
+pub const ROW_RADIUS: f32 = 8.;
+
+// Section row: one filled chip per section, floating on the canvas above
+// the pane cards. Solid, pill-shaped and detached, so they never read as the
+// pane tabs below, which are attached to their cards and textured. The
+// current section is filled orange; the others a neutral grey.
+/// Height of the row; matches the sidebar header, so the chips sit level
+/// with the workspace title.
+pub const SECTION_ROW_HEIGHT: f32 = 32.;
+/// Height of a chip; the rest of the row is air above and below it.
+pub const SECTION_TAB_HEIGHT: f32 = 26.;
+pub const SECTION_TAB_PADDING_RIGHT: f32 = 12.;
+pub const SECTION_TAB_GAP: f32 = 6.;
+/// Between the number badge and the name.
+pub const SECTION_TAB_LABEL_GAP: f32 = 7.;
+/// Tabs shrink (the name ellipsizes) down to this when the row is full:
+/// a circle around the number badge, so all nine fit at the minimum window
+/// width.
+pub const SECTION_TAB_MIN_WIDTH: f32 = SECTION_TAB_HEIGHT;
+pub const SECTION_TAB_MAX_WIDTH: f32 = 200.;
+/// The number badge: a circle concentric with the chip's round left end.
+pub const SECTION_BADGE_SIZE: f32 = 18.;
+/// Drop ring around a chip while a pane tab is dragged over it: its gap to
+/// the chip and its width. Outside the chip, so it shows on the orange one.
+pub const SECTION_DROP_RING_GAP: f32 = 1.;
+pub const SECTION_DROP_RING_WIDTH: f32 = 2.;
+
+// Pane tab strip: one compact browser-like tab per pane card.
+pub const TAB_STRIP_HEIGHT: f32 = 34.;
+/// Room left of the tab: the foot plus a short straight run of strip, so the
+/// curve stays clear of the card's border.
+pub const TAB_STRIP_PADDING_X: f32 = 12.;
+pub const TAB_HEIGHT: f32 = 26.;
+/// Label size of a pane tab: a step under the section tabs' 14px.
+pub const TAB_TEXT_SIZE: f32 = 13.;
+pub const TAB_RADIUS: f32 = 8.;
+/// Radius of the curves where the focused tab flares into its card.
+pub const TAB_FOOT: f32 = 6.;
+pub const TAB_PADDING_LEFT: f32 = 10.;
+pub const TAB_PADDING_RIGHT: f32 = 4.;
+pub const TAB_GAP: f32 = 8.;
+pub const TAB_MAX_WIDTH: f32 = 240.;
+/// Orange at the top of the focused tab (fades out downward).
+pub const TAB_GLOW_ALPHA: f32 = 0.20;
+/// Opacity of the close button: on the focused tab at rest, on other tabs
+/// at rest (0 hides it until the pointer is on the tab), and under the
+/// pointer.
+pub const CLOSE_FOCUSED_OPACITY: f32 = 0.55;
+pub const CLOSE_IDLE_OPACITY: f32 = 0.;
+pub const CLOSE_HOVER_OPACITY: f32 = 1.;
+
+// Finish of the focused pane tab.
+/// Where the glow has faded out, from the top (0) to the foot (1). Keeps
+/// the colour in the top half, like light catching the edge.
+pub const GLOW_END: f32 = 0.55;
+/// Diagonal hatch texture: line width and gap in pixels, and its opacity
+/// (orange on the focused pane tab). It fades out toward the foot, so the
+/// tab melts into its body.
+pub const HATCH_WIDTH: f32 = 1.;
+pub const HATCH_INTERVAL: f32 = 5.;
+pub const HATCH_ALPHA: f32 = 0.16;
+/// Where the hatch starts fading and where it is gone, from the top (0).
+pub const HATCH_FADE_START: f32 = 0.0;
+pub const HATCH_FADE_END: f32 = 0.70;
+/// Bright line along the top edge, fading out at both ends (orange on the
+/// focused pane tab).
+pub const HIGHLIGHT_HEIGHT: f32 = 1.;
+pub const HIGHLIGHT_ALPHA: f32 = 0.5;
+
+// A pane under a dragged tab: an orange glow from the top of the card.
+/// Orange at the top, and where it has faded out (0 top, 1 bottom).
+pub const PANE_DROP_GLOW_ALPHA: f32 = 0.14;
+pub const PANE_DROP_GLOW_END: f32 = 0.4;
+
+// Tab drag preview.
+pub const PREVIEW_HEIGHT: f32 = 30.;
+pub const PREVIEW_PADDING_X: f32 = 12.;
+pub const PREVIEW_RADIUS: f32 = 10.;
+pub const PREVIEW_OPACITY: f32 = 0.95;
+
+// Resize handle in the gaps: a pill that shows while the pointer is on it.
+pub const HANDLE_THICKNESS: f32 = 4.;
+/// Length and opacity of the pill when hovered, pressed and dragged.
+pub const HANDLE_HOVERED: (f32, f32) = (24., 0.5);
+pub const HANDLE_PRESSED: (f32, f32) = (32., 0.8);
+pub const HANDLE_DRAGGING: (f32, f32) = (48., 1.0);
+
+/// Padding on each side of a card; two of them make one gap.
+pub fn half_gap() -> Pixels {
+    px(GAP / 2.)
+}
+
+/// Pane area of the startup window with the file tree open. Used until the
+/// first frame measures the real one. Around the cards go two gaps (the
+/// window's and the pane column's) and the section row.
+pub fn initial_pane_area(nav_expanded: bool) -> (f32, f32) {
+    (
+        WINDOW_WIDTH - nav_width(nav_expanded) - SIDEBAR_WIDTH - 2. * GAP,
+        WINDOW_HEIGHT - TITLE_BAR_HEIGHT - STATUS_BAR_HEIGHT - SECTION_ROW_HEIGHT - 2. * GAP,
+    )
+}
+
+/// Width of the navigation rail.
+pub fn nav_width(expanded: bool) -> f32 {
+    if expanded {
+        NAV_EXPANDED_WIDTH
+    } else {
+        NAV_WIDTH
+    }
+}
+
+/// Inset of the rail's entries from its sides; centres a collapsed entry.
+pub fn nav_padding_x() -> Pixels {
+    px((NAV_WIDTH - NAV_ENTRY_SIZE) / 2.)
+}
+
+/// Room left of an entry's icon: centres it in a collapsed (square) entry,
+/// so the icons stay put when the rail expands.
+pub fn nav_icon_inset() -> Pixels {
+    px((NAV_ENTRY_SIZE - NAV_ICON_SIZE) / 2.)
+}
+
+/// Room left of a section chip's badge: centres it in the round end.
+pub fn section_tab_padding_left() -> Pixels {
+    px((SECTION_TAB_HEIGHT - SECTION_BADGE_SIZE) / 2.)
+}
+
+/// How far the drop ring reaches outside a section chip; the row keeps
+/// this much room so the ring is never clipped.
+pub fn section_drop_ring_reach() -> Pixels {
+    px(SECTION_DROP_RING_GAP + SECTION_DROP_RING_WIDTH)
+}
+
+/// Left of the section row, so the first chip lines up with the pane
+/// cards' left edge (half a gap in), the ring's room included.
+pub fn section_row_padding() -> Pixels {
+    half_gap() - section_drop_ring_reach()
+}
+
+/// Radius for anything painted flush inside a card's border.
+pub fn card_inner_radius() -> Pixels {
+    px(CARD_RADIUS - CARD_BORDER)
+}
+
+/// Behind everything: title bar, navigation rail, the gaps, the status bar.
+pub fn canvas(cx: &App) -> Hsla {
+    cx.theme().title_bar
+}
+
+/// Body of a card (panes, sidebar) and of the focused tab.
+pub fn card(cx: &App) -> Hsla {
+    cx.theme().background
+}
+
+/// The tab strip on top of each pane.
+pub fn strip(cx: &App) -> Hsla {
+    cx.theme().tab_bar
+}
+
+/// Accent colours for one mode, written as theme colour strings
+/// (`#RRGGBB` or `#RRGGBBAA`).
+pub struct Accent {
+    pub primary: &'static str,
+    pub primary_hover: &'static str,
+    pub primary_active: &'static str,
+    /// Text and icons on top of `primary`.
+    pub primary_foreground: &'static str,
+    /// Focus ring and focused input border.
+    pub ring: &'static str,
+    pub caret: &'static str,
+    /// Text selection; the library caps its alpha at 0.3.
+    pub selection: &'static str,
+    pub link: &'static str,
+    pub link_hover: &'static str,
+    pub link_active: &'static str,
+    /// Selected list/tree row; the library caps its alpha at 0.2.
+    pub list_active: &'static str,
+    pub list_active_border: &'static str,
+    /// Search-match text in lists.
+    pub highlight: &'static str,
+    /// Fill of a drop zone while a tab is dragged over it.
+    pub drop_target: &'static str,
+    pub charts: [&'static str; 5],
+}
+
+/// Orange on dark. Dark text on orange reads at about 6.9:1; white would be
+/// only 2.8:1, so fills use `primary_foreground`.
+pub const DARK_ACCENT: Accent = Accent {
+    primary: "#F97316",
+    primary_hover: "#FB923C",
+    primary_active: "#EA580C",
+    primary_foreground: "#1C0A00",
+    ring: "#F97316",
+    caret: "#FB923C",
+    selection: "#F973164D",
+    link: "#FB923C",
+    link_hover: "#FDBA74",
+    link_active: "#F97316",
+    list_active: "#F9731629",
+    list_active_border: "#F97316",
+    highlight: "#FB923C",
+    drop_target: "#F973161F",
+    charts: ["#FDBA74", "#FB923C", "#F97316", "#EA580C", "#C2410C"],
+};
+
+/// Orange on light, for when light mode is turned on. White on orange-600
+/// reads at about 3.6:1: fine for buttons, not for body text.
+pub const LIGHT_ACCENT: Accent = Accent {
+    primary: "#EA580C",
+    primary_hover: "#C2410C",
+    primary_active: "#9A3412",
+    primary_foreground: "#FFFFFF",
+    ring: "#F97316",
+    caret: "#EA580C",
+    selection: "#F973164D",
+    link: "#C2410C",
+    link_hover: "#9A3412",
+    link_active: "#EA580C",
+    list_active: "#F9731626",
+    list_active_border: "#F97316",
+    highlight: "#C2410C",
+    drop_target: "#F973161F",
+    charts: ["#FDBA74", "#FB923C", "#F97316", "#EA580C", "#C2410C"],
+};
+
+/// Neutral surfaces for one mode: a dark canvas with lighter cards on it.
+pub struct Surfaces {
+    /// Title bar, navigation rail, gaps, status bar and section row.
+    pub canvas: &'static str,
+    /// Card bodies, popovers, menus and the focused tab.
+    pub card: &'static str,
+    /// The tab strip on top of each pane.
+    pub strip: &'static str,
+    /// Card borders and dividers.
+    pub line: &'static str,
+    /// Neutral fills: muted boxes, secondary buttons, menu hover, the
+    /// section chips that are not current.
+    pub fill: &'static str,
+    pub fill_hover: &'static str,
+    pub fill_active: &'static str,
+    /// Hovered list and tree rows.
+    pub row_hover: &'static str,
+    pub text: &'static str,
+    pub text_muted: &'static str,
+}
+
+/// Warm near-black stone greys, which sit well with orange.
+pub const DARK_SURFACES: Surfaces = Surfaces {
+    canvas: "#0C0A09",
+    card: "#1C1917",
+    strip: "#141110",
+    line: "#292524",
+    fill: "#292524",
+    fill_hover: "#34302C",
+    fill_active: "#3D3833",
+    row_hover: "#262220",
+    text: "#FAFAF9",
+    text_muted: "#A8A29E",
+};
+
+/// `base` with the accent and radii swapped in. Every other key keeps the
+/// base value; the library derives button, hover, slider and progress
+/// colours from `primary`.
+pub fn accent_config(base: &ThemeConfig, accent: &Accent) -> ThemeConfig {
+    let mut config = base.clone();
+    // A name of its own: the registry reloads configs it knows by name.
+    config.name = if base.mode.is_dark() {
+        "Orange Dark".into()
+    } else {
+        "Orange Light".into()
+    };
+    config.is_default = false;
+    config.radius = Some(THEME_RADIUS);
+    config.radius_lg = Some(THEME_RADIUS_LG);
+
+    let c = &mut config.colors;
+    let set = |s: &'static str| Some(SharedString::new_static(s));
+    c.primary = set(accent.primary);
+    c.primary_hover = set(accent.primary_hover);
+    c.primary_active = set(accent.primary_active);
+    c.primary_foreground = set(accent.primary_foreground);
+    c.ring = set(accent.ring);
+    c.caret = set(accent.caret);
+    c.selection = set(accent.selection);
+    c.link = set(accent.link);
+    c.link_hover = set(accent.link_hover);
+    c.link_active = set(accent.link_active);
+    c.list_active = set(accent.list_active);
+    c.list_active_border = set(accent.list_active_border);
+    c.list_highlight_foreground = set(accent.highlight);
+    c.drag_border = set(accent.primary);
+    c.drop_target = set(accent.drop_target);
+    c.sidebar_primary = set(accent.primary);
+    c.sidebar_primary_foreground = set(accent.primary_foreground);
+    c.slider_bar = set(accent.primary);
+    c.progress_bar = set(accent.primary);
+    c.chart_1 = set(accent.charts[0]);
+    c.chart_2 = set(accent.charts[1]);
+    c.chart_3 = set(accent.charts[2]);
+    c.chart_4 = set(accent.charts[3]);
+    c.chart_5 = set(accent.charts[4]);
+    config
+}
+
+/// Writes the surface colours into `config`.
+pub fn apply_surfaces(config: &mut ThemeConfig, s: &Surfaces) {
+    let c = &mut config.colors;
+    let set = |s: &'static str| Some(SharedString::new_static(s));
+    for key in [
+        &mut c.title_bar,
+        &mut c.title_bar_border,
+        &mut c.status_bar,
+        &mut c.status_bar_border,
+    ] {
+        *key = set(s.canvas);
+    }
+    for key in [
+        &mut c.background,
+        &mut c.popover,
+        &mut c.tab_active,
+        &mut c.list,
+        &mut c.table,
+        &mut c.sidebar,
+        &mut c.accordion,
+        &mut c.group_box,
+    ] {
+        *key = set(s.card);
+    }
+    for key in [&mut c.tab_bar, &mut c.tab_bar_segmented] {
+        *key = set(s.strip);
+    }
+    for key in [
+        &mut c.border,
+        &mut c.window_border,
+        &mut c.sidebar_border,
+        &mut c.input,
+    ] {
+        *key = set(s.line);
+    }
+    for key in [
+        &mut c.muted,
+        &mut c.secondary,
+        &mut c.accent,
+        &mut c.sidebar_accent,
+        &mut c.skeleton,
+    ] {
+        *key = set(s.fill);
+    }
+    c.secondary_hover = set(s.fill_hover);
+    c.secondary_active = set(s.fill_active);
+    c.list_hover = set(s.row_hover);
+    c.table_hover = set(s.row_hover);
+    for key in [
+        &mut c.foreground,
+        &mut c.popover_foreground,
+        &mut c.tab_active_foreground,
+        &mut c.sidebar_foreground,
+        &mut c.secondary_foreground,
+        &mut c.accent_foreground,
+        &mut c.sidebar_accent_foreground,
+    ] {
+        *key = set(s.text);
+    }
+    for key in [&mut c.muted_foreground, &mut c.tab_foreground] {
+        *key = set(s.text_muted);
+    }
+}
+
+/// Installs the orange themes and switches to dark. Call once, right after
+/// `gpui_kit::init`. `Theme::change` reloads these configs on every mode
+/// switch, so nothing has to be re-applied by hand.
+pub fn apply_theme(cx: &mut App) {
+    let registry = ThemeRegistry::global(cx);
+    let light = Rc::new(accent_config(registry.default_light_theme(), &LIGHT_ACCENT));
+    let mut dark = accent_config(registry.default_dark_theme(), &DARK_ACCENT);
+    apply_surfaces(&mut dark, &DARK_SURFACES);
+    let dark = Rc::new(dark);
+    Theme::update(cx, |theme| {
+        theme.light_theme = light;
+        theme.dark_theme = dark;
+    });
+    Theme::change(ThemeMode::Dark, None, cx);
+}
+
+/// Resize handle for the gaps between cards: no resting line (the gap is the
+/// divider), and an orange pill while the pointer is on it.
+pub fn gap_handle() -> ResizeHandleRenderer {
+    Rc::new(|handle: &ResizeHandleContext, _: &mut Window, cx: &mut App| {
+        let pill = match handle.state() {
+            ResizeHandleState::Idle => None,
+            ResizeHandleState::Hovered => Some(HANDLE_HOVERED),
+            ResizeHandleState::Pressed => Some(HANDLE_PRESSED),
+            ResizeHandleState::Dragging => Some(HANDLE_DRAGGING),
+        };
+        let horizontal = matches!(handle.axis(), Axis::Horizontal);
+        // The line keeps the handle's 1px layout; the pill overhangs it evenly.
+        let line = if horizontal {
+            div().flex_none().flex().w(px(1.)).h_full().items_center()
+        } else {
+            div()
+                .flex_none()
+                .flex()
+                .h(px(1.))
+                .w_full()
+                .items_start()
+                .justify_center()
+        };
+        let overhang = px((HANDLE_THICKNESS - 1.) * -0.5);
+        let element = match pill {
+            None => line,
+            Some((length, alpha)) => {
+                let pill = div()
+                    .flex_none()
+                    .rounded_full()
+                    .bg(cx.theme().primary.opacity(alpha));
+                line.child(if horizontal {
+                    pill.w(px(HANDLE_THICKNESS)).h(px(length)).ml(overhang)
+                } else {
+                    pill.h(px(HANDLE_THICKNESS)).w(px(length)).mt(overhang)
+                })
+            }
+        };
+        // Some(..) even at rest: None would bring back the library's line.
+        Some(element.into_any_element())
+    })
+}
+
+/// The finish of a current tab: the colours of its glow, hatch and top
+/// highlight. A fully transparent colour leaves that layer out.
+#[derive(Clone, Copy)]
+pub struct TabFinish {
+    pub glow: Hsla,
+    pub hatch: Hsla,
+    pub highlight: Hsla,
+}
+
+impl TabFinish {
+    /// The focused pane's tab: lit orange, since orange means focus.
+    pub fn focused(cx: &App) -> Self {
+        let theme = cx.theme();
+        Self {
+            glow: theme.primary.opacity(TAB_GLOW_ALPHA),
+            hatch: theme.primary.opacity(HATCH_ALPHA),
+            highlight: theme.primary_hover.opacity(HIGHLIGHT_ALPHA),
+        }
+    }
+
+    /// An unfocused pane's tab: only the feet that join it to its card.
+    pub fn plain() -> Self {
+        Self {
+            glow: transparent_black(),
+            hatch: transparent_black(),
+            highlight: transparent_black(),
+        }
+    }
+}
+
+/// Layers that finish a current tab, bottom to top: the feet that flare
+/// into `base`, the hatch, a fade that hides the hatch toward the foot, the
+/// glow and the highlight along the top edge. Add them before the tab's
+/// content. The tab itself is filled with `base`, rounded on top by
+/// `radius`, and must not clip: the feet hang outside it. `scale` is the
+/// window's scale factor (the hatch is drawn in device pixels).
+pub fn current_tab_layers(
+    base: Hsla,
+    radius: f32,
+    foot: f32,
+    finish: TabFinish,
+    scale: f32,
+) -> Vec<AnyElement> {
+    let layer = || div().absolute().inset_0().rounded_t(px(radius));
+    let mut layers = vec![tab_feet(base, foot).into_any_element()];
+    if finish.hatch.a > 0. {
+        let hatch = pattern_slash(finish.hatch, HATCH_WIDTH * scale, HATCH_INTERVAL * scale);
+        // Same colour at both stops, so only the alpha moves and the blend
+        // stays even all the way down.
+        let fade = linear_gradient(
+            180.,
+            linear_color_stop(base.opacity(0.), HATCH_FADE_START),
+            linear_color_stop(base, HATCH_FADE_END),
+        );
+        layers.push(layer().bg(hatch).into_any_element());
+        layers.push(layer().bg(fade).into_any_element());
+    }
+    if finish.glow.a > 0. {
+        let glow = linear_gradient(
+            180.,
+            linear_color_stop(finish.glow, 0.),
+            linear_color_stop(finish.glow.opacity(0.), GLOW_END),
+        );
+        layers.push(layer().bg(glow).into_any_element());
+    }
+    if finish.highlight.a > 0. {
+        layers.push(top_highlight(finish.highlight, radius).into_any_element());
+    }
+    layers
+}
+
+/// Fill for a pane under a dragged tab: an orange glow from the top that
+/// fades out well before the content, instead of a wash over all of it.
+pub fn pane_drop_glow(cx: &App) -> Background {
+    let accent = cx.theme().primary;
+    linear_gradient(
+        180.,
+        linear_color_stop(accent.opacity(PANE_DROP_GLOW_ALPHA), 0.),
+        linear_color_stop(accent.opacity(0.), PANE_DROP_GLOW_END),
+    )
+}
+
+/// A thin line along a tab's top edge that fades out at both ends. Kept
+/// inside the round corners, where the edge is straight.
+fn top_highlight(color: Hsla, inset: f32) -> impl IntoElement {
+    let half = |from: Hsla, to: Hsla| {
+        div().flex_1().h_full().bg(linear_gradient(
+            90.,
+            linear_color_stop(from, 0.),
+            linear_color_stop(to, 1.),
+        ))
+    };
+    div()
+        .absolute()
+        .top_0()
+        .left(px(inset))
+        .right(px(inset))
+        .h(px(HIGHLIGHT_HEIGHT))
+        .flex()
+        .child(half(color.opacity(0.), color))
+        .child(half(color, color.opacity(0.)))
+}
+
+/// Control-point distance that makes a cubic Bezier a quarter circle.
+const KAPPA: f32 = 0.552_284_8;
+
+/// Concave curves at a tab's bottom corners, filled with the colour of the
+/// surface below, so the tab flares into it like a browser tab. Spans the
+/// tab's bottom edge plus `radius` on each side.
+fn tab_feet(color: Hsla, radius: f32) -> impl IntoElement {
+    // GPUI's canvas element; `canvas` here is the backdrop colour.
+    gpui_kit::canvas(
+        |_, _, _| (),
+        move |bounds, (), window, _| {
+            let r = px(radius);
+            let k = r * KAPPA;
+            let bottom = bounds.bottom();
+            let (left, right) = (bounds.left() + r, bounds.right() - r);
+            let mut path = PathBuilder::fill();
+            // Left foot: the square left of the tab, minus a quarter circle
+            // centred on its top-left corner.
+            path.move_to(point(left, bottom - r));
+            path.line_to(point(left, bottom));
+            path.line_to(point(left - r, bottom));
+            path.cubic_bezier_to(
+                point(left, bottom - r),
+                point(left - r + k, bottom),
+                point(left, bottom - r + k),
+            );
+            path.close();
+            // Right foot, mirrored.
+            path.move_to(point(right, bottom - r));
+            path.line_to(point(right, bottom));
+            path.line_to(point(right + r, bottom));
+            path.cubic_bezier_to(
+                point(right, bottom - r),
+                point(right + r - k, bottom),
+                point(right, bottom - r + k),
+            );
+            path.close();
+            if let Ok(path) = path.build() {
+                window.paint_path(path, color);
+            }
+        },
+    )
+    .absolute()
+    .left(px(-radius))
+    .right(px(-radius))
+    .bottom_0()
+    .h(px(radius))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui_kit::component::try_parse_color;
+    // `gpui_kit::*` also exports GPUI's `test` attribute; keep the built-in one.
+    use core::prelude::v1::test;
+
+    fn accent_strings(accent: &Accent) -> Vec<&'static str> {
+        let mut all = vec![
+            accent.primary,
+            accent.primary_hover,
+            accent.primary_active,
+            accent.primary_foreground,
+            accent.ring,
+            accent.caret,
+            accent.selection,
+            accent.link,
+            accent.link_hover,
+            accent.link_active,
+            accent.list_active,
+            accent.list_active_border,
+            accent.highlight,
+            accent.drop_target,
+        ];
+        all.extend(accent.charts);
+        all
+    }
+
+    fn surface_strings(s: &Surfaces) -> Vec<&'static str> {
+        vec![
+            s.canvas,
+            s.card,
+            s.strip,
+            s.line,
+            s.fill,
+            s.fill_hover,
+            s.fill_active,
+            s.row_hover,
+            s.text,
+            s.text_muted,
+        ]
+    }
+
+    fn resolved(config: ThemeConfig) -> Theme {
+        let mut theme = Theme::default();
+        theme.apply_config(&Rc::new(config));
+        theme
+    }
+
+    fn dark_base() -> ThemeConfig {
+        let mut base = ThemeConfig::default();
+        base.mode = ThemeMode::Dark;
+        base
+    }
+
+    /// Whether `c` is the colour written as `expected`, within rounding.
+    fn is(c: Hsla, expected: &str) -> bool {
+        let (a, b) = (Rgba::from(c), Rgba::from(try_parse_color(expected).unwrap()));
+        [(a.r, b.r), (a.g, b.g), (a.b, b.b), (a.a, b.a)]
+            .into_iter()
+            .all(|(x, y)| (x - y).abs() < 0.003)
+    }
+
+    #[test]
+    fn every_colour_string_parses() {
+        // A typo would silently fall back to the library default.
+        for s in accent_strings(&DARK_ACCENT)
+            .into_iter()
+            .chain(accent_strings(&LIGHT_ACCENT))
+            .chain(surface_strings(&DARK_SURFACES))
+        {
+            assert!(try_parse_color(s).is_ok(), "bad colour {s}");
+        }
+    }
+
+    #[test]
+    fn dark_config_is_orange_with_warm_surfaces() {
+        let mut config = accent_config(&dark_base(), &DARK_ACCENT);
+        apply_surfaces(&mut config, &DARK_SURFACES);
+        let theme = resolved(config);
+
+        assert!(theme.is_dark());
+        assert!(is(theme.primary, "#F97316"));
+        // Derived by the library from primary.
+        assert!(is(theme.button_primary, "#F97316"));
+        assert!(is(theme.button_primary_foreground, "#1C0A00"));
+        assert!(is(theme.ring, "#F97316"));
+        assert!(is(theme.drag_border, "#F97316"));
+
+        assert!(is(theme.title_bar, DARK_SURFACES.canvas));
+        assert!(is(theme.background, DARK_SURFACES.card));
+        assert!(is(theme.tab_bar, DARK_SURFACES.strip));
+        assert!(is(theme.border, DARK_SURFACES.line));
+        assert_eq!(theme.radius, px(THEME_RADIUS as f32));
+        assert_eq!(theme.radius_lg, px(THEME_RADIUS_LG as f32));
+    }
+
+    #[test]
+    fn light_config_keeps_the_orange_accent() {
+        let mut base = ThemeConfig::default();
+        base.mode = ThemeMode::Light;
+        let theme = resolved(accent_config(&base, &LIGHT_ACCENT));
+        assert!(!theme.is_dark());
+        assert!(is(theme.primary, "#EA580C"));
+        assert!(is(theme.button_primary, "#EA580C"));
+    }
+
+    #[test]
+    fn tab_finish_strengths_are_valid_alphas_and_stops() {
+        for alpha in [
+            FOCUS_BORDER_ALPHA,
+            ACTIVE_ENTRY_HOVER_ALPHA,
+            ACTIVE_ENTRY_PRESS_ALPHA,
+            TAB_GLOW_ALPHA,
+            CLOSE_FOCUSED_OPACITY,
+            CLOSE_IDLE_OPACITY,
+            CLOSE_HOVER_OPACITY,
+            HATCH_ALPHA,
+            HIGHLIGHT_ALPHA,
+            GLOW_END,
+            HATCH_FADE_START,
+            HATCH_FADE_END,
+            PANE_DROP_GLOW_ALPHA,
+            PANE_DROP_GLOW_END,
+        ] {
+            assert!((0.0..=1.0).contains(&alpha), "{alpha} is outside 0..1");
+        }
+        assert!(HATCH_FADE_START < HATCH_FADE_END);
+        assert!(GLOW_END > 0. && PANE_DROP_GLOW_END > 0.);
+        assert!(HATCH_WIDTH > 0. && HATCH_INTERVAL > 0.);
+        // The pointer only ever brightens the close button.
+        assert!(CLOSE_HOVER_OPACITY >= CLOSE_FOCUSED_OPACITY);
+        assert!(CLOSE_HOVER_OPACITY >= CLOSE_IDLE_OPACITY);
+    }
+
+    #[test]
+    fn section_chips_float_in_their_row_and_shrink_to_a_circle() {
+        // Air above and below each chip, with room for the drop ring.
+        assert!(SECTION_TAB_HEIGHT < SECTION_ROW_HEIGHT);
+        assert!(px((SECTION_ROW_HEIGHT - SECTION_TAB_HEIGHT) / 2.) >= section_drop_ring_reach());
+        assert!(SECTION_BADGE_SIZE < SECTION_TAB_HEIGHT);
+        // The smallest chip is the badge in a circle.
+        assert_eq!(
+            section_tab_padding_left() * 2. + px(SECTION_BADGE_SIZE),
+            px(SECTION_TAB_MIN_WIDTH)
+        );
+        assert!(SECTION_TAB_MIN_WIDTH < SECTION_TAB_MAX_WIDTH);
+        // Neighbouring rings may touch but never cover the next chip.
+        assert!(px(SECTION_TAB_GAP) >= section_drop_ring_reach());
+        // The first chip can line up with the cards, ring room included.
+        assert!(section_row_padding() >= px(0.));
+    }
+
+    #[test]
+    fn the_rail_keeps_its_icons_in_place_when_it_expands() {
+        // Collapsed, an entry is a square centred in the rail.
+        assert_eq!(nav_padding_x() * 2. + px(NAV_ENTRY_SIZE), px(NAV_WIDTH));
+        // Its icon is centred too, at the same inset it keeps expanded.
+        assert_eq!(
+            nav_icon_inset() * 2. + px(NAV_ICON_SIZE),
+            px(NAV_ENTRY_SIZE)
+        );
+        assert!(nav_width(true) > nav_width(false));
+        assert_eq!(nav_width(false), NAV_WIDTH);
+        // The divider shows in both states.
+        assert!(NAV_DIVIDER_INSET * 2. < NAV_ENTRY_SIZE);
+    }
+
+    #[test]
+    fn a_plain_finish_leaves_only_the_feet() {
+        let finish = TabFinish::plain();
+        assert_eq!(finish.glow.a, 0.);
+        assert_eq!(finish.hatch.a, 0.);
+        assert_eq!(finish.highlight.a, 0.);
+    }
+
+    #[test]
+    fn feet_stay_clear_of_the_strip_ends_and_fit_their_tab() {
+        // A foot never runs off the strip, and fits in the tab's height.
+        assert!(TAB_STRIP_PADDING_X >= TAB_FOOT);
+        assert!(TAB_FOOT <= TAB_HEIGHT / 2.);
+    }
+
+    #[test]
+    fn the_startup_pane_area_matches_the_painted_one() {
+        // Measured on 1440x900 captures, collapsed and expanded: the cards
+        // start under the section row. A token change that moves them shows
+        // up here as a deliberate update.
+        assert_eq!(initial_pane_area(false), (1140.0, 788.0));
+        assert_eq!(initial_pane_area(true), (1000.0, 788.0));
+    }
+
+    #[test]
+    fn the_inner_radius_fits_inside_the_card_border() {
+        assert!(card_inner_radius() < px(CARD_RADIUS));
+        assert!(card_inner_radius() > px(0.));
+        assert!(half_gap() * 2. == px(GAP));
+    }
+}

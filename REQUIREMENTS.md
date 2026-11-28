@@ -53,8 +53,8 @@
 
 ## 技術スタック案
 
-- アプリ枠: **Tauri 2**（軽いデスクトップ。Zed のような軽さを優先）。
-- UI: **React + TypeScript** を第一候補。ホワイトボードを埋め込むなら、tldraw も Excalidraw も公式が React コンポーネントのため。Svelte は薄いが、ラッパーが余分にいる。
+- アプリ枠と UI: **GPUI**（Zed と同じネイティブ描画）を **GPUI Kit**（`gpui-kit`、Apache-2.0）経由で使う。2026-11-28 に、性能を最優先する方針で Tauri 2 + React から変えた。Zed 本体のコード（GPL）は写さない。
+- Web 技術が要る部分（ホワイトボードの Excalidraw、内蔵ブラウザ、SNS の縦列）は、ペインの中に WebView（`gpui-webview`）を埋め込む。
 - ホワイトボード:
   - **MVP の既定は Excalidraw（`@excalidraw/excalidraw`）。** MIT ライセンス。商用への埋め込み、改変、再配布が可能。著作権表示と許諾文の同梱が条件。ウォーターマーク義務はない。オフラインのため、デフォルト CDN フォントは使わず、フォントを同梱して `EXCALIDRAW_ASSET_PATH` をローカルに向ける。
   - **tldraw は開発中の評価はできるが、本番配布の前にライセンスが必要。** ソース公開だがパーミッシブではない（tldraw license）。既定では開発環境のみ利用可。本番にはライセンスキーが要る。種類は次のとおり（[公式 License](https://tldraw.dev/community/license)、[License key](https://tldraw.dev/sdk-features/license-key)、2026-11-26 確認）。

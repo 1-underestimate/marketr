@@ -48,3 +48,6 @@ Desktop.ini
 
 # Local scratch
 .inbox-scratch/
+
+# Reference clones (read-only, not part of the app)
+refs/

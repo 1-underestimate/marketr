@@ -1,0 +1,24 @@
+[package]
+name = "app-core"
+description = "UI-independent workspace backend: lazy file tree listing, watching and confined file operations."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+name = "app_core"
+path = "src/lib.rs"
+
+[dependencies]
+ignore = "0.4.35"
+notify = "9.0.0"
+thiserror = "2.0.21"
+trash = "5.4.0"
+
+[target.'cfg(windows)'.dependencies]
+# Already in the graph through notify/ignore: atomic no-replace rename, on-disk
+# names (FindFirstFileW) and junction copies (DeviceIoControl).
+windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_System_IO"] }
+
+[dev-dependencies]
+tempfile = "3.27.0"

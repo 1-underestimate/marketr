@@ -1,0 +1,648 @@
+//! Sections: named workspaces, each with its own pane layout.
+//!
+//! The section row switches between them, and a pane's tab can be dragged
+//! from one section to another. Pure data, tested without a window.
+
+use crate::panes::{PaneKind, PaneTree, Space};
+
+/// Alt+1 to Alt+9 reach this many sections, so adding stops here.
+pub const MAX_SECTIONS: usize = 9;
+
+/// Area the default layouts are built in. Large, so every default view gets
+/// its own split instead of reusing a pane.
+const DEFAULT_LAYOUT_AREA: (f32, f32) = (2400.0, 1600.0);
+
+pub struct Section {
+    /// Stable and unique; never reused, unlike the position.
+    pub id: u32,
+    pub name: String,
+    pub panes: PaneTree,
+}
+
+impl Section {
+    /// A section showing `kinds`, opened in order with the normal split rule.
+    /// Focus ends on the first pane.
+    fn with_views(id: u32, name: &str, kinds: &[PaneKind]) -> Self {
+        let mut panes = PaneTree::new();
+        for kind in kinds {
+            panes.open(*kind, DEFAULT_LAYOUT_AREA);
+        }
+        if let Some(first) = panes.leaf_ids().first() {
+            panes.focus(*first);
+        }
+        Self {
+            id,
+            name: name.to_string(),
+            panes,
+        }
+    }
+}
+
+pub struct Sections {
+    items: Vec<Section>,
+    active: usize,
+    next_id: u32,
+}
+
+impl Sections {
+    /// Story, Contents, Social and Research, with Story active.
+    pub fn defaults() -> Self {
+        let items = vec![
+            Section::with_views(1, "Story", &[PaneKind::Storyboard, PaneKind::Notes]),
+            Section::with_views(
+                2,
+                "Contents",
+                &[PaneKind::Assets, PaneKind::PostEditor, PaneKind::Calendar],
+            ),
+            Section::with_views(3, "Social", &[PaneKind::Social, PaneKind::Analytics]),
+            Section::with_views(4, "Research", &[PaneKind::Browser, PaneKind::Notes]),
+        ];
+        Self {
+            items,
+            active: 0,
+            next_id: 5,
+        }
+    }
+
+    pub fn items(&self) -> &[Section] {
+        &self.items
+    }
+
+    pub fn len(&self) -> usize {
+        self.items.len()
+    }
+
+    pub fn active_index(&self) -> usize {
+        self.active
+    }
+
+    pub fn active(&self) -> &Section {
+        &self.items[self.active]
+    }
+
+    pub fn active_mut(&mut self) -> &mut Section {
+        &mut self.items[self.active]
+    }
+
+    /// Position of the section with this id.
+    pub fn index_of(&self, id: u32) -> Option<usize> {
+        self.items.iter().position(|section| section.id == id)
+    }
+
+    /// Makes `index` the active section. False when there is no such section.
+    pub fn switch_to(&mut self, index: usize) -> bool {
+        if index < self.items.len() {
+            self.active = index;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Activates the next section, wrapping from the last to the first.
+    pub fn next(&mut self) {
+        self.active = (self.active + 1) % self.items.len();
+    }
+
+    /// Activates the previous section, wrapping from the first to the last.
+    pub fn previous(&mut self) {
+        self.active = (self.active + self.items.len() - 1) % self.items.len();
+    }
+
+    /// Adds an empty section ("Section N", showing Welcome) and activates it.
+    /// Returns its position, or `None` when `MAX_SECTIONS` are open.
+    pub fn add(&mut self) -> Option<usize> {
+        if self.items.len() >= MAX_SECTIONS {
+            return None;
+        }
+        // Number after the current count, skipping names already taken.
+        let mut number = self.items.len() + 1;
+        let name = loop {
+            let name = format!("Section {number}");
+            if self.items.iter().all(|section| section.name != name) {
+                break name;
+            }
+            number += 1;
+        };
+        let id = self.next_id;
+        self.next_id += 1;
+        self.items.push(Section {
+            id,
+            name,
+            panes: PaneTree::new(),
+        });
+        self.active = self.items.len() - 1;
+        Some(self.active)
+    }
+
+    /// Removes a section. The last remaining section is never removed.
+    ///
+    /// When the active section goes, the one that takes its position becomes
+    /// active (the previous one if it was last).
+    pub fn remove(&mut self, index: usize) -> bool {
+        if index >= self.items.len() || self.items.len() == 1 {
+            return false;
+        }
+        self.items.remove(index);
+        if index < self.active || self.active >= self.items.len() {
+            self.active -= 1;
+        }
+        true
+    }
+
+    /// Whether a pane moved into section `index` would find room there.
+    pub fn can_receive(&self, index: usize) -> bool {
+        self.items
+            .get(index)
+            .is_some_and(|section| section.panes.can_place())
+    }
+
+    /// Moves a pane from one section to another, as when its tab is dropped
+    /// on a section tab.
+    ///
+    /// The view opens in `to` without replacing any of its views (see
+    /// `PaneTree::place`; `space` is where `to` is drawn), then the pane
+    /// leaves `from`, which shows Welcome if it becomes empty. The active
+    /// section stays the same. Refused, changing nothing: moving within one
+    /// section, a missing section or pane, the Welcome placeholder, and a
+    /// target that is full.
+    pub fn move_pane(&mut self, from: usize, pane: u32, to: usize, space: &Space) -> bool {
+        if from == to || from >= self.items.len() || to >= self.items.len() {
+            return false;
+        }
+        let kind = match self.items[from].panes.kind_of(pane) {
+            None | Some(PaneKind::Welcome) => return false,
+            Some(kind) => kind,
+        };
+        // Placed first, so a full target leaves the source untouched.
+        if self.items[to].panes.place(kind, space).is_none() {
+            return false;
+        }
+        self.items[from].panes.take(pane).is_some()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::{HashMap, HashSet};
+
+    use super::*;
+    use crate::panes::{MAX_PANES, Node};
+
+    const AREA: (f32, f32) = (1200.0, 800.0);
+    /// The pane area of the 1440x900 startup window, with the shell's gap.
+    fn startup_space() -> Space {
+        Space {
+            gap: crate::ui::GAP,
+            ..Space::even(crate::ui::initial_pane_area(false))
+        }
+    }
+
+    /// Views shown in all sections, not counting Welcome.
+    fn views(sections: &Sections) -> usize {
+        sections
+            .items()
+            .iter()
+            .flat_map(kinds)
+            .filter(|kind| *kind != PaneKind::Welcome)
+            .count()
+    }
+
+    fn kinds(section: &Section) -> Vec<PaneKind> {
+        section
+            .panes
+            .leaf_ids()
+            .into_iter()
+            .filter_map(|id| section.panes.kind_of(id))
+            .collect()
+    }
+
+    fn names(sections: &Sections) -> Vec<&str> {
+        sections.items().iter().map(|s| s.name.as_str()).collect()
+    }
+
+    #[test]
+    fn defaults_have_story_contents_social_research() {
+        let sections = Sections::defaults();
+        assert_eq!(names(&sections), vec!["Story", "Contents", "Social", "Research"]);
+        assert_eq!(sections.active_index(), 0);
+
+        let items = sections.items();
+        assert_eq!(kinds(&items[0]), vec![PaneKind::Storyboard, PaneKind::Notes]);
+        assert_eq!(
+            kinds(&items[1]),
+            vec![PaneKind::Assets, PaneKind::PostEditor, PaneKind::Calendar]
+        );
+        assert_eq!(kinds(&items[2]), vec![PaneKind::Social, PaneKind::Analytics]);
+        assert_eq!(kinds(&items[3]), vec![PaneKind::Browser, PaneKind::Notes]);
+
+        for section in items {
+            // Focus starts on the first pane.
+            assert_eq!(section.panes.focused(), section.panes.leaf_ids()[0]);
+        }
+        let ids: HashSet<u32> = items.iter().map(|s| s.id).collect();
+        assert_eq!(ids.len(), items.len());
+    }
+
+    #[test]
+    fn switch_to_accepts_only_existing_sections() {
+        let mut sections = Sections::defaults();
+        assert!(sections.switch_to(2));
+        assert_eq!(sections.active().name, "Social");
+        assert!(!sections.switch_to(4));
+        assert!(!sections.switch_to(usize::MAX));
+        assert_eq!(sections.active_index(), 2);
+    }
+
+    #[test]
+    fn next_and_previous_wrap_around() {
+        let mut sections = Sections::defaults();
+        sections.previous();
+        assert_eq!(sections.active_index(), 3);
+        sections.next();
+        assert_eq!(sections.active_index(), 0);
+        sections.next();
+        assert_eq!(sections.active_index(), 1);
+    }
+
+    #[test]
+    fn next_and_previous_stay_put_with_one_section() {
+        let mut sections = Sections::defaults();
+        while sections.len() > 1 {
+            assert!(sections.remove(0));
+        }
+        sections.next();
+        assert_eq!(sections.active_index(), 0);
+        sections.previous();
+        assert_eq!(sections.active_index(), 0);
+    }
+
+    #[test]
+    fn add_creates_an_active_welcome_section_with_a_fresh_id() {
+        let mut sections = Sections::defaults();
+        let index = sections.add().unwrap();
+        assert_eq!(index, 4);
+        assert_eq!(sections.active_index(), 4);
+        let added = sections.active();
+        assert_eq!(added.name, "Section 5");
+        assert_eq!(kinds(added), vec![PaneKind::Welcome]);
+        assert!(sections.items()[..4].iter().all(|s| s.id != added.id));
+    }
+
+    #[test]
+    fn added_names_and_ids_stay_unique_after_removals() {
+        let mut sections = Sections::defaults();
+        sections.add(); // Section 5
+        let first_id = sections.active().id;
+        assert!(sections.remove(1));
+        sections.add(); // 5 would clash, so Section 6
+        assert_eq!(sections.active().name, "Section 6");
+        assert_ne!(sections.active().id, first_id);
+    }
+
+    #[test]
+    fn add_stops_at_the_maximum() {
+        let mut sections = Sections::defaults();
+        while sections.len() < MAX_SECTIONS {
+            assert!(sections.add().is_some());
+        }
+        let active = sections.active_index();
+        assert_eq!(sections.add(), None);
+        assert_eq!(sections.len(), MAX_SECTIONS);
+        assert_eq!(sections.active_index(), active);
+    }
+
+    #[test]
+    fn the_last_section_is_never_removed() {
+        let mut sections = Sections::defaults();
+        assert!(!sections.remove(4));
+        while sections.len() > 1 {
+            assert!(sections.remove(sections.len() - 1));
+        }
+        assert!(!sections.remove(0));
+        assert_eq!(sections.len(), 1);
+        assert_eq!(sections.active().name, "Story");
+    }
+
+    #[test]
+    fn removing_the_active_section_activates_the_one_in_its_place() {
+        let mut sections = Sections::defaults();
+        sections.switch_to(1);
+        assert!(sections.remove(1));
+        assert_eq!(sections.active().name, "Social");
+
+        // The last one goes: the new last one takes over.
+        sections.switch_to(2);
+        assert!(sections.remove(2));
+        assert_eq!(sections.active().name, "Social");
+        assert_eq!(names(&sections), vec!["Story", "Social"]);
+    }
+
+    #[test]
+    fn removing_another_section_keeps_the_same_section_active() {
+        let mut sections = Sections::defaults();
+        sections.switch_to(2);
+        assert!(sections.remove(0));
+        assert_eq!(sections.active().name, "Social");
+        assert!(sections.remove(2));
+        assert_eq!(sections.active().name, "Social");
+        assert!(sections.active_index() < sections.len());
+    }
+
+    #[test]
+    fn move_pane_takes_the_view_to_the_other_section() {
+        let mut sections = Sections::defaults();
+        let notes = sections.items()[0].panes.leaf_ids()[1];
+        assert!(sections.move_pane(0, notes, 2, &Space::even(AREA)));
+
+        assert_eq!(kinds(&sections.items()[0]), vec![PaneKind::Storyboard]);
+        let social = &sections.items()[2];
+        assert_eq!(
+            kinds(social),
+            vec![PaneKind::Social, PaneKind::Notes, PaneKind::Analytics]
+        );
+        // The moved view is focused where it landed; the active section stays.
+        assert_eq!(social.panes.focused_kind(), PaneKind::Notes);
+        assert_eq!(sections.active_index(), 0);
+    }
+
+    #[test]
+    fn moving_the_last_pane_out_leaves_welcome() {
+        let mut sections = Sections::defaults();
+        let index = sections.add().unwrap();
+        let id = sections.active_mut().panes.open(PaneKind::Converter, AREA);
+        assert!(sections.move_pane(index, id, 0, &Space::even(AREA)));
+        assert_eq!(kinds(&sections.items()[index]), vec![PaneKind::Welcome]);
+        assert!(kinds(&sections.items()[0]).contains(&PaneKind::Converter));
+        assert_eq!(sections.active_index(), index);
+    }
+
+    #[test]
+    fn moving_into_a_welcome_section_replaces_the_welcome_pane() {
+        let mut sections = Sections::defaults();
+        let target = sections.add().unwrap();
+        sections.switch_to(0);
+        let storyboard = sections.items()[0].panes.leaf_ids()[0];
+        assert!(sections.move_pane(0, storyboard, target, &Space::even(AREA)));
+        let landed = &sections.items()[target];
+        assert_eq!(kinds(landed), vec![PaneKind::Storyboard]);
+        assert_eq!(landed.panes.focused_kind(), PaneKind::Storyboard);
+        assert_eq!(sections.active_index(), 0);
+    }
+
+    #[test]
+    fn moving_within_one_section_is_refused() {
+        let mut sections = Sections::defaults();
+        let notes = sections.items()[0].panes.leaf_ids()[1];
+        assert!(!sections.move_pane(0, notes, 0, &Space::even(AREA)));
+        assert_eq!(
+            kinds(&sections.items()[0]),
+            vec![PaneKind::Storyboard, PaneKind::Notes]
+        );
+    }
+
+    #[test]
+    fn moving_missing_sections_panes_or_welcome_is_refused() {
+        let mut sections = Sections::defaults();
+        let notes = sections.items()[0].panes.leaf_ids()[1];
+        assert!(!sections.move_pane(0, notes, 9, &Space::even(AREA)));
+        assert!(!sections.move_pane(9, notes, 1, &Space::even(AREA)));
+        assert!(!sections.move_pane(0, 999, 1, &Space::even(AREA)));
+
+        let empty = sections.add().unwrap();
+        let welcome = sections.items()[empty].panes.leaf_ids()[0];
+        assert!(!sections.move_pane(empty, welcome, 0, &Space::even(AREA)));
+        assert_eq!(kinds(&sections.items()[0]), vec![PaneKind::Storyboard, PaneKind::Notes]);
+        assert_eq!(kinds(&sections.items()[empty]), vec![PaneKind::Welcome]);
+    }
+
+    #[test]
+    fn index_of_finds_sections_by_id() {
+        let mut sections = Sections::defaults();
+        let social = sections.items()[2].id;
+        assert_eq!(sections.index_of(social), Some(2));
+        sections.remove(0);
+        assert_eq!(sections.index_of(social), Some(1));
+        assert_eq!(sections.index_of(12345), None);
+    }
+
+    #[test]
+    fn two_moves_into_one_section_keep_every_view() {
+        let mut sections = Sections::defaults();
+        let space = startup_space();
+        let total = views(&sections);
+        let [storyboard, notes] = sections.items()[0].panes.leaf_ids()[..] else {
+            panic!("Story has two panes");
+        };
+
+        assert!(sections.move_pane(0, notes, 1, &space));
+        // Every Contents pane is now 566x390, too small to split: the first
+        // one splits anyway instead of Notes being replaced.
+        assert!(sections.move_pane(0, storyboard, 1, &space));
+
+        assert_eq!(kinds(&sections.items()[0]), vec![PaneKind::Welcome]);
+        assert_eq!(
+            kinds(&sections.items()[1]),
+            vec![
+                PaneKind::Assets,
+                PaneKind::Storyboard,
+                PaneKind::Notes,
+                PaneKind::PostEditor,
+                PaneKind::Calendar
+            ]
+        );
+        assert_eq!(sections.items()[1].panes.focused_kind(), PaneKind::Storyboard);
+        assert_eq!(views(&sections), total);
+    }
+
+    #[test]
+    fn a_move_splits_the_largest_pane_that_fits() {
+        let mut sections = Sections::defaults();
+        let space = startup_space();
+        let [storyboard, notes] = sections.items()[0].panes.leaf_ids()[..] else {
+            panic!("Story has two panes");
+        };
+        // Social is Social | Analytics, 566x780 each, Social focused.
+        assert!(sections.move_pane(0, notes, 2, &space));
+        // The focused Notes is now 566x390; Analytics still has room.
+        assert!(sections.move_pane(0, storyboard, 2, &space));
+        assert_eq!(
+            kinds(&sections.items()[2]),
+            vec![
+                PaneKind::Social,
+                PaneKind::Notes,
+                PaneKind::Analytics,
+                PaneKind::Storyboard
+            ]
+        );
+    }
+
+    #[test]
+    fn a_full_section_refuses_a_move_and_the_view_stays() {
+        const HUGE: (f32, f32) = (16000.0, 12000.0);
+        let mut sections = Sections::defaults();
+        let full = sections.add().unwrap();
+        for kind in &PaneKind::OPENABLE[..MAX_PANES] {
+            sections.active_mut().panes.open(*kind, HUGE);
+        }
+        assert!(!sections.can_receive(full));
+        assert!(sections.can_receive(0));
+        assert!(!sections.can_receive(99));
+
+        sections.switch_to(0);
+        let converter = sections.active_mut().panes.open(PaneKind::Converter, AREA);
+        let story = kinds(&sections.items()[0]);
+        let target = kinds(&sections.items()[full]);
+        assert!(!sections.move_pane(0, converter, full, &startup_space()));
+        assert_eq!(kinds(&sections.items()[0]), story);
+        assert_eq!(kinds(&sections.items()[full]), target);
+        assert!(story.contains(&PaneKind::Converter));
+    }
+
+    #[test]
+    fn moving_the_focused_pane_focuses_its_sibling() {
+        let mut sections = Sections::defaults();
+        // Contents is Assets | (Post Draft / Calendar), Assets focused.
+        let assets = sections.items()[1].panes.focused();
+        assert!(sections.move_pane(1, assets, 0, &Space::even(AREA)));
+        let contents = &sections.items()[1].panes;
+        assert_eq!(contents.focused_kind(), PaneKind::PostEditor);
+        assert!(contents.leaf_ids().contains(&contents.focused()));
+    }
+
+    /// A tiny deterministic generator, so a failing walk repeats exactly.
+    struct Lcg(u64);
+
+    impl Lcg {
+        fn below(&mut self, n: usize) -> usize {
+            self.0 = self
+                .0
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            ((self.0 >> 33) as usize) % n.max(1)
+        }
+
+        fn pick<T: Copy>(&mut self, items: &[T]) -> T {
+            items[self.below(items.len())]
+        }
+    }
+
+    fn random_space(rng: &mut Lcg, tree: &PaneTree) -> Space {
+        let mut space = Space {
+            area: rng.pick(&[
+                crate::ui::initial_pane_area(false),
+                (600.0, 400.0),
+                (2400.0, 1600.0),
+            ]),
+            gap: rng.pick(&[0.0, 8.0]),
+            ..Space::default()
+        };
+        for split in tree.split_ids() {
+            space.ratios.insert(split, rng.pick(&[0.2, 0.5, 0.8]));
+        }
+        space
+    }
+
+    /// Checks what the shell relies on. `seen` holds every node id each
+    /// section has ever had, `last` the ids of the previous step.
+    fn check(
+        sections: &Sections,
+        seen: &mut HashMap<u32, HashSet<u32>>,
+        last: &mut HashMap<u32, HashSet<u32>>,
+    ) {
+        assert!((1..=MAX_SECTIONS).contains(&sections.len()));
+        assert!(sections.active_index() < sections.len());
+        let ids: HashSet<u32> = sections.items().iter().map(|s| s.id).collect();
+        assert_eq!(ids.len(), sections.len(), "section ids are unique");
+
+        for section in sections.items() {
+            let tree = &section.panes;
+            let (leaves, splits) = (tree.leaf_ids(), tree.split_ids());
+            assert!(leaves.contains(&tree.focused()), "focus is on a pane");
+            assert_eq!(splits.len() + 1, leaves.len());
+            assert!(leaves.len() <= MAX_PANES);
+            if leaves.len() > 1 {
+                assert!(!kinds(section).contains(&PaneKind::Welcome));
+            }
+            let now: HashSet<u32> = leaves.iter().chain(&splits).copied().collect();
+            assert_eq!(now.len(), leaves.len() + splits.len(), "node ids are unique");
+
+            let ever = seen.entry(section.id).or_default();
+            let before = last.entry(section.id).or_default();
+            for id in now.difference(before) {
+                assert!(!ever.contains(id), "id {id} was reused");
+            }
+            ever.extend(&now);
+            *before = now;
+        }
+    }
+
+    #[test]
+    fn random_operations_keep_every_invariant() {
+        let mut rng = Lcg(0x5EED);
+        let mut sections = Sections::defaults();
+        let (mut seen, mut last) = (HashMap::new(), HashMap::new());
+        check(&sections, &mut seen, &mut last);
+
+        for _ in 0..5000 {
+            match rng.below(10) {
+                0 | 1 => {
+                    let kind = rng.pick(&PaneKind::OPENABLE);
+                    let space = random_space(&mut rng, &sections.active().panes);
+                    sections.active_mut().panes.open_in(kind, &space);
+                }
+                2 => {
+                    let panes = &mut sections.active_mut().panes;
+                    let focused = panes.focused();
+                    assert!(panes.close(focused));
+                }
+                3 => {
+                    let leaves = sections.active().panes.leaf_ids();
+                    let (a, b) = (rng.pick(&leaves), rng.pick(&leaves));
+                    let panes = &mut sections.active_mut().panes;
+                    assert_eq!(panes.swap(a, b), a != b);
+                    if a != b {
+                        assert_eq!(panes.focused(), b);
+                    }
+                }
+                4 | 5 => {
+                    let (from, to) = (rng.below(sections.len()), rng.below(sections.len()));
+                    let pane = rng.pick(&sections.items()[from].panes.leaf_ids());
+                    let space = random_space(&mut rng, &sections.items()[to].panes);
+                    let expected = from != to
+                        && sections.items()[from].panes.kind_of(pane) != Some(PaneKind::Welcome)
+                        && sections.can_receive(to);
+                    let roots: Vec<Node> =
+                        sections.items().iter().map(|s| s.panes.root().clone()).collect();
+                    let (total, active) = (views(&sections), sections.active_index());
+
+                    assert_eq!(sections.move_pane(from, pane, to, &space), expected);
+                    assert_eq!(views(&sections), total, "a move never loses a view");
+                    assert_eq!(sections.active_index(), active);
+                    if !expected {
+                        let after: Vec<Node> =
+                            sections.items().iter().map(|s| s.panes.root().clone()).collect();
+                        assert_eq!(after, roots, "a refused move changes nothing");
+                    }
+                }
+                6 => {
+                    sections.add();
+                }
+                7 => {
+                    let (index, removable) = (rng.below(sections.len()), sections.len() > 1);
+                    assert_eq!(sections.remove(index), removable);
+                }
+                8 => match rng.below(3) {
+                    0 => assert!(sections.switch_to(rng.below(sections.len()))),
+                    1 => sections.next(),
+                    _ => sections.previous(),
+                },
+                _ => {
+                    let id = rng.pick(&sections.active().panes.leaf_ids());
+                    assert!(sections.active_mut().panes.focus(id));
+                }
+            }
+            check(&sections, &mut seen, &mut last);
+        }
+    }
+}

@@ -1,0 +1,17 @@
+[workspace]
+resolver = "2"
+members = ["crates/app", "crates/app-core"]
+
+[workspace.package]
+# One version for the whole app. Raise the last number on every push (see CLAUDE.md).
+version = "0.2.0-beta"
+edition = "2024"
+publish = false
+
+[profile.dev]
+# GPUI renders every frame on the GPU; a little optimization keeps debug builds usable.
+opt-level = 1
+
+[profile.release]
+lto = "thin"
+codegen-units = 16
