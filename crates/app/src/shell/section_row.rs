@@ -89,8 +89,10 @@ impl Shell {
     }
 
     /// A section chip: number badge and name in a filled pill. The current
-    /// section is orange with dark text and an inverted badge; the others
-    /// are grey with muted text that brightens under the pointer.
+    /// section is orange with the accent's own text colour (dark on the dark
+    /// theme, white on the light one) and an inverted badge; the others take
+    /// the theme's quiet fill, with muted text that strengthens under the
+    /// pointer.
     fn render_section_tab(&self, tab: SectionTab, cx: &mut Context<Self>) -> impl IntoElement {
         let SectionTab {
             number,

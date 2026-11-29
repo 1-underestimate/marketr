@@ -35,7 +35,7 @@ use std::collections::{HashMap, HashSet};
 use app_core::RelPath;
 
 use gpui_kit::component::{
-    ActiveTheme as _, h_flex,
+    ActiveTheme as _, Theme, ThemeMode, h_flex,
     menu::AppMenuBar,
     resizable::{ResizableState, h_resizable, resizable_panel},
     v_flex,
@@ -105,6 +105,8 @@ pub struct Shell {
     social_room: HashMap<(u32, u32), usize>,
     /// Whether Developer mode is on; saved.
     developer_mode: bool,
+    /// The orange theme that shows, light or dark; saved.
+    theme: ThemeMode,
     /// Where each external tool was found; `None` until they are looked up.
     tools: Option<crate::developer::Found>,
     /// Size of the pane area, measured as it is painted; decides split
@@ -151,6 +153,7 @@ impl Shell {
             ratios,
             nav_expanded,
             developer_mode,
+            theme,
             file_tree_visible,
             file_tree_width,
             docks,
@@ -249,6 +252,7 @@ impl Shell {
             nav,
             docks,
             developer_mode,
+            theme,
             tools: None,
             body_state: cx.new(|_| ResizableState::default()),
             app_menu_bar,
@@ -460,6 +464,22 @@ impl Shell {
     /// measured again on the next frame, so splits follow the new width.
     pub fn toggle_section_fill(&mut self, cx: &mut Context<Self>) {
         self.sections_fill = !self.sections_fill;
+        cx.notify();
+    }
+
+    /// Switches between the orange dark and light themes.
+    pub fn toggle_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.set_theme(ui::other_mode(self.theme), window, cx);
+    }
+
+    /// Shows the orange theme of `mode`. Every window redraws in it, and
+    /// the layout saves it with the next frame.
+    pub fn set_theme(&mut self, mode: ThemeMode, window: &mut Window, cx: &mut Context<Self>) {
+        if self.theme == mode {
+            return;
+        }
+        self.theme = mode;
+        Theme::change(mode, Some(window), cx);
         cx.notify();
     }
 

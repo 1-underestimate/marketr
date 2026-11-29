@@ -2,6 +2,10 @@
 //! can be captured without input; none is needed in normal use. Anything
 //! unknown is ignored. Pure, tested without a window.
 
+use gpui_kit::component::ThemeMode;
+
+use crate::ui;
+
 /// The parsed command line.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct StartOptions {
@@ -42,6 +46,9 @@ pub struct StartOptions {
     pub browse: Option<String>,
     /// `--developer`: Developer mode is on for this run, without the notice.
     pub developer: bool,
+    /// `--theme <light|dark>`: the orange theme this run shows; not saved
+    /// by itself. The first one counts; other values are ignored.
+    pub theme: Option<ThemeMode>,
 }
 
 impl StartOptions {
@@ -148,6 +155,17 @@ impl StartOptions {
                 }
                 continue;
             }
+            let theme = if arg == "--theme" {
+                Some(args.next_if(|next| !next.starts_with("--")))
+            } else {
+                arg.strip_prefix("--theme=").map(|name| Some(name.to_string()))
+            };
+            if let Some(name) = theme {
+                if options.theme.is_none() {
+                    options.theme = name.as_deref().and_then(ui::theme_mode_named);
+                }
+                continue;
+            }
             let run = if arg == "--run" {
                 Some(args.next_if(|next| !next.starts_with("--")))
             } else {
@@ -178,6 +196,8 @@ impl StartOptions {
 
 #[cfg(test)]
 mod tests {
+    use gpui_kit::component::ThemeMode;
+
     use super::StartOptions;
 
     fn options(args: &[&str]) -> StartOptions {
@@ -319,6 +339,38 @@ mod tests {
         assert!(flagged.expand.is_empty());
         assert!(flagged.fresh);
         assert_eq!(flagged.run, ["x.y"]);
+    }
+
+    #[test]
+    fn theme_names_light_or_dark_and_ignores_the_rest() {
+        assert_eq!(options(&[]).theme, None);
+        assert_eq!(options(&["--theme", "light"]).theme, Some(ThemeMode::Light));
+        assert_eq!(options(&["--theme=dark"]).theme, Some(ThemeMode::Dark));
+        // Unknown, missing and empty values are ignored; a flag is not one.
+        for args in [
+            &["--theme", "sepia"][..],
+            &["--theme", "Light"],
+            &["--theme"],
+            &["--theme="],
+            &["--themes", "light"],
+        ] {
+            assert_eq!(options(args).theme, None, "{args:?}");
+        }
+        let flagged = options(&["--theme", "--fresh"]);
+        assert_eq!(flagged.theme, None);
+        assert!(flagged.fresh);
+        // The first name that is one counts; its value is not a section.
+        assert_eq!(
+            options(&["--theme", "light", "--theme", "dark"]).theme,
+            Some(ThemeMode::Light)
+        );
+        assert_eq!(
+            options(&["--theme", "bad", "--theme=light"]).theme,
+            Some(ThemeMode::Light)
+        );
+        let with_section = options(&["--theme", "dark", "--section", "2"]);
+        assert_eq!(with_section.theme, Some(ThemeMode::Dark));
+        assert_eq!(with_section.section, Some(1));
     }
 
     #[test]

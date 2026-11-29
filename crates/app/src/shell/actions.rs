@@ -144,6 +144,7 @@ impl Shell {
             Command::GoToNote => self.open_palette(overlays::PaletteMode::Notes, window, cx),
             Command::SearchNotes => self.open_palette(overlays::PaletteMode::Search, window, cx),
             Command::ToggleSectionFill => self.toggle_section_fill(cx),
+            Command::ToggleTheme => self.toggle_theme(window, cx),
             Command::ToggleDock(side) => self.toggle_dock(side, cx),
             Command::ShowPanel(id) => self.show_panel(id, cx),
             Command::NextSection => self.next_section(cx),

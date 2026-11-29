@@ -11,6 +11,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use gpui_kit::component::ThemeMode;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
@@ -61,6 +62,8 @@ pub struct SavedState {
     pub nav_expanded: bool,
     /// Whether Developer mode is on.
     pub developer_mode: bool,
+    /// The orange theme that shows: `"dark"` or `"light"`.
+    pub theme: ThemeMode,
     pub file_tree: SavedFileTree,
     pub docks: SavedDocks,
     pub window: Option<SavedWindow>,
@@ -186,6 +189,8 @@ pub struct Layout {
     pub nav_expanded: bool,
     /// Whether Developer mode is on.
     pub developer_mode: bool,
+    /// The orange theme that shows; dark unless the file says light.
+    pub theme: ThemeMode,
     pub file_tree_visible: bool,
     pub file_tree_width: f32,
     pub docks: Docks,
@@ -208,6 +213,7 @@ impl Default for Layout {
             ratios: HashMap::new(),
             nav_expanded: false,
             developer_mode: false,
+            theme: ThemeMode::Dark,
             file_tree_visible: true,
             file_tree_width: ui::SIDEBAR_WIDTH,
             docks: Docks::new(),
@@ -231,6 +237,7 @@ impl Layout {
             ratio: &ratio,
             nav_expanded: self.nav_expanded,
             developer_mode: self.developer_mode,
+            theme: self.theme,
             file_tree_visible: self.file_tree_visible,
             file_tree_width: self.file_tree_width,
             docks: &self.docks,
@@ -252,6 +259,7 @@ pub struct LayoutView<'a> {
     pub nav_expanded: bool,
     /// Whether Developer mode is on.
     pub developer_mode: bool,
+    pub theme: ThemeMode,
     pub file_tree_visible: bool,
     pub file_tree_width: f32,
     pub docks: &'a Docks,
@@ -289,6 +297,7 @@ pub fn capture(view: &LayoutView) -> SavedState {
         active_section: view.sections.active_index(),
         nav_expanded: view.nav_expanded,
         developer_mode: view.developer_mode,
+        theme: view.theme,
         file_tree: SavedFileTree {
             visible: view.file_tree_visible,
             width: round_size(view.file_tree_width),
@@ -400,6 +409,13 @@ pub fn parse(text: &str) -> Restored {
     }
     layout.nav_expanded = bool_at(root, "nav_expanded", false, &mut issues);
     layout.developer_mode = bool_at(root, "developer_mode", false, &mut issues);
+    // Missing is dark; a name this version does not know is dark too.
+    if let Some(value) = root.get("theme") {
+        match value.as_str().and_then(ui::theme_mode_named) {
+            Some(mode) => layout.theme = mode,
+            None => issues.push(Issue::BadPart("theme")),
+        }
+    }
     if let Some(tree) = object_at(root, "file_tree", &mut issues) {
         layout.file_tree_visible = bool_at(tree, "visible", true, &mut issues);
         layout.file_tree_width = number_at(tree, "width", &mut issues)
@@ -914,6 +930,7 @@ mod tests {
         }
         layout.nav_expanded = true;
         layout.developer_mode = true;
+        layout.theme = ThemeMode::Light;
         layout.file_tree_visible = false;
         layout.file_tree_width = 300.;
         layout.docks.show_panel("collab");
@@ -1051,6 +1068,7 @@ mod tests {
         assert!(back.developer_mode);
         // Off unless the file says so.
         assert!(!parse("{\"version\":1}").layout.developer_mode);
+        assert_eq!(back.theme, ThemeMode::Light);
         assert_eq!(back.file_tree_width, 300.);
         assert_eq!(back.docks, layout.docks);
         assert_eq!(back.window, layout.window);
@@ -1060,6 +1078,36 @@ mod tests {
         let max = sections.items().iter().map(|s| s.id).max().unwrap();
         sections.add();
         assert!(sections.active().id > max);
+    }
+
+    #[test]
+    fn the_theme_loads_back_and_is_dark_unless_the_file_says_light() {
+        // Missing: dark, quietly.
+        let missing = parse("{\"version\":1}");
+        assert_eq!(missing.layout.theme, ThemeMode::Dark);
+        assert_eq!(missing.issues, vec![]);
+        for (text, mode) in [
+            ("{\"version\":1,\"theme\":\"light\"}", ThemeMode::Light),
+            ("{\"version\":1,\"theme\":\"dark\"}", ThemeMode::Dark),
+        ] {
+            let restored = parse(text);
+            assert_eq!(restored.layout.theme, mode, "{text}");
+            assert_eq!(restored.issues, vec![], "{text}");
+        }
+        // A name this version does not know, or not a name at all: dark,
+        // and reported.
+        for bad in ["\"sepia\"", "\"Light\"", "\"\"", "true", "1", "null", "{}"] {
+            let restored = parse(&format!("{{\"version\":1,\"theme\":{bad}}}"));
+            assert_eq!(restored.layout.theme, ThemeMode::Dark, "{bad}");
+            assert_eq!(restored.issues, vec![Issue::BadPart("theme")], "{bad}");
+        }
+        // Written as the name.
+        let mut layout = Layout::default();
+        let value: Value = serde_json::from_str(&to_json(&layout.capture())).unwrap();
+        assert_eq!(value["theme"], "dark");
+        layout.theme = ThemeMode::Light;
+        let value: Value = serde_json::from_str(&to_json(&layout.capture())).unwrap();
+        assert_eq!(value["theme"], "light");
     }
 
     #[test]

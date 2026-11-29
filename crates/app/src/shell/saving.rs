@@ -115,6 +115,7 @@ impl Shell {
             ratio: &ratio,
             nav_expanded: self.nav.is_expanded(),
             developer_mode: self.developer_mode,
+            theme: self.theme,
             file_tree_visible: self.file_tree_visible,
             file_tree_width: self.file_tree_width(cx),
             docks: &self.docks,

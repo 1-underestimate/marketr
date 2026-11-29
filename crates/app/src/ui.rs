@@ -1,10 +1,12 @@
 //! The look of the shell in one place: sizes, radii, gaps, colours and the
 //! theme install. Change a number here and rebuild to see it.
 //!
-//! Colours live in the theme config (see `DARK_ACCENT` and `DARK_SURFACES`),
-//! so library components and the shell's own chrome read the same values and
-//! a light/dark switch reloads them. The shell reads surfaces through
-//! `canvas`, `card` and `strip` below.
+//! Colours live in the theme config (see `DARK_ACCENT`, `LIGHT_ACCENT`,
+//! `DARK_SURFACES` and `LIGHT_SURFACES`), so library components and the
+//! shell's own chrome read the same values and a light/dark switch reloads
+//! them. Both themes carry the orange into their surfaces: an orange black
+//! and an orange white. The shell reads surfaces through `canvas`, `card`
+//! and `strip` below.
 
 use std::rc::Rc;
 
@@ -237,7 +239,7 @@ pub const PLACEHOLDER_AVATAR_SIZE: f32 = 24.;
 // Section row: one filled chip per section, floating on the canvas above
 // the pane cards. Solid, pill-shaped and detached, so they never read as the
 // pane tabs below, which are attached to their cards and textured. The
-// current section is filled orange; the others a neutral grey.
+// current section is filled orange; the others the theme's warm fill.
 /// Height of the row; matches the sidebar header, so the chips sit level
 /// with the workspace title.
 pub const SECTION_ROW_HEIGHT: f32 = 32.;
@@ -505,7 +507,9 @@ pub const LIGHT_ACCENT: Accent = Accent {
     charts: ["#FDBA74", "#FB923C", "#F97316", "#EA580C", "#C2410C"],
 };
 
-/// Neutral surfaces for one mode: a dark canvas with lighter cards on it.
+/// Surfaces for one mode, tinted with the orange: the canvas behind
+/// everything and the cards on it. Dark, a brown-black canvas with lighter
+/// cards; light, a peach cream canvas with warm white cards.
 pub struct Surfaces {
     /// Title bar, navigation rail, gaps, status bar and section row.
     pub canvas: &'static str,
@@ -515,7 +519,7 @@ pub struct Surfaces {
     pub strip: &'static str,
     /// Card borders and dividers.
     pub line: &'static str,
-    /// Neutral fills: muted boxes, secondary buttons, menu hover, the
+    /// Quiet fills: muted boxes, secondary buttons, menu hover, the
     /// section chips that are not current.
     pub fill: &'static str,
     pub fill_hover: &'static str,
@@ -526,19 +530,89 @@ pub struct Surfaces {
     pub text_muted: &'static str,
 }
 
-/// Warm near-black stone greys, which sit well with orange.
+/// "Orange black": brown-blacks with the orange in them, and cream text.
 pub const DARK_SURFACES: Surfaces = Surfaces {
-    canvas: "#0C0A09",
-    card: "#1C1917",
-    strip: "#141110",
-    line: "#292524",
-    fill: "#292524",
-    fill_hover: "#34302C",
-    fill_active: "#3D3833",
-    row_hover: "#262220",
-    text: "#FAFAF9",
-    text_muted: "#A8A29E",
+    canvas: "#110803",
+    card: "#21130A",
+    strip: "#180C05",
+    line: "#3D2412",
+    fill: "#3A2213",
+    fill_hover: "#4A2C18",
+    fill_active: "#5A361D",
+    row_hover: "#2C1A0E",
+    text: "#FFF3E6",
+    text_muted: "#C9A283",
 };
+
+/// "Orange white": a peach cream canvas, warm white cards and dark brown
+/// text.
+pub const LIGHT_SURFACES: Surfaces = Surfaces {
+    canvas: "#F9EBDD",
+    card: "#FFFAF5",
+    strip: "#FBEFE4",
+    line: "#E8CDB6",
+    fill: "#F1DAC5",
+    fill_hover: "#ECCDB3",
+    fill_active: "#E6C0A1",
+    row_hover: "#FCF1E8",
+    text: "#2B1608",
+    text_muted: "#7A5A43",
+};
+
+/// The mode a saved layout or `--theme` names: `dark` or `light`.
+pub fn theme_mode_named(name: &str) -> Option<ThemeMode> {
+    match name {
+        "dark" => Some(ThemeMode::Dark),
+        "light" => Some(ThemeMode::Light),
+        _ => None,
+    }
+}
+
+/// The other mode, for the light/dark switch.
+pub fn other_mode(mode: ThemeMode) -> ThemeMode {
+    if mode.is_dark() {
+        ThemeMode::Light
+    } else {
+        ThemeMode::Dark
+    }
+}
+
+/// Lowest contrast a site's mark keeps its own colour at (the WCAG level
+/// for icons); below it, a white or pale mark on the light theme, it takes
+/// the text colour instead.
+pub const MARK_MIN_CONTRAST: f32 = 3.;
+
+/// The colour a site's mark (0xRRGGBB) is drawn in on `behind`: its own,
+/// unless that would not show there.
+pub fn mark_colour(accent: u32, behind: Hsla, fallback: Hsla) -> Hsla {
+    let own = Hsla::from(rgb(accent));
+    if contrast(own, behind) >= MARK_MIN_CONTRAST {
+        own
+    } else {
+        fallback
+    }
+}
+
+/// The WCAG contrast ratio of two opaque colours, from 1 (the same
+/// lightness) to 21 (black on white).
+pub fn contrast(a: Hsla, b: Hsla) -> f32 {
+    let (la, lb) = (luminance(a), luminance(b));
+    let (light, dark) = if la > lb { (la, lb) } else { (lb, la) };
+    (light + 0.05) / (dark + 0.05)
+}
+
+/// Relative luminance (WCAG 2): the sRGB channels made linear and weighted.
+fn luminance(colour: Hsla) -> f32 {
+    let c = Rgba::from(colour);
+    let linear = |v: f32| {
+        if v <= 0.040_45 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * linear(c.r) + 0.7152 * linear(c.g) + 0.0722 * linear(c.b)
+}
 
 /// `base` with the accent and radii swapped in. Every other key keeps the
 /// base value; the library derives button, hover, slider and progress
@@ -648,20 +722,21 @@ pub fn apply_surfaces(config: &mut ThemeConfig, s: &Surfaces) {
     }
 }
 
-/// Installs the orange themes and switches to dark. Call once, right after
-/// `gpui_kit::init`. `Theme::change` reloads these configs on every mode
-/// switch, so nothing has to be re-applied by hand.
-pub fn apply_theme(cx: &mut App) {
+/// Installs the orange light and dark themes and switches to `mode`. Call
+/// once, right after `gpui_kit::init`. `Theme::change` reloads these
+/// configs on every mode switch, so nothing has to be re-applied by hand.
+pub fn apply_theme(mode: ThemeMode, cx: &mut App) {
     let registry = ThemeRegistry::global(cx);
-    let light = Rc::new(accent_config(registry.default_light_theme(), &LIGHT_ACCENT));
+    let mut light = accent_config(registry.default_light_theme(), &LIGHT_ACCENT);
+    apply_surfaces(&mut light, &LIGHT_SURFACES);
     let mut dark = accent_config(registry.default_dark_theme(), &DARK_ACCENT);
     apply_surfaces(&mut dark, &DARK_SURFACES);
-    let dark = Rc::new(dark);
+    let (light, dark) = (Rc::new(light), Rc::new(dark));
     Theme::update(cx, |theme| {
         theme.light_theme = light;
         theme.dark_theme = dark;
     });
-    Theme::change(ThemeMode::Dark, None, cx);
+    Theme::change(mode, None, cx);
 }
 
 /// Resize handle for the gaps between cards: no resting line (the gap is the
@@ -948,8 +1023,76 @@ mod tests {
             .into_iter()
             .chain(accent_strings(&LIGHT_ACCENT))
             .chain(surface_strings(&DARK_SURFACES))
+            .chain(surface_strings(&LIGHT_SURFACES))
         {
             assert!(try_parse_color(s).is_ok(), "bad colour {s}");
+        }
+    }
+
+    fn colour(s: &str) -> Hsla {
+        try_parse_color(s).unwrap()
+    }
+
+    fn surfaces(mode: ThemeMode) -> &'static Surfaces {
+        if mode.is_dark() {
+            &DARK_SURFACES
+        } else {
+            &LIGHT_SURFACES
+        }
+    }
+
+    #[test]
+    fn text_reads_well_on_both_themes() {
+        for mode in [ThemeMode::Dark, ThemeMode::Light] {
+            let s = surfaces(mode);
+            for (behind, name) in [(s.card, "card"), (s.canvas, "canvas")] {
+                let text = contrast(colour(s.text), colour(behind));
+                assert!(text >= 7., "{mode:?}: text on {name} is {text:.2}:1");
+                let muted = contrast(colour(s.text_muted), colour(behind));
+                assert!(muted >= 4.5, "{mode:?}: muted text on {name} is {muted:.2}:1");
+            }
+            // The section chips that are not current stand off the canvas.
+            let chip = contrast(colour(s.fill), colour(s.canvas));
+            assert!(chip >= 1.1, "{mode:?}: chip on canvas is {chip:.2}:1");
+        }
+    }
+
+    #[test]
+    fn contrast_is_the_wcag_ratio() {
+        let (black, white) = (colour("#000000"), colour("#FFFFFF"));
+        assert!((contrast(black, white) - 21.).abs() < 0.01);
+        assert!((contrast(white, black) - 21.).abs() < 0.01);
+        assert!((contrast(white, white) - 1.).abs() < 0.001);
+        // The documented ratio of the dark accent's text on orange.
+        let on_orange = contrast(colour(DARK_ACCENT.primary_foreground), colour(DARK_ACCENT.primary));
+        assert!((6.5..7.5).contains(&on_orange), "{on_orange}");
+    }
+
+    #[test]
+    fn site_marks_keep_their_colour_where_it_shows() {
+        let text = colour(LIGHT_SURFACES.text);
+        // White marks take the text colour on the light strip, and keep
+        // white on the dark one.
+        let light_strip = colour(LIGHT_SURFACES.strip);
+        assert!(is(mark_colour(0xFFFFFF, light_strip, text), LIGHT_SURFACES.text));
+        let dark_strip = colour(DARK_SURFACES.strip);
+        assert!(is(mark_colour(0xFFFFFF, dark_strip, text), "#FFFFFF"));
+        // A strong red shows on both.
+        assert!(is(mark_colour(0xFF0033, light_strip, text), "#FF0033"));
+        assert!(is(mark_colour(0xFF0033, dark_strip, text), "#FF0033"));
+    }
+
+    #[test]
+    fn theme_modes_are_named_dark_and_light() {
+        assert_eq!(theme_mode_named("dark"), Some(ThemeMode::Dark));
+        assert_eq!(theme_mode_named("light"), Some(ThemeMode::Light));
+        for bad in ["", "Dark", "LIGHT", "auto", "system"] {
+            assert_eq!(theme_mode_named(bad), None, "{bad}");
+        }
+        for mode in [ThemeMode::Dark, ThemeMode::Light] {
+            assert_eq!(theme_mode_named(mode.name()), Some(mode));
+            assert_ne!(other_mode(mode), mode);
+            assert_eq!(other_mode(other_mode(mode)), mode);
         }
     }
 
@@ -976,13 +1119,23 @@ mod tests {
     }
 
     #[test]
-    fn light_config_keeps_the_orange_accent() {
+    fn light_config_is_orange_with_warm_surfaces() {
         let mut base = ThemeConfig::default();
         base.mode = ThemeMode::Light;
-        let theme = resolved(accent_config(&base, &LIGHT_ACCENT));
+        let mut config = accent_config(&base, &LIGHT_ACCENT);
+        apply_surfaces(&mut config, &LIGHT_SURFACES);
+        let theme = resolved(config);
         assert!(!theme.is_dark());
         assert!(is(theme.primary, "#EA580C"));
         assert!(is(theme.button_primary, "#EA580C"));
+
+        assert!(is(theme.title_bar, LIGHT_SURFACES.canvas));
+        assert!(is(theme.background, LIGHT_SURFACES.card));
+        assert!(is(theme.tab_bar, LIGHT_SURFACES.strip));
+        assert!(is(theme.border, LIGHT_SURFACES.line));
+        assert!(is(theme.secondary, LIGHT_SURFACES.fill));
+        assert!(is(theme.foreground, LIGHT_SURFACES.text));
+        assert!(is(theme.muted_foreground, LIGHT_SURFACES.text_muted));
     }
 
     #[test]

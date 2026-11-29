@@ -199,6 +199,16 @@ mod on_windows {
             .collect()
     }
 
+    /// What pages that follow the system's light or dark preference are
+    /// told: the app's theme, so they match it. Set when a browser opens.
+    fn color_scheme(cx: &App) -> ColorScheme {
+        if cx.theme().is_dark() {
+            ColorScheme::Dark
+        } else {
+            ColorScheme::Light
+        }
+    }
+
     /// The card colour as bytes, painted under the page.
     fn page_background(cx: &App) -> (u8, u8, u8) {
         let colour = Rgba::from(ui::card(cx));
@@ -648,7 +658,7 @@ mod on_windows {
             options.local = Some(LocalFolder::new(MEDIA_HOST, root));
             // The pane's own heading names the file.
             options.show_toolbar = false;
-            options.settings.color_scheme = ColorScheme::Dark;
+            options.settings.color_scheme = color_scheme(cx);
             options.reserved = reserved_shortcuts();
             options.card_radius = ui::CARD_RADIUS;
             options.card_border = ui::CARD_BORDER;
@@ -712,8 +722,8 @@ mod on_windows {
             };
             let mut options = BrowserOptions::new(Profile::new(PROFILE_NAME, folder));
             options.settings.home_page = HOME_PAGE.into();
-            // The app is dark; pages that follow the preference match it.
-            options.settings.color_scheme = ColorScheme::Dark;
+            // Pages that follow the preference match the app's theme.
+            options.settings.color_scheme = color_scheme(cx);
             match site {
                 Some(site) => {
                     // A column is its site: that is its home, its header is

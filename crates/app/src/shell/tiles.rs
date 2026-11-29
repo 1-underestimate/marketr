@@ -585,6 +585,10 @@ impl Shell {
         };
         let hover_fg = theme.foreground;
         let primary = theme.primary;
+        // A mark the surface under it would hide (white on the light
+        // theme) takes the text colour.
+        let behind = if current { card } else { ui::strip(cx) };
+        let mark = mark.map(|(path, colour)| (path, ui::mark_colour(colour, behind, theme.foreground)));
         let close_opacity = if lit {
             ui::CLOSE_FOCUSED_OPACITY
         } else {
@@ -635,7 +639,7 @@ impl Shell {
                     .path(path)
                     .small()
                     .flex_none()
-                    .text_color(rgb(colour))
+                    .text_color(colour)
                     .when(!current, |icon| icon.opacity(ui::TAB_MARK_IDLE_OPACITY)),
                 None => Icon::default()
                     .path(kind.icon_path())

@@ -28,7 +28,7 @@ Zed のように軽く、Obsidian 互換の Markdown メモ、ホワイトボー
 
 ## 今の状態
 
-GPUI（GPUI Kit 経由）のネイティブアプリ。殻、ファイルツリー、メモ、ブラウザ、SNS の列、メディアの表示が動く。ホワイトボードと脚本・絵コンテはまだ無い（2026-11-29、v0.3.15-beta）。
+GPUI（GPUI Kit 経由）のネイティブアプリ。殻、ファイルツリー、メモ、ブラウザ、SNS の列、メディアの表示が動く。ホワイトボードと脚本・絵コンテはまだ無い（2026-11-29、v0.3.16-beta）。
 
 | 部分 | 状態 |
 | --- | --- |
@@ -39,6 +39,7 @@ GPUI（GPUI Kit 経由）のネイティブアプリ。殻、ファイルツリ�
 | SNS の列（SNS Columns） | 動く（Windows のみ） |
 | 画像、動画、音声、PDF（Preview） | 動く（動画、音声、PDF は Windows のみ） |
 | Log パネル | 動く |
+| テーマ（オレンジの白と、オレンジの黒） | 動く（切り替えは保存される） |
 | Developer mode | 外部ツールが入っているかを見るところまで |
 | Storyboard、Asset Library、Content Calendar、Post Draft、Analytics、Convert / Compress のビュー。AI、Collab、Terminal、Convert Queue のパネル | 枠だけ（プレースホルダー） |
 | ホワイトボード、ボードへのクリップ、脚本・絵コンテ、ブラウザの拡張機能 | まだ無い |
@@ -60,6 +61,21 @@ cargo test -p app -p app-core -p web-pane   # 純ロジック、ディスク、�
 ```
 
 起動引数の一覧は、下の「起動引数」にある。
+
+### テーマ（オレンジの白と黒）
+
+ふつうの無彩色の白・黒ではなく、地の色からオレンジに寄せた 2 つのテーマがある。
+
+![オレンジの黒（メモ、ブラウザ、ログを開いた画面）](docs/screenshots/2026-11-29_theme-orange-dark.png)
+
+![オレンジの白（同じ画面）](docs/screenshots/2026-11-29_theme-orange-light.png)
+
+- オレンジの黒: 深い焦げたオレンジの黒の地に、少し明るいカード。文字は暖かい白。
+- オレンジの白: 桃色がかったクリームの地に、暖かい白のカード。文字は焦げ茶。
+- 切り替えは、View メニューの「Toggle Light or Dark Theme」か、コマンドパレット。選んだほうは保存され、次の起動でも同じ。既定は黒。
+- 色は `crates/app/src/ui.rs` の `DARK_SURFACES`、`LIGHT_SURFACES`（地、カード、線、塗り、文字）と `DARK_ACCENT`、`LIGHT_ACCENT`（オレンジ）にある。どちらのテーマも、文字と地・カードのコントラストをテストで確かめている（文字 7:1 以上、補助の文字 4.5:1 以上）。
+- Browser と SNS の列のページは、開いたときのテーマに合わせて明るい／暗い配色を選ぶ。切り替える前に開いていたページは、開き直すまで前の配色のまま。
+- SNS の列のタブのマークは、オレンジの白ではコントラストが足りない色（白の X と Threads、Instagram のピンク、TikTok のシアン）を文字の色で描く。列の見出しは、どちらのテーマでも各サイトの暗い色のまま。
 
 ### ナビゲーション、セクション、ペイン
 
@@ -175,7 +191,8 @@ Browser、Notes、SNS Columns のペインは、タブの帯に複数のタブ�
 - `--open-file <相対パス>`: 開いたフォルダの中のファイルを、起動時に開く。
 - `--browse <url>`: その URL の Browser ペインを開いて起動する。
 - `--developer`: Developer mode を、説明なしに ON にして起動する。
-- `--section`、`--nav-expanded`、`--dock-*`、`--palette`、`--run`、`--folder`、`--expand`、`--select`、`--open-file`、`--browse`、`--developer` は読み込んだ並びをその回だけ上書きする。それだけでは保存しない（ほかの変更があれば、その時の画面どおりに保存する）。
+- `--theme <light|dark>`: その回だけ、そのテーマで起動する。
+- `--section`、`--nav-expanded`、`--dock-*`、`--palette`、`--run`、`--folder`、`--expand`、`--select`、`--open-file`、`--browse`、`--developer`、`--theme` は読み込んだ並びをその回だけ上書きする。それだけでは保存しない（ほかの変更があれば、その時の画面どおりに保存する）。
 
 ### 見た目とコードの場所
 
@@ -208,4 +225,4 @@ claude
 
 ## バージョンと push
 
-リモートは `1-underestimate/marketr`（private）。push するたびに、ルートの `Cargo.toml` の `[workspace.package] version` を上げ、同じ番号のタグ（例 `v0.3.15-beta`）を付ける。push は確認なしで行う。番号はステータスバーにも出る。
+リモートは `1-underestimate/marketr`（private）。push するたびに、ルートの `Cargo.toml` の `[workspace.package] version` を上げ、同じ番号のタグ（例 `v0.3.16-beta`）を付ける。push は確認なしで行う。番号はステータスバーにも出る。

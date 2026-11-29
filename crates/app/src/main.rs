@@ -98,7 +98,8 @@ fn main() {
         .with_assets(assets::Assets)
         .run(move |cx| {
             gpui_kit::init(cx);
-            ui::apply_theme(cx);
+            // The first frame already shows the theme this run uses.
+            ui::apply_theme(start.theme.unwrap_or(layout.theme), cx);
 
             let mut options = TitleBar::window_options();
             let saved_window = layout.window.and_then(|saved| {
@@ -152,6 +153,9 @@ fn main() {
                     }
                     if start.developer {
                         shell.set_developer_mode(true, cx);
+                    }
+                    if let Some(mode) = start.theme {
+                        shell.set_theme(mode, window, cx);
                     }
                     if let Some(folder) = folder {
                         let relative = |path: &String| {

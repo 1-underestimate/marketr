@@ -47,6 +47,8 @@ pub enum Command {
     SearchNotes,
     /// Switches the section chips between stretched and compact.
     ToggleSectionFill,
+    /// Switches between the orange light and dark themes; saved.
+    ToggleTheme,
     ToggleDock(DockSide),
     /// Shows a dock panel by id, opening its dock.
     ShowPanel(&'static str),
@@ -119,6 +121,7 @@ impl Command {
             Command::GoToNote,
             Command::SearchNotes,
             Command::ToggleSectionFill,
+            Command::ToggleTheme,
         ]);
         all.extend(DockSide::ALL.map(Command::ToggleDock));
         all.extend(
@@ -180,6 +183,7 @@ impl Command {
             Command::GoToNote => "notes.go-to".into(),
             Command::SearchNotes => "notes.search".into(),
             Command::ToggleSectionFill => "view.toggle-section-fill".into(),
+            Command::ToggleTheme => "view.toggle-theme".into(),
             Command::ToggleDock(side) => format!("dock.toggle.{}", side.id()),
             Command::ShowPanel(panel) => format!("dock.show.{panel}"),
             Command::NextSection => "section.next".into(),
@@ -211,7 +215,8 @@ impl Command {
             | Command::ToggleFileTree
             | Command::ToggleNavigation
             | Command::ToggleNotesGraph
-            | Command::ToggleSectionFill => "View",
+            | Command::ToggleSectionFill
+            | Command::ToggleTheme => "View",
             Command::CommandPalette => "View",
             Command::NewNote
             | Command::ToggleNoteMode
@@ -263,6 +268,7 @@ impl Command {
             Command::GoToNote => "Go to Note...".into(),
             Command::SearchNotes => "Search in Notes...".into(),
             Command::ToggleSectionFill => "Stretch or Compact Sections".into(),
+            Command::ToggleTheme => "Toggle Light or Dark Theme".into(),
             Command::ToggleDock(side) => format!("Toggle {}", side.title()),
             Command::ShowPanel(id) => match docks::panel(id) {
                 Some(panel) => format!("Show {}", panel.title),
@@ -341,6 +347,7 @@ impl Command {
             | Command::CollapseAllFolders => None,
             Command::ToggleNavigation
             | Command::ToggleSectionFill
+            | Command::ToggleTheme
             | Command::AddColumn(_)
             | Command::ShowPanel(_)
             | Command::NewSection
@@ -379,6 +386,7 @@ impl Command {
             Command::GoToNote => "icons/file-search.svg",
             Command::SearchNotes => "icons/search.svg",
             Command::ToggleSectionFill => "icons/stretch-horizontal.svg",
+            Command::ToggleTheme => "icons/sun-moon.svg",
             Command::ToggleDock(side) => side.icon_path(),
             Command::ShowPanel(id) => docks::panel(id).map_or("icons/layers.svg", |p| p.icon),
             Command::NextSection => "icons/arrow-right.svg",
@@ -458,6 +466,7 @@ pub fn menus() -> Vec<MenuSpec> {
         c(ToggleNotesGraph),
         c(ToggleNoteMode),
         c(ToggleSectionFill),
+        c(ToggleTheme),
         c(ToggleDock(DockSide::Bottom)),
         c(ToggleDock(DockSide::Right)),
         Separator,
@@ -723,6 +732,28 @@ mod tests {
         for command in Command::all() {
             assert!(!command.title(labels).is_empty());
             assert!(command.icon_path().starts_with("icons/"));
+        }
+    }
+
+    #[test]
+    fn the_theme_switch_is_in_the_view_menu_and_the_palette() {
+        let toggle = Command::ToggleTheme;
+        assert_eq!(toggle.id(), "view.toggle-theme");
+        assert_eq!(Command::from_id("view.toggle-theme"), Some(toggle));
+        assert_eq!(toggle.title(Labels::default()), "Toggle Light or Dark Theme");
+        assert_eq!(toggle.category(), "View");
+        assert_eq!(toggle.key(), None);
+        assert!(Command::palette(4).contains(&toggle));
+        assert!(menus()[1].entries.contains(&MenuEntry::Command(toggle)));
+    }
+
+    #[test]
+    fn every_command_icon_is_in_the_bundled_set() {
+        use gpui_kit::AssetSource as _;
+        for command in Command::all() {
+            let path = command.icon_path();
+            let found = crate::assets::Assets.load(path).ok().flatten();
+            assert!(found.is_some(), "{command:?}: no icon at {path}");
         }
     }
 

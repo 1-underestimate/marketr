@@ -449,6 +449,7 @@ mod tests {
             ratio: &live_ratio,
             nav_expanded: layout.nav_expanded,
             developer_mode: layout.developer_mode,
+            theme: layout.theme,
             file_tree_visible: layout.file_tree_visible,
             file_tree_width: layout.file_tree_width,
             docks: &layout.docks,
