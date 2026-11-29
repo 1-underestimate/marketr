@@ -121,14 +121,14 @@ impl Shell {
             cx.theme().border
         };
 
-        let body = div()
-            .flex_1()
-            .min_h_0()
-            // Children clip to a rectangle, so anything flush with the card's
-            // corners has to round them itself.
-            .rounded_b(ui::card_inner_radius())
-            .overflow_hidden()
-            .child(views::render(
+        // A Browser pane shows its browser; until one exists (and where
+        // there is no embedded browser) it shows the placeholder.
+        let content = match kind {
+            PaneKind::Browser => self.browser_view(section, id),
+            _ => None,
+        }
+        .unwrap_or_else(|| {
+            views::render(
                 kind,
                 views::ViewState {
                     notes_graph: self.notes_graph,
@@ -136,7 +136,16 @@ impl Shell {
                     preview: self.opened.preview.as_ref(),
                 },
                 cx,
-            ));
+            )
+        });
+        let body = div()
+            .flex_1()
+            .min_h_0()
+            // Children clip to a rectangle, so anything flush with the card's
+            // corners has to round them itself.
+            .rounded_b(ui::card_inner_radius())
+            .overflow_hidden()
+            .child(content);
 
         let card = v_flex()
             .size_full()
@@ -245,6 +254,12 @@ impl Shell {
         };
         let hover_fg = theme.foreground;
         let primary = theme.primary;
+        // A browser's tab names its page, like a browser's own tab.
+        let title: SharedString = match kind {
+            PaneKind::Browser => self.browser_title(section, id, cx),
+            _ => None,
+        }
+        .map_or_else(|| kind.title().into(), SharedString::from);
         let close_opacity = if focused {
             ui::CLOSE_FOCUSED_OPACITY
         } else {
@@ -299,7 +314,7 @@ impl Shell {
                     .whitespace_nowrap()
                     .text_ellipsis()
                     .when(focused, |this| this.font_weight(FontWeight::MEDIUM))
-                    .child(kind.title()),
+                    .child(title),
             )
             .child(close);
 

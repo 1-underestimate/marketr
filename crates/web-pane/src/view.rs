@@ -247,7 +247,16 @@ impl BrowserView {
         let shared = Shared::new(settings.clone(), reserved);
         let (tx, mut rx) = mpsc::unbounded::<NativeEvent>();
         let address = cx.new(|cx| InputState::new(window, cx).placeholder("Search or enter an address"));
-        let subscriptions = vec![cx.subscribe_in(&address, window, Self::on_address_event)];
+        let focus = cx.focus_handle();
+        let subscriptions = vec![
+            cx.subscribe_in(&address, window, Self::on_address_event),
+            // GPUI focus went to something else (the address field, another
+            // pane, a dialog): the page lets go of the keyboard too, or the
+            // keys would keep going to the page.
+            cx.on_blur(&focus, window, |view, _, _| {
+                view.with_native(|n| n.focus_parent());
+            }),
+        ];
         let pump = cx.spawn_in(window, async move |this, cx| {
             while let Some(ev) = rx.next().await {
                 if this.update_in(cx, |view, window, cx| view.on_native(ev, window, cx)).is_err() {
@@ -277,7 +286,7 @@ impl BrowserView {
             toolbar_bounds: Rc::new(Cell::new(Bounds::default())),
             data_folder: None,
             asked_downloads: HashMap::new(),
-            focus: cx.focus_handle(),
+            focus,
             tx,
             hold: None,
             _pump: pump,
@@ -712,7 +721,18 @@ impl BrowserView {
                     self.focus_page();
                 }
             }
-            InputEvent::Focus => self.editing = true,
+            InputEvent::Focus => {
+                if !self.editing {
+                    self.editing = true;
+                    self.with_native(|n| n.focus_parent());
+                    // A click selects the whole address, as in a browser;
+                    // deferred so it comes after the click places the caret.
+                    let address = self.address.clone();
+                    window.defer(cx, move |window, cx| {
+                        address.update(cx, |state, cx| state.select_all(window, cx));
+                    });
+                }
+            }
             InputEvent::Blur => {
                 self.editing = false;
                 let url = self.url.clone();

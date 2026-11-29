@@ -22,6 +22,10 @@ app-core = { path = "../app-core" }
 # GPUI; MIT OR Apache-2.0.
 futures = "0.3.34"
 
+[target.'cfg(windows)'.dependencies]
+# The embedded browser (WebView2) of Browser panes; this workspace.
+web-pane = { path = "../web-pane" }
+
 [dev-dependencies]
 # Temporary folders for the file tree's disk tests. Already in the graph
 # through app-core's tests; MIT OR Apache-2.0.

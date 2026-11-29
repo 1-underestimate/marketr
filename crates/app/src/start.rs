@@ -37,6 +37,9 @@ pub struct StartOptions {
     /// `--open-file <relative path>`: the file shown in a pane at launch, as
     /// if it had been opened from the tree. The first one counts.
     pub open_file: Option<String>,
+    /// `--browse <url>`: a Browser pane opens at this address at launch.
+    /// The first one counts.
+    pub browse: Option<String>,
     /// `--developer`: Developer mode is on for this run, without the notice.
     pub developer: bool,
 }
@@ -108,6 +111,17 @@ impl StartOptions {
             };
             if let Some(path) = expand {
                 options.expand.extend(path.filter(|path| !path.is_empty()));
+                continue;
+            }
+            let browse = if arg == "--browse" {
+                Some(args.next_if(|next| !next.starts_with("--")))
+            } else {
+                arg.strip_prefix("--browse=").map(|url| Some(url.to_string()))
+            };
+            if let Some(url) = browse {
+                if options.browse.is_none() {
+                    options.browse = url.filter(|url| !url.is_empty());
+                }
                 continue;
             }
             let open_file = if arg == "--open-file" {

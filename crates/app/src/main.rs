@@ -125,6 +125,9 @@ fn main() {
                             shell.show_dock(side, cx);
                         }
                     }
+                    if let Some(url) = start.browse.clone() {
+                        shell.browse(url, cx);
+                    }
                     if start.developer {
                         shell.set_developer_mode(true, cx);
                     }

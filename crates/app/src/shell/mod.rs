@@ -12,6 +12,7 @@
 //! notifications; `saving` keeps the saved layout in step.
 
 mod actions;
+mod browser;
 mod chrome;
 mod developer;
 mod dock_view;
@@ -69,6 +70,8 @@ pub struct Shell {
     sections_fill: bool,
     /// The bottom and right docks; the same in every section.
     docks: Docks,
+    /// The embedded browsers of Browser panes.
+    web: browser::Web,
     /// Whether Developer mode is on; saved.
     developer_mode: bool,
     /// Where each external tool was found; `None` until they are looked up.
@@ -149,7 +152,11 @@ impl Shell {
             subscriptions.extend(saving::watch(window, cx));
         }
 
+        // Runs that do not save (`--fresh`) keep their browser profile
+        // apart too, away from the user's cookies and logins.
+        let web = browser::Web::new(saver.is_none(), cx);
         let mut shell = Self {
+            web,
             pane_area: ui::initial_pane_area(nav_expanded),
             notes_graph: false,
             sections_fill: ui::SECTION_TABS_FILL,
@@ -427,6 +434,7 @@ impl Shell {
         }
         let active = self.sections.active_mut();
         if active.id == section && active.panes.swap(drag.pane, pane) {
+            self.swap_browsers(section, drag.pane, pane);
             cx.notify();
         }
     }
@@ -457,6 +465,7 @@ impl Shell {
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_split_states(cx);
+        self.sync_browsers(window, cx);
         // Every change notifies, so each one passes here; split and file
         // tree sizes from the last frame's layout are in by now.
         self.save_if_changed(cx);
@@ -534,6 +543,7 @@ impl Render for Shell {
             .size_full()
             .bg(ui::canvas(cx))
             .text_color(cx.theme().foreground)
+            .children(self.web_tracker())
             .child(self.render_title_bar(cx))
             .child(self.render_section_row(cx))
             .child(

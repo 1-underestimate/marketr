@@ -90,6 +90,10 @@ cargo test -p app -p app-core   # 純ロジックとディスクのテスト（�
 ![ナビゲーションを広げた画面（アイコンと名前の行、塗りつぶしたセクションのタブ）](docs/screenshots/2026-11-28_nav-expanded.png)
 
 - ファイルツリーでファイルを開くと、Markdown とテキストは Notes のペインに、画像などは Preview のペインに出る。`--open-file <相対パス>` で起動時に開ける。
+- Browser のペインは本物のブラウザ（WebView2、Windows のみ）。アドレス欄に URL か検索語を入れる。タブにはページのタイトルが出る。Clip は、選んだ文章とページへのリンクを Markdown でクリップボードに入れる。ログインや Cookie は `%LOCALAPPDATA%\marktr\browser\profiles\main` に残る（`--fresh` の起動は一時フォルダの別プロファイルを使う）。`--browse <url>` で、起動時にその URL の Browser ペインを開く。
+
+![Browser のペイン（--fresh --browse https://example.com/ のあと、アドレス欄に wikipedia.org と入力）](docs/screenshots/2026-11-29_shell-browser.png)
+
 - Help メニューの「Toggle Developer Mode」で Developer mode を切り替える（既定は OFF。ON にする前に、起きうることの説明が出る）。ON の間は、右のドックの Developer パネルに外部ツール（いまは `xsh`）と、入っているかどうかが出る。ツールは同梱せず、アプリが入れることも起動することもまだ無い。`--developer` で、説明なしに ON で起動できる（撮影用）。
 - View メニューの「Stretch or Compact Sections」で、セクションのチップを帯いっぱいに伸ばすか詰めるかを切り替える。Notes の見出しのボタン（Ctrl+G）でグラフに切り替える。
 - アプリ名は `crates/app/src/branding.rs` の 1 か所にある。
