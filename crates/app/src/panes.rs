@@ -516,6 +516,31 @@ impl PaneTree {
         Some(self.split(target, axis, kind))
     }
 
+    /// With exactly two panes, one above the other, in an area that is
+    /// wider than tall and where both fit side by side: turns the split so
+    /// they sit left and right. Two stacked panes are what is left when a
+    /// third closes, and across a wide window they are hard to read.
+    /// Returns the split that turned.
+    pub fn settle_pair(&mut self, space: &Space) -> Option<u32> {
+        let (width, height) = space.area;
+        let Node::Split {
+            id,
+            axis,
+            first,
+            second,
+        } = &mut self.root
+        else {
+            return None;
+        };
+        let pair = matches!(**first, Node::Leaf { .. }) && matches!(**second, Node::Leaf { .. });
+        let fits = width >= height && width / 2.0 - space.gap >= MIN_PANE_WIDTH;
+        if pair && *axis == SplitAxis::Vertical && fits {
+            *axis = SplitAxis::Horizontal;
+            return Some(*id);
+        }
+        None
+    }
+
     /// Closes a pane. Closing the last pane brings back the welcome pane.
     pub fn close(&mut self, id: u32) -> bool {
         if self.root.kind_of(id).is_none() {
@@ -576,6 +601,35 @@ mod tests {
     use super::*;
 
     const WIDE: (f32, f32) = (1200.0, 800.0);
+
+    #[test]
+    fn two_stacked_panes_turn_side_by_side_in_a_wide_area() {
+        // Notes | (Storyboard over Assets), then Notes closes: the two that
+        // are left are stacked across the whole width.
+        let mut tree = PaneTree::new();
+        let notes = tree.open(PaneKind::Notes, WIDE);
+        tree.open(PaneKind::Storyboard, WIDE);
+        tree.open(PaneKind::Assets, WIDE);
+        assert_eq!(tree.leaf_count(), 3);
+        // Three panes are left as they are.
+        assert_eq!(tree.settle_pair(&Space::even(WIDE)), None);
+        tree.close(notes);
+        let mut found = Vec::new();
+        axes(tree.root(), &mut found);
+        assert_eq!(found, [SplitAxis::Vertical]);
+
+        // Not in a tall area, nor where two halves would be too narrow.
+        assert_eq!(tree.settle_pair(&Space::even((700.0, 900.0))), None);
+        assert_eq!(tree.settle_pair(&Space::even((600.0, 400.0))), None);
+        let turned = tree.settle_pair(&Space::even(WIDE));
+        assert_eq!(turned, tree.split_ids().first().copied());
+        let mut found = Vec::new();
+        axes(tree.root(), &mut found);
+        assert_eq!(found, [SplitAxis::Horizontal]);
+        // Already side by side: nothing to do.
+        assert_eq!(tree.settle_pair(&Space::even(WIDE)), None);
+        assert_eq!(tree.leaf_count(), 2);
+    }
 
     fn axes(node: &Node, out: &mut Vec<SplitAxis>) {
         if let Node::Split {

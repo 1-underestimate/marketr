@@ -16,16 +16,23 @@ pub struct Site {
     pub id: &'static str,
     pub name: &'static str,
     pub url: &'static str,
+    /// Path of the site's mark (see `crate::assets`).
+    pub icon: &'static str,
+    /// The colour its mark is drawn in, as 0xRRGGBB.
+    pub accent: u32,
+    /// The background of the site's own dark pages, as 0xRRGGBB: the
+    /// column's header takes it, so header and page read as one piece.
+    pub frame: u32,
 }
 
 /// Every site, in the order menus list them. A new site is one more line.
 #[rustfmt::skip]
 pub const SITES: &[Site] = &[
-    Site { id: "instagram", name: "Instagram", url: "https://www.instagram.com/" },
-    Site { id: "x", name: "X", url: "https://x.com/" },
-    Site { id: "tiktok", name: "TikTok", url: "https://www.tiktok.com/" },
-    Site { id: "threads", name: "Threads", url: "https://www.threads.com/" },
-    Site { id: "youtube", name: "YouTube", url: "https://www.youtube.com/" },
+    Site { id: "instagram", name: "Instagram", url: "https://www.instagram.com/", icon: "brands/instagram.svg", accent: 0xFF3D7F, frame: 0x000000 },
+    Site { id: "x", name: "X", url: "https://x.com/", icon: "brands/x.svg", accent: 0xFFFFFF, frame: 0x000000 },
+    Site { id: "tiktok", name: "TikTok", url: "https://www.tiktok.com/", icon: "brands/tiktok.svg", accent: 0x25F4EE, frame: 0x121212 },
+    Site { id: "threads", name: "Threads", url: "https://www.threads.com/", icon: "brands/threads.svg", accent: 0xFFFFFF, frame: 0x101010 },
+    Site { id: "youtube", name: "YouTube", url: "https://www.youtube.com/", icon: "brands/youtube.svg", accent: 0xFF0033, frame: 0x0F0F0F },
 ];
 
 /// What a first start shows, left to right.
@@ -129,6 +136,21 @@ impl Columns {
         self.items.len() != before
     }
 
+    /// Moves column `id` to where column `target` is (a tab dropped on
+    /// another); the ones between shift over. False, changing nothing, for
+    /// an unknown id or onto itself.
+    pub fn move_to(&mut self, id: usize, target: usize) -> bool {
+        let (Some(from), Some(to)) = (self.position(id), self.position(target)) else {
+            return false;
+        };
+        if from == to {
+            return false;
+        }
+        let column = self.items.remove(from);
+        self.items.insert(to, column);
+        true
+    }
+
     /// Moves column `id` one place. False, changing nothing, for an unknown
     /// id or at the end it would move past.
     pub fn shift(&mut self, id: usize, direction: Move) -> bool {
@@ -163,6 +185,8 @@ mod tests {
             assert!(entry.url.starts_with("https://"), "{}", entry.url);
             // Ids go into command ids and the saved file as they are.
             assert!(entry.id.chars().all(|c| c.is_ascii_lowercase() || c == '-'));
+            assert!(entry.icon.starts_with(crate::assets::BRANDS) && entry.icon.ends_with(".svg"));
+            assert!(entry.accent <= 0xFF_FFFF && entry.frame <= 0xFF_FFFF);
             assert_eq!(site(entry.id), Some(entry));
         }
         assert_eq!(site("nope"), None);
@@ -228,6 +252,14 @@ mod tests {
         assert!(!columns.shift(instagram, Move::Left));
         assert!(!columns.shift(x, Move::Right));
         assert!(!columns.shift(99, Move::Left));
+
+        // Dropped on another column: it takes that place.
+        assert!(columns.move_to(instagram, x));
+        assert_eq!(names(&columns), ["TikTok", "X", "Instagram"]);
+        assert!(columns.move_to(instagram, tiktok));
+        assert_eq!(names(&columns), ["Instagram", "TikTok", "X"]);
+        assert!(!columns.move_to(x, x));
+        assert!(!columns.move_to(x, 99));
 
         assert!(columns.remove(instagram));
         assert!(!columns.remove(instagram));

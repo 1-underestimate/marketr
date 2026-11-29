@@ -101,6 +101,22 @@ impl TabSet {
         true
     }
 
+    /// Moves tab `id` to where tab `target` is (a tab dropped on another);
+    /// the ones between shift over. Which tab shows does not change. False,
+    /// changing nothing, for an unknown id or onto itself.
+    pub fn move_to(&mut self, id: usize, target: usize) -> bool {
+        let place = |tab: usize| self.order.iter().position(|other| *other == tab);
+        let (Some(from), Some(to)) = (place(id), place(target)) else {
+            return false;
+        };
+        if from == to {
+            return false;
+        }
+        let tab = self.order.remove(from);
+        self.order.insert(to, tab);
+        true
+    }
+
     /// Closes tab `id`. When it was showing, the tab that takes its place
     /// shows (the one to its right, or the new last one).
     pub fn close(&mut self, id: usize) -> Closed {
@@ -145,6 +161,24 @@ mod tests {
         assert_eq!(tabs.active(), 3);
         assert!(!tabs.activate(9));
         assert_eq!(tabs.active(), 3);
+    }
+
+    #[test]
+    fn a_tab_dropped_on_another_takes_its_place() {
+        let mut tabs = TabSet::new();
+        tabs.add();
+        tabs.add();
+        tabs.add();
+        // [0, 1, 2, 3], 3 showing.
+        assert!(tabs.move_to(0, 2));
+        assert_eq!(tabs.ids(), [1, 2, 0, 3]);
+        assert!(tabs.move_to(3, 1));
+        assert_eq!(tabs.ids(), [3, 1, 2, 0]);
+        assert_eq!(tabs.active(), 3);
+        assert!(!tabs.move_to(2, 2));
+        assert!(!tabs.move_to(2, 9));
+        assert!(!tabs.move_to(9, 2));
+        assert_eq!(tabs.ids(), [3, 1, 2, 0]);
     }
 
     #[test]

@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod applog;
+mod assets;
 mod branding;
 mod commands;
 mod developer;
@@ -91,8 +92,9 @@ fn main() {
     });
 
     gpui_kit::application()
-        // The full icon catalog; trim to the icons in use before shipping.
-        .with_assets(gpui_kit::assets::AllAssets)
+        // The full icon catalog (trim to the icons in use before
+        // shipping) and the site marks.
+        .with_assets(assets::Assets)
         .run(move |cx| {
             gpui_kit::init(cx);
             ui::apply_theme(cx);

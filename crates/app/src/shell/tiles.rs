@@ -12,6 +12,8 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
+use std::time::Duration;
+
 use super::Shell;
 use super::actions;
 use super::browser::PageTab;
@@ -34,11 +36,21 @@ enum StripTab {
 }
 
 /// What a tab with an id belongs to, for what a click and a close do.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum TabFamily {
     Page,
     Column,
     Note,
+}
+
+/// The pane of a split that is opening or closing.
+#[derive(Clone, Copy)]
+struct Moving {
+    /// It is the split's second child, not its first.
+    second: bool,
+    /// It is closing, not opening.
+    leaving: bool,
+    pane: u32,
 }
 
 /// A button's place in a tab strip, beside the tabs. A press on it neither
@@ -58,6 +70,9 @@ pub(super) struct DraggedTab {
     pub(super) section: u32,
     pub(super) pane: u32,
     pub(super) kind: PaneKind,
+    /// The page, note or column the tab stands for, in a strip with
+    /// several: dropped on another tab of its strip, it takes that place.
+    tab: Option<(TabFamily, usize)>,
 }
 
 impl DraggedTab {
@@ -121,6 +136,16 @@ impl Shell {
                 first,
                 second,
             } => {
+                if let Some(moving) = self.moving_child(section, first, second) {
+                    return self.render_moving_split(
+                        section,
+                        (*id, *axis),
+                        (first, second),
+                        moving,
+                        scale,
+                        cx,
+                    );
+                }
                 // Ids carry the section, so split state never leaks between sections.
                 let group_id = SharedString::from(format!("split-{section}-{id}"));
                 let group = match axis {
@@ -137,6 +162,85 @@ impl Shell {
                     .into_any_element()
             }
         }
+    }
+
+    /// The child of a split that is opening or closing, when exactly one
+    /// of the two is. Two at once (a pair that was turned side by side)
+    /// fade where they are.
+    fn moving_child(&self, section: u32, first: &Node, second: &Node) -> Option<Moving> {
+        let state = |node: &Node| match node {
+            Node::Leaf { id, .. } if self.closing.contains(&(section, *id)) => Some((*id, true)),
+            Node::Leaf { id, .. } if self.entering.contains(&(section, *id)) => Some((*id, false)),
+            _ => None,
+        };
+        match (state(first), state(second)) {
+            (Some((pane, leaving)), None) => Some(Moving {
+                second: false,
+                leaving,
+                pane,
+            }),
+            (None, Some((pane, leaving))) => Some(Moving {
+                second: true,
+                leaving,
+                pane,
+            }),
+            _ => None,
+        }
+    }
+
+    /// A split while one of its two panes opens or closes: the pane's share
+    /// grows from nothing (or shrinks to nothing) and its neighbour gives
+    /// (or takes) the room, so the layout slides instead of jumping. It
+    /// starts and ends where the resizable split draws the same two.
+    fn render_moving_split(
+        &self,
+        section: u32,
+        (split, axis): (u32, SplitAxis),
+        (first, second): (&Node, &Node),
+        moving: Moving,
+        scale: f32,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        // The first child's share at rest. A new split has no sizes yet and
+        // starts even.
+        let ratio = self.split_ratio(section, split, cx).unwrap_or(0.5);
+        let rest = if moving.second { 1. - ratio } else { ratio };
+        let (ms, tag) = if moving.leaving {
+            (ui::PANE_EXIT_MS, "exit")
+        } else {
+            (ui::PANE_ENTER_MS, "enter")
+        };
+        let key = format!("split-{tag}-{section}-{split}-{}", moving.pane);
+        let leaving = moving.leaving;
+
+        let mut children = Vec::with_capacity(2);
+        for (node, is_second) in [(first, false), (second, true)] {
+            let moves = is_second == moving.second;
+            let child = div()
+                // A share near nothing is narrower than the pane's content.
+                .min_w_0()
+                .min_h_0()
+                .overflow_hidden()
+                .child(self.render_node(section, node, scale, cx))
+                .with_animation(
+                    SharedString::from(format!("{key}-{}", u8::from(is_second))),
+                    Animation::new(Duration::from_millis(ms)).with_easing(ease_out_quint()),
+                    move |slot, delta| {
+                        let grown = if leaving { 1. - delta } else { delta };
+                        let share = if moves { rest * grown } else { 1. - rest * grown };
+                        match axis {
+                            SplitAxis::Horizontal => slot.h_full().w(relative(share)),
+                            SplitAxis::Vertical => slot.w_full().h(relative(share)),
+                        }
+                    },
+                );
+            children.push(child);
+        }
+        let group = match axis {
+            SplitAxis::Horizontal => div().flex().flex_row(),
+            SplitAxis::Vertical => div().flex().flex_col(),
+        };
+        group.size_full().children(children).into_any_element()
     }
 
     /// A pane: a rounded card with a browser-like tab on top.
@@ -219,11 +323,32 @@ impl Shell {
                 .rounded(ui::card_inner_radius()),
             );
 
-        div()
-            .size_full()
-            .p(ui::half_gap())
-            .child(card)
+        // A new pane fades in, growing into its place, and a closing one
+        // fades out; the split around it moves the room (see
+        // `render_moving_split`). Only those two are animated: a pane that
+        // merely moved in the tree is drawn as it is.
+        let slot = div().size_full().child(card);
+        if self.closing.contains(&(section, id)) {
+            slot.p(ui::half_gap())
+                .with_animation(
+                    SharedString::from(format!("pane-exit-{section}-{id}")),
+                    Animation::new(Duration::from_millis(ui::PANE_EXIT_MS)),
+                    |slot, delta| slot.opacity(1. - delta),
+                )
+                .into_any_element()
+        } else if self.entering.contains(&(section, id)) {
+            slot.with_animation(
+                SharedString::from(format!("pane-enter-{section}-{id}")),
+                Animation::new(Duration::from_millis(ui::PANE_ENTER_MS)).with_easing(ease_out_quint()),
+                |slot, delta| {
+                    slot.opacity(delta)
+                        .p(px(ui::GAP / 2. + (1. - delta) * ui::PANE_ENTER_INSET))
+                },
+            )
             .into_any_element()
+        } else {
+            slot.p(ui::half_gap()).into_any_element()
+        }
     }
 
     /// The strip on top of a pane's card. Most panes have the one tab, the
@@ -408,6 +533,8 @@ impl Shell {
         let lit = focused && current;
         let page_id = page.map(|page| page.id);
         let title: SharedString = page.map_or_else(|| kind.title().into(), |page| page.title.clone());
+        // A column shows its site's mark, in the site's colour.
+        let mark = page.and_then(|page| page.mark);
 
         let theme = cx.theme();
         let card = ui::card(cx);
@@ -466,15 +593,21 @@ impl Shell {
             .pr(px(ui::TAB_PADDING_RIGHT))
             .gap(px(ui::TAB_GAP))
             .items_center()
-            .child(
-                Icon::default()
+            .child(match mark {
+                Some((path, colour)) => Icon::default()
+                    .path(path)
+                    .small()
+                    .flex_none()
+                    .text_color(rgb(colour))
+                    .when(!current, |icon| icon.opacity(ui::TAB_MARK_IDLE_OPACITY)),
+                None => Icon::default()
                     .path(kind.icon_path())
                     .small()
                     .flex_none()
                     // Unlit, it takes the tab's text colour and brightens
                     // with it under the pointer.
                     .when(lit, |icon| icon.text_color(primary)),
-            )
+            })
             .child(
                 div()
                     .flex_shrink_1()
@@ -514,6 +647,34 @@ impl Shell {
                 this.hover(move |style| style.text_color(hover_fg))
             })
             .child(label)
+            // Another tab of this strip dropped here takes this place.
+            .when_some(page_id, |this, target| {
+                let from_this_strip = move |drag: &DraggedTab| {
+                    drag.section == section
+                        && drag.pane == id
+                        && drag.tab.is_some_and(|(of, tab)| of == family && tab != target)
+                };
+                this.drag_over::<DraggedTab>(move |style, drag, _, cx| {
+                    if from_this_strip(drag) {
+                        style.bg(cx.theme().drop_target)
+                    } else {
+                        style
+                    }
+                })
+                .on_drop(cx.listener(move |this, drag: &DraggedTab, _, cx| {
+                    if !from_this_strip(drag) {
+                        return;
+                    }
+                    let Some((_, tab)) = drag.tab else {
+                        return;
+                    };
+                    match family {
+                        TabFamily::Page => this.move_browser_tab(section, id, tab, target, cx),
+                        TabFamily::Column => this.move_column_to(tab, target, cx),
+                        TabFamily::Note => this.move_note_tab(section, id, tab, target, cx),
+                    }
+                }))
+            })
             // A click on a page or a column shows it.
             .when_some(page_id, |this, tab| {
                 this.on_click(cx.listener(move |this, _, _, cx| match family {
@@ -531,6 +692,7 @@ impl Shell {
                         section,
                         pane: id,
                         kind,
+                        tab: page_id.map(|tab| (family, tab)),
                     },
                     |drag, _, _, cx| cx.new(|_| TabPreview { kind: drag.kind }),
                 )

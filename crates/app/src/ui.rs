@@ -41,6 +41,15 @@ pub const STATUS_MARK_PADDING_X: f32 = 6.;
 /// Narrowest an SNS column gets: about a phone's width, so each site
 /// keeps its phone layout. Columns that do not fit are a tab away.
 pub const SOCIAL_COLUMN_MIN_WIDTH: f32 = 340.;
+/// A pane opening: how long its neighbour takes to make room for it while
+/// it fades in, and how far inside its place it starts before growing into
+/// it. A pane closing: how long it takes to fade out while its neighbour
+/// takes its room. After either, the layout waits `PANE_SETTLE_MS` more
+/// before it goes back to plain panes, so the last frame is always drawn.
+pub const PANE_ENTER_MS: u64 = 200;
+pub const PANE_ENTER_INSET: f32 = 14.;
+pub const PANE_EXIT_MS: u64 = 150;
+pub const PANE_SETTLE_MS: u64 = 30;
 /// The graph view. Margin around the graph as a share of the pane; a
 /// note's dot (its radius, and how much links add at most); the lines; and
 /// when notes are named without the pointer on them (all of them up to
@@ -72,10 +81,14 @@ pub const NOTE_TEXT_SIZE: f32 = 15.;
 /// Height of the line above a note with its path and whether it is saved.
 pub const NOTE_HEADER_HEIGHT: f32 = 26.;
 /// Height of a column's header in the SNS Columns pane.
-pub const SOCIAL_HEADER_HEIGHT: f32 = 30.;
+pub const SOCIAL_HEADER_HEIGHT: f32 = 34.;
 pub const SOCIAL_HEADER_PADDING_X: f32 = 10.;
 /// Gap between a column header's buttons.
 pub const SOCIAL_HEADER_GAP: f32 = 2.;
+/// Space between a column header's mark and the site's name.
+pub const SOCIAL_HEADER_NAME_GAP: f32 = 6.;
+/// How faint the mark of a column that is not the selected one is.
+pub const TAB_MARK_IDLE_OPACITY: f32 = 0.6;
 /// Narrowest a page or column tab gets in a strip with several tabs, so
 /// each stays big enough to click.
 pub const PAGE_TAB_MIN_WIDTH: f32 = 64.;

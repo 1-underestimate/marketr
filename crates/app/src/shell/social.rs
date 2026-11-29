@@ -86,6 +86,13 @@ impl Shell {
         cx.notify();
     }
 
+    /// A column's tab was dropped on another column's tab.
+    pub(super) fn move_column_to(&mut self, id: usize, target: usize, cx: &mut Context<Self>) {
+        if self.social.move_to(id, target) {
+            cx.notify();
+        }
+    }
+
     pub(super) fn move_column(&mut self, id: usize, direction: Move, cx: &mut Context<Self>) {
         if self.social.shift(id, direction) {
             cx.notify();

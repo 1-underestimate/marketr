@@ -171,6 +171,14 @@ impl Sections {
             .is_some_and(|section| section.panes.can_place())
     }
 
+    /// Closes pane `pane` of the section at `index`. False, changing
+    /// nothing, for a missing section or pane.
+    pub fn close_pane(&mut self, index: usize, pane: u32) -> bool {
+        self.items
+            .get_mut(index)
+            .is_some_and(|section| section.panes.close(pane))
+    }
+
     /// Moves a pane from one section to another, as when its tab is dropped
     /// on a section tab.
     ///

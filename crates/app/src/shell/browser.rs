@@ -23,6 +23,9 @@ pub(super) struct PageTab {
     pub title: SharedString,
     /// Whether it is the page the pane shows (the selected column).
     pub active: bool,
+    /// A site's mark and its colour (0xRRGGBB), for a column: the tab
+    /// shows them instead of the pane's icon.
+    pub mark: Option<(&'static str, u32)>,
 }
 
 /// The site of a web address, for naming a tab before its page has a title:
@@ -247,6 +250,7 @@ mod on_windows {
                         id: *id,
                         title: title.map_or_else(|| NEW_TAB_TITLE.into(), SharedString::from),
                         active: *id == tabs.active(),
+                        mark: None,
                     }
                 })
                 .collect();
@@ -341,6 +345,22 @@ mod on_windows {
         ) {
             if let Some(tabs) = self.web.tabs.get_mut(&(section, pane)) {
                 if tabs.step(forward) {
+                    cx.notify();
+                }
+            }
+        }
+
+        /// A page's tab was dropped on another tab of its pane.
+        pub(in super::super) fn move_browser_tab(
+            &mut self,
+            section: u32,
+            pane: u32,
+            tab: usize,
+            target: usize,
+            cx: &mut Context<Self>,
+        ) {
+            if let Some(tabs) = self.web.tabs.get_mut(&(section, pane)) {
+                if tabs.move_to(tab, target) {
                     cx.notify();
                 }
             }
@@ -835,6 +855,7 @@ mod on_windows {
                     id: column.id,
                     title: column.site.name.into(),
                     active: Some(column.id) == selected,
+                    mark: Some((column.site.icon, column.site.accent)),
                 })
                 .collect();
             Some(tabs)
@@ -968,21 +989,32 @@ mod on_windows {
             let right = button("right", "icons/chevrons-right.svg")
                 .disabled(index + 1 >= count)
                 .on_click(cx.listener(move |this, _, _, cx| this.move_column(id, Move::Right, cx)));
+            // The site's own background and mark: the header and the page
+            // under it read as one piece, like the site's own app.
             h_flex()
                 .flex_none()
                 .h(px(ui::SOCIAL_HEADER_HEIGHT))
                 .px(px(ui::SOCIAL_HEADER_PADDING_X))
                 .gap(px(ui::SOCIAL_HEADER_GAP))
                 .items_center()
+                .bg(rgb(column.site.frame))
+                .child(
+                    Icon::default()
+                        .path(column.site.icon)
+                        .small()
+                        .flex_none()
+                        .text_color(rgb(column.site.accent)),
+                )
                 .child(
                     div()
                         .flex_1()
                         .min_w_0()
+                        .pl(px(ui::SOCIAL_HEADER_NAME_GAP))
                         .overflow_hidden()
                         .whitespace_nowrap()
                         .text_ellipsis()
                         .text_sm()
-                        .font_weight(FontWeight::MEDIUM)
+                        .font_weight(FontWeight::SEMIBOLD)
                         .child(column.site.name),
                 )
                 .child(back)
@@ -1068,6 +1100,16 @@ mod elsewhere {
             _section: u32,
             _pane: u32,
             _forward: bool,
+            _cx: &mut Context<Self>,
+        ) {
+        }
+
+        pub(in super::super) fn move_browser_tab(
+            &mut self,
+            _section: u32,
+            _pane: u32,
+            _tab: usize,
+            _target: usize,
             _cx: &mut Context<Self>,
         ) {
         }

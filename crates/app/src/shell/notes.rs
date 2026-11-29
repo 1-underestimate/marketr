@@ -964,6 +964,7 @@ impl Shell {
                     id: *id,
                     title: title.into(),
                     active: *id == tabs.active(),
+                    mark: None,
                 }
             })
             .collect();
@@ -1221,6 +1222,15 @@ impl Shell {
     pub(super) fn activate_note_tab(&mut self, section: u32, pane: u32, tab: usize, cx: &mut Context<Self>) {
         if let Some(tabs) = self.notes.tabs.get_mut(&(section, pane)) {
             if tabs.active() != tab && tabs.activate(tab) {
+                cx.notify();
+            }
+        }
+    }
+
+    /// A note's tab was dropped on another tab of its pane.
+    pub(super) fn move_note_tab(&mut self, section: u32, pane: u32, tab: usize, target: usize, cx: &mut Context<Self>) {
+        if let Some(tabs) = self.notes.tabs.get_mut(&(section, pane)) {
+            if tabs.move_to(tab, target) {
                 cx.notify();
             }
         }

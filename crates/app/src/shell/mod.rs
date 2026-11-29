@@ -76,6 +76,12 @@ pub struct Shell {
     sections_fill: bool,
     /// The bottom and right docks; the same in every section.
     docks: Docks,
+    /// Panes fading out before they close, by (section id, pane id).
+    closing: HashSet<(u32, u32)>,
+    /// Panes easing in: the ones that were not there a moment ago.
+    entering: HashSet<(u32, u32)>,
+    /// The panes of every section at the last frame, to tell a new one.
+    known_panes: HashSet<(u32, u32)>,
     /// What the app did and what went wrong, for the Log panel.
     log: crate::applog::Log,
     /// The folder last written to the log, so it is said once.
@@ -216,6 +222,10 @@ impl Shell {
 
         let web = browser::Web::new(scratch_profile, open_pages, cx);
         let mut shell = Self {
+            closing: HashSet::new(),
+            entering: HashSet::new(),
+            // What was there at the start does not ease in.
+            known_panes: pane_keys(&sections),
             log: crate::applog::Log::new(),
             logged_folder: None,
             index: index.clone(),
@@ -354,10 +364,9 @@ impl Shell {
         if self.close_focused_tab(cx) || self.close_focused_note_tab(cx) {
             return;
         }
-        let panes = &mut self.sections.active_mut().panes;
-        let focused = panes.focused();
-        panes.close(focused);
-        cx.notify();
+        let active = self.sections.active();
+        let (section, pane) = (active.id, active.panes.focused());
+        self.close_pane(section, pane, cx);
     }
 
     pub fn toggle_file_tree(&mut self, cx: &mut Context<Self>) {
@@ -498,9 +507,65 @@ impl Shell {
         }
     }
 
+    /// Closes a pane of the active section: it fades out, then goes.
     fn close_pane(&mut self, section: u32, pane: u32, cx: &mut Context<Self>) {
-        let active = self.sections.active_mut();
-        if active.id == section && active.panes.close(pane) {
+        let active = self.sections.active();
+        if active.id != section || active.panes.kind_of(pane).is_none() {
+            return;
+        }
+        // Already on its way out.
+        if !self.closing.insert((section, pane)) {
+            return;
+        }
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(
+                    ui::PANE_EXIT_MS + ui::PANE_SETTLE_MS,
+                ))
+                .await;
+            let _ = this.update(cx, |shell, cx| shell.finish_close(section, pane, cx));
+        })
+        .detach();
+    }
+
+    /// Panes that were not there at the last frame ease in.
+    fn note_new_panes(&mut self, cx: &mut Context<Self>) {
+        let now = pane_keys(&self.sections);
+        let fresh: Vec<(u32, u32)> = now.difference(&self.known_panes).copied().collect();
+        self.known_panes = now;
+        self.begin_enter(fresh, cx);
+    }
+
+    /// Lets `panes` ease in, then draws them plainly again.
+    fn begin_enter(&mut self, panes: Vec<(u32, u32)>, cx: &mut Context<Self>) {
+        if panes.is_empty() {
+            return;
+        }
+        self.entering.extend(panes.iter().copied());
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(
+                    ui::PANE_ENTER_MS + ui::PANE_SETTLE_MS,
+                ))
+                .await;
+            let _ = this.update(cx, |shell, cx| {
+                for pane in &panes {
+                    shell.entering.remove(pane);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn finish_close(&mut self, section: u32, pane: u32, cx: &mut Context<Self>) {
+        self.closing.remove(&(section, pane));
+        // Found by its id: the section may no longer be the active one.
+        let Some(index) = self.sections.index_of(section) else {
+            return;
+        };
+        if self.sections.close_pane(index, pane) {
             cx.notify();
         }
     }
@@ -535,6 +600,21 @@ impl Shell {
         }
     }
 
+    /// Two panes left one above the other across a wide area sit side by
+    /// side instead (see `PaneTree::settle_pair`). The turned split starts
+    /// even: its old sizes were heights. Both panes ease into their new
+    /// places.
+    fn settle_pair(&mut self, cx: &mut Context<Self>) {
+        let space = self.space(self.sections.active_index(), cx);
+        let section = self.sections.active_mut();
+        if let Some(split) = section.panes.settle_pair(&space) {
+            let id = section.id;
+            let moved = section.panes.leaf_ids().into_iter().map(|pane| (id, pane)).collect();
+            self.split_states.remove(&(id, split));
+            self.begin_enter(moved, cx);
+        }
+    }
+
     /// Creates split states for the active section and drops the states of
     /// splits that no longer exist in any section.
     fn sync_split_states(&mut self, cx: &mut Context<Self>) {
@@ -558,8 +638,22 @@ impl Shell {
     }
 }
 
+/// Every pane of every section, by (section id, pane id).
+fn pane_keys(sections: &Sections) -> HashSet<(u32, u32)> {
+    sections
+        .items()
+        .iter()
+        .flat_map(|section| {
+            let id = section.id;
+            section.panes.leaf_ids().into_iter().map(move |pane| (id, pane))
+        })
+        .collect()
+}
+
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.settle_pair(cx);
+        self.note_new_panes(cx);
         self.sync_split_states(cx);
         self.sync_notes(window, cx);
         self.sync_graph(cx);
