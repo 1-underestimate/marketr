@@ -7,11 +7,10 @@ mod commands;
 mod developer;
 mod docks;
 mod fuzzy;
-// Not called until the graph view is drawn from the notes index (next).
-#[allow(dead_code)]
 mod graph_layout;
 mod nav;
 mod note_io;
+mod note_view;
 mod panes;
 mod persist;
 mod sections;

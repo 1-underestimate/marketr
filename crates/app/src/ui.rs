@@ -41,6 +41,20 @@ pub const STATUS_MARK_PADDING_X: f32 = 6.;
 /// Narrowest an SNS column gets: about a phone's width, so each site
 /// keeps its phone layout. Columns that do not fit are a tab away.
 pub const SOCIAL_COLUMN_MIN_WIDTH: f32 = 340.;
+/// The graph view. Margin around the graph as a share of the pane; a
+/// note's dot (its radius, and how much links add at most); the lines; and
+/// when notes are named without the pointer on them (all of them up to
+/// this many notes, else those with at least this many links).
+pub const GRAPH_MARGIN: f32 = 0.08;
+pub const GRAPH_DOT_RADIUS: f32 = 3.5;
+pub const GRAPH_DOT_GROWTH: f32 = 5.;
+pub const GRAPH_LINE_WIDTH: f32 = 1.;
+pub const GRAPH_LABEL_GAP: f32 = 5.;
+pub const GRAPH_LABEL_HALF_HEIGHT: f32 = 8.;
+/// From this far right (0 to 1), a note's name goes left of its dot.
+pub const GRAPH_LABEL_FLIP_FROM: f32 = 0.72;
+pub const GRAPH_NAME_ALL_UP_TO: usize = 60;
+pub const GRAPH_NAME_FROM_LINKS: usize = 4;
 /// The Log panel: space between entries, the width of the "how long ago"
 /// column, and how far the level dot sits below the top of its line.
 pub const LOG_ROW_GAP: f32 = 4.;

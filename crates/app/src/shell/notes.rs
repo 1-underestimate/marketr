@@ -22,9 +22,13 @@ use gpui_kit::component::{
 };
 use gpui_kit::*;
 
+use app_core::RelPath;
+
 use super::Shell;
 use super::browser::PageTab;
+use super::index::Index;
 use super::overlays;
+use crate::note_view::{self, LinkTarget};
 use crate::note_io::{Format, LoadError, Loaded, NoteId, NotePath, NoteWriter, OnDisk, Saved};
 use crate::panes::PaneKind;
 use crate::persist::SavedNotes;
@@ -72,6 +76,12 @@ pub(super) enum NoteEvent {
     SaveFailed(String),
     /// The note and its file disagree; the user has to choose.
     Trouble(&'static str),
+    /// A link to a note or a file was clicked: the target as written.
+    OpenLink(String),
+    /// A link to a web page was clicked.
+    OpenUrl(String),
+    /// A note was picked by its path (a backlink).
+    OpenNote(String),
 }
 
 impl EventEmitter<NoteEvent> for NoteDoc {}
@@ -87,7 +97,11 @@ pub(super) struct NoteDoc {
     abs: PathBuf,
     markdown: bool,
     writer: Rc<NoteWriter>,
+    /// The notes index, for what links here.
+    index: Entity<Index>,
     editor: Entity<EditorState>,
+    /// What the preview renders, and the edit count it was made at.
+    preview: Option<(u64, SharedString)>,
     load: LoadState,
     format: Format,
     mode: NoteMode,
@@ -108,6 +122,7 @@ impl NoteDoc {
         folder: &str,
         rel: &str,
         writer: Rc<NoteWriter>,
+        index: Entity<Index>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -120,7 +135,11 @@ impl NoteDoc {
                 .soft_wrap(true)
                 .placeholder("Start writing...")
         });
-        let subscriptions = vec![cx.subscribe_in(&editor, window, Self::on_editor_event)];
+        let subscriptions = vec![
+            cx.subscribe_in(&editor, window, Self::on_editor_event),
+            // Backlinks change when other notes do.
+            cx.observe(&index, |_, _, cx| cx.notify()),
+        ];
         // Looks at the file now and then: a note without unsaved text
         // follows a change made from outside; one with unsaved text says so.
         let watch = cx.spawn_in(window, {
@@ -150,7 +169,9 @@ impl NoteDoc {
             name,
             abs,
             writer,
+            index,
             editor,
+            preview: None,
             load: LoadState::Loading,
             format: Format::default(),
             mode: NoteMode::Preview,
@@ -168,6 +189,11 @@ impl NoteDoc {
 
     pub(super) fn rel(&self) -> &str {
         &self.rel
+    }
+
+    /// The note's text as it is in the editor.
+    pub(super) fn text(&self, cx: &App) -> String {
+        self.editor.read(cx).value().to_string()
     }
 
     /// Where the note's file is, for the writer.
@@ -231,6 +257,7 @@ impl NoteDoc {
                 self.editor
                     .update(cx, |editor, cx| editor.set_value(loaded.text, window, cx));
                 self.load = LoadState::Ready;
+                self.preview = None;
                 self.saved = self.revision;
                 self.trouble = None;
                 self.save_error = None;
@@ -378,7 +405,10 @@ impl NoteDoc {
         self.writer.forget(self.id);
     }
 
-    /// The source text with a task's `[ ]` or `[x]` replaced.
+    /// The source text with a task's `[ ]` or `[x]` replaced. `marker` is
+    /// a range in the text the preview rendered, which differs from the
+    /// source where wikilinks or frontmatter were rewritten: the marker is
+    /// found again in the source by its line.
     fn toggle_task(
         &mut self,
         marker: std::ops::Range<usize>,
@@ -387,13 +417,13 @@ impl NoteDoc {
         cx: &mut Context<Self>,
     ) {
         let mut text = self.editor.read(cx).value().to_string();
-        let valid = marker.start <= marker.end
-            && marker.end <= text.len()
-            && text.is_char_boundary(marker.start)
-            && text.is_char_boundary(marker.end);
-        if !valid {
+        let shown = match &self.preview {
+            Some((revision, shown)) if *revision == self.revision => shown.to_string(),
+            _ => text.clone(),
+        };
+        let Some(marker) = note_view::source_marker(&shown, &text, marker) else {
             return;
-        }
+        };
         text.replace_range(marker, if checked { "[x]" } else { "[ ]" });
         // Kept in the undo history, and counted as an edit so it is saved.
         self.editor
@@ -465,17 +495,82 @@ impl NoteDoc {
             .into_any_element()
     }
 
-    fn render_preview(&self, cx: &mut Context<Self>) -> AnyElement {
+    /// A link in the preview was clicked.
+    fn link_clicked(&mut self, url: &str, cx: &mut Context<Self>) {
+        match note_view::link_target(url) {
+            LinkTarget::Note { target, .. } => cx.emit(NoteEvent::OpenLink(target)),
+            LinkTarget::Web(url) => cx.emit(NoteEvent::OpenUrl(url)),
+            LinkTarget::Nothing => {}
+        }
+    }
+
+    /// The notes that link here, each with the line of its link; a click
+    /// opens that note. `None` when nothing links here.
+    fn render_backlinks(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let path = RelPath::new(&self.rel).ok()?;
+        let links = self.index.read(cx).vault().backlinks(&path);
+        if links.is_empty() {
+            return None;
+        }
+        let theme = cx.theme();
+        let (muted, border, hover) = (theme.muted_foreground, theme.border, theme.muted.opacity(0.4));
+        let heading = match links.len() {
+            1 => "1 link to this note".to_string(),
+            count => format!("{count} links to this note"),
+        };
+        let mut list = v_flex()
+            .mt_8()
+            .pt_3()
+            .gap_1()
+            .border_t_1()
+            .border_color(border)
+            .child(div().pb_1().text_xs().text_color(muted).child(heading));
+        for (index, link) in links.into_iter().enumerate() {
+            let from = link.from.to_string();
+            list = list.child(
+                v_flex()
+                    .id(("backlink", index))
+                    .px_2()
+                    .py_1()
+                    .rounded(px(ui::ROW_RADIUS))
+                    .cursor_pointer()
+                    .hover(move |style| style.bg(hover))
+                    .on_click(cx.listener(move |_, _, _, cx| cx.emit(NoteEvent::OpenNote(from.clone()))))
+                    .child(div().text_sm().font_weight(FontWeight::MEDIUM).child(link.from_title))
+                    .child(div().text_xs().text_color(muted).child(link.context)),
+            );
+        }
+        Some(list.into_any_element())
+    }
+
+    fn render_preview(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let text = self.editor.read(cx).value();
         if text.trim().is_empty() {
             return self.render_message("This note is empty. Press Ctrl+E to write.", cx);
         }
+        let backlinks = self.render_backlinks(cx);
         let content = if self.markdown {
+            // Wikilinks made into links, the frontmatter left out; made
+            // again only when the text changed.
+            let shown = match &self.preview {
+                Some((revision, shown)) if *revision == self.revision => shown.clone(),
+                _ => {
+                    let parsed = app_core::parse_note(&text);
+                    let shown: SharedString = note_view::preview_markdown(&text, &parsed).into();
+                    self.preview = Some((self.revision, shown.clone()));
+                    shown
+                }
+            };
             let doc = cx.entity().downgrade();
+            let clicked = doc.clone();
             // The id carries the path, so another note starts with fresh
             // scroll and selection state.
-            TextView::markdown(SharedString::from(format!("note-preview-{}", self.rel)), text)
+            TextView::markdown(SharedString::from(format!("note-preview-{}", self.rel)), shown)
                 .selectable(true)
+                .on_link_click(move |url, _, _, cx| {
+                    let url = url.to_string();
+                    let _ = clicked.update(cx, |doc, cx| doc.link_clicked(&url, cx));
+                })
                 .on_task_toggle(move |event, window, cx| {
                     let (marker, checked) = (event.marker_range(), event.checked());
                     let _ = doc.update(cx, |doc, cx| doc.toggle_task(marker, checked, window, cx));
@@ -500,7 +595,8 @@ impl NoteDoc {
                     .mx_auto()
                     .px(px(ui::NOTE_PADDING_X))
                     .py(px(ui::NOTE_PADDING_Y))
-                    .child(content),
+                    .child(content)
+                    .children(backlinks),
             )
             .into_any_element()
     }
@@ -802,17 +898,25 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let writer = self.notes.writer.clone();
-        let doc = cx.new(|cx| NoteDoc::new(folder, rel, writer, window, cx));
+        let index = self.index.clone();
+        let doc = cx.new(|cx| NoteDoc::new(folder, rel, writer, index, window, cx));
         let subscriptions = [
             cx.observe(&doc, |_, _, cx| cx.notify()),
-            cx.subscribe(&doc, |shell, doc, event: &NoteEvent, cx| {
+            cx.subscribe_in(&doc, window, |shell, doc, event: &NoteEvent, window, cx| {
                 let rel = doc.read(cx).rel().to_string();
                 match event {
-                    NoteEvent::Saved => {}
+                    // Its links and text go into the index at once.
+                    NoteEvent::Saved => {
+                        let text = doc.read(cx).text(cx);
+                        shell.index.update(cx, |index, cx| index.note_saved(&rel, &text, cx));
+                    }
                     NoteEvent::SaveFailed(reason) => {
                         shell.log_error(format!("Could not save {rel}: {reason}"), cx);
                     }
                     NoteEvent::Trouble(what) => shell.log_warning(format!("{rel} {what}"), cx),
+                    NoteEvent::OpenLink(target) => shell.open_link(&rel, target, window, cx),
+                    NoteEvent::OpenUrl(url) => shell.open_url(url.clone(), cx),
+                    NoteEvent::OpenNote(path) => shell.open_file(path.clone(), window, cx),
                 }
             }),
         ];
@@ -971,6 +1075,92 @@ impl Shell {
         }
         self.insert_note((section, pane, tab), &folder, &rel, window, cx);
         cx.notify();
+    }
+
+    /// A link in the note `from` was clicked: opens what `target` names,
+    /// as the index resolves it. A note that does not exist yet is created
+    /// beside `from`, as following a new link does in Obsidian.
+    fn open_link(&mut self, from: &str, target: &str, window: &mut Window, cx: &mut Context<Self>) {
+        use app_core::Resolved;
+        let Ok(from_path) = RelPath::new(from) else {
+            return;
+        };
+        let (resolved, loading) = {
+            let index = self.index.read(cx);
+            (index.vault().resolve(&from_path, target), index.is_loading())
+        };
+        match resolved {
+            Resolved::Note(path) | Resolved::File(path) => self.open_file(path.to_string(), window, cx),
+            // Not indexed yet is not the same as not there.
+            Resolved::Unresolved if loading => {
+                overlays::notify_info("Still reading the notes. Try again in a moment.".to_string(), window, cx);
+            }
+            Resolved::Unresolved => self.create_linked_note(from, target, window, cx),
+        }
+    }
+
+    /// Creates the note a link names, beside the note that links to it,
+    /// and opens it. Only a plain note name is created: a target with a
+    /// path, or with another file type, is reported instead.
+    fn create_linked_note(&mut self, from: &str, target: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(folder) = self.file_tree.read(cx).folder().map(str::to_string) else {
+            return;
+        };
+        let name = target.trim();
+        let name = name.strip_suffix(".md").unwrap_or(name);
+        if name.contains(['/', '\\']) || name.contains('.') || app_core::validate_name(name).is_err() {
+            overlays::notify_info(format!("There is no note or file named \u{201c}{target}\u{201d}."), window, cx);
+            return;
+        }
+        let dir = from.rsplit_once('/').map(|(dir, _)| dir);
+        let rel = match dir {
+            Some(dir) => format!("{dir}/{name}.md"),
+            None => format!("{name}.md"),
+        };
+        // `create_new` never replaces a file: one that exists is opened.
+        let created = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(std::path::Path::new(&folder).join(&rel));
+        match created {
+            Ok(_) => {
+                self.index.update(cx, |index, cx| index.note_saved(&rel, "", cx));
+                self.open_note(rel, window, cx);
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => self.open_note(rel, window, cx),
+            Err(error) => {
+                overlays::notify_error(format!("Could not create the note: {}", error.kind()), window, cx);
+            }
+        }
+    }
+
+    /// Creates the note `name` (the quick switcher's last row) beside the
+    /// focused note, or in the folder's root, and opens it. A note of that
+    /// name there is opened instead.
+    pub fn create_note_named(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let beside = self.focused_note().map(|doc| doc.read(cx).rel().to_string());
+        // A name with no folder of its own lands beside the focused note.
+        let from = beside.unwrap_or_else(|| "new.md".to_string());
+        self.create_linked_note(&from, name, window, cx);
+    }
+
+    /// A link to a web page was clicked in a note: it opens in the app's
+    /// browser, as a new tab of the section's Browser pane if there is one.
+    fn open_url(&mut self, url: String, cx: &mut Context<Self>) {
+        let active = self.sections.active();
+        let section = active.id;
+        let browser = active
+            .panes
+            .leaf_ids()
+            .into_iter()
+            .find(|pane| active.panes.kind_of(*pane) == Some(PaneKind::Browser));
+        match browser {
+            Some(pane) if self.new_browser_tab(section, pane, Some(url.clone()), cx) => {
+                self.sections.active_mut().panes.focus(pane);
+                cx.notify();
+            }
+            _ => self.browse(url, cx),
+        }
     }
 
     /// Ctrl+N: a new, empty note beside the focused one (or in the folder's

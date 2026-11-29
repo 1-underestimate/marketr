@@ -18,6 +18,18 @@ use crate::nav::Nav;
 #[action(namespace = shell, no_json)]
 pub struct RunCommand(pub Command);
 
+/// Opens the file at this path inside the open folder (a row of the note
+/// pickers).
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = shell, no_json)]
+pub struct OpenPath(pub String);
+
+/// Creates a note with this name and opens it (the quick switcher's last
+/// row).
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = shell, no_json)]
+pub struct CreateNote(pub String);
+
 /// The action that runs `command`, for a tooltip that shows its key.
 pub(super) fn action(command: Command) -> Box<dyn Action> {
     Box::new(RunCommand(command))
@@ -26,8 +38,9 @@ pub(super) fn action(command: Command) -> Box<dyn Action> {
 /// Runs commands on the shell whatever has focus, and binds every key the
 /// registry names, in the key context it names (everywhere if none).
 pub fn register_actions(shell: &Entity<Shell>, window: AnyWindowHandle, cx: &mut App) {
-    let shell = shell.clone();
-    cx.on_action(move |action: &RunCommand, cx: &mut App| {
+    cx.on_action({
+        let shell = shell.clone();
+        move |action: &RunCommand, cx: &mut App| {
         let command = action.0;
         let shell = shell.clone();
         // After the dispatch: the window is busy while it dispatches, and
@@ -37,6 +50,31 @@ pub fn register_actions(shell: &Entity<Shell>, window: AnyWindowHandle, cx: &mut
                 shell.update(cx, |shell, cx| shell.run(command, window, cx));
             });
         });
+        }
+    });
+
+    // The note pickers' rows.
+    cx.on_action({
+        let shell = shell.clone();
+        move |action: &OpenPath, cx: &mut App| {
+            let (shell, path) = (shell.clone(), action.0.clone());
+            cx.defer(move |cx| {
+                let _ = window.update(cx, |_, window, cx| {
+                    shell.update(cx, |shell, cx| shell.open_file(path, window, cx));
+                });
+            });
+        }
+    });
+    cx.on_action({
+        let shell = shell.clone();
+        move |action: &CreateNote, cx: &mut App| {
+            let (shell, name) = (shell.clone(), action.0.clone());
+            cx.defer(move |cx| {
+                let _ = window.update(cx, |_, window, cx| {
+                    shell.update(cx, |shell, cx| shell.create_note_named(&name, window, cx));
+                });
+            });
+        }
     });
 
     let bindings: Vec<KeyBinding> = Command::all()
@@ -103,6 +141,8 @@ impl Shell {
             Command::NewNote => self.new_note(window, cx),
             Command::ToggleNoteMode => self.toggle_note_mode(window, cx),
             Command::SaveNote => self.save_note(cx),
+            Command::GoToNote => self.open_palette(overlays::PaletteMode::Notes, window, cx),
+            Command::SearchNotes => self.open_palette(overlays::PaletteMode::Search, window, cx),
             Command::ToggleSectionFill => self.toggle_section_fill(cx),
             Command::ToggleDock(side) => self.toggle_dock(side, cx),
             Command::ShowPanel(id) => self.show_panel(id, cx),
@@ -111,7 +151,7 @@ impl Shell {
             Command::NewSection => self.new_section(cx),
             Command::CloseSection => self.close_section(cx),
             Command::SwitchToSection(index) => self.switch_section(index, cx),
-            Command::CommandPalette => self.toggle_palette(window, cx),
+            Command::CommandPalette => self.open_palette(overlays::PaletteMode::Commands, window, cx),
             Command::ToggleDeveloperMode => self.toggle_developer_mode(window, cx),
             Command::About => overlays::open_about(window, cx),
             Command::Quit => cx.quit(),

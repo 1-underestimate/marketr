@@ -68,6 +68,8 @@ pub enum FileTreeEvent {
     Renamed { from: RelPath, to: RelPath },
     /// The tree moved a file or a folder to the trash.
     Trashed(RelPath),
+    /// Something in the folder changed on disk (seen by the watcher).
+    DiskChanged,
 }
 
 impl EventEmitter<FileTreeEvent> for FileTree {}
@@ -356,6 +358,7 @@ impl FileTree {
                 let alive = this.update_in(cx, |this, window, cx| {
                     if this.generation == generation {
                         this.reload(&reload, window, cx);
+                        cx.emit(FileTreeEvent::DiskChanged);
                     }
                 });
                 if alive.is_err() {

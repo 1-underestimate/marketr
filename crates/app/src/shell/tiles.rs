@@ -161,7 +161,8 @@ impl Shell {
             PaneKind::Browser => self.browser_view(section, id),
             PaneKind::Social => self.social_columns(section, id, cx),
             // The graph takes the note's place while it is switched on.
-            PaneKind::Notes if !self.notes_graph => self.note_view(section, id),
+            PaneKind::Notes if self.notes_graph => Some(self.render_graph(section, id, cx)),
+            PaneKind::Notes => self.note_view(section, id),
             _ => None,
         }
         .unwrap_or_else(|| {

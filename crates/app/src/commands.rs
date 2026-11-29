@@ -41,6 +41,10 @@ pub enum Command {
     ToggleNoteMode,
     /// Writes the focused note now (it is also saved by itself).
     SaveNote,
+    /// Opens a note picked by its name (the quick switcher).
+    GoToNote,
+    /// Finds notes by their text.
+    SearchNotes,
     /// Switches the section chips between stretched and compact.
     ToggleSectionFill,
     ToggleDock(DockSide),
@@ -112,6 +116,8 @@ impl Command {
             Command::NewNote,
             Command::ToggleNoteMode,
             Command::SaveNote,
+            Command::GoToNote,
+            Command::SearchNotes,
             Command::ToggleSectionFill,
         ]);
         all.extend(DockSide::ALL.map(Command::ToggleDock));
@@ -171,6 +177,8 @@ impl Command {
             Command::NewNote => "notes.new".into(),
             Command::ToggleNoteMode => "notes.toggle-preview".into(),
             Command::SaveNote => "notes.save".into(),
+            Command::GoToNote => "notes.go-to".into(),
+            Command::SearchNotes => "notes.search".into(),
             Command::ToggleSectionFill => "view.toggle-section-fill".into(),
             Command::ToggleDock(side) => format!("dock.toggle.{}", side.id()),
             Command::ShowPanel(panel) => format!("dock.show.{panel}"),
@@ -205,7 +213,11 @@ impl Command {
             | Command::ToggleNotesGraph
             | Command::ToggleSectionFill => "View",
             Command::CommandPalette => "View",
-            Command::NewNote | Command::ToggleNoteMode | Command::SaveNote => "Notes",
+            Command::NewNote
+            | Command::ToggleNoteMode
+            | Command::SaveNote
+            | Command::GoToNote
+            | Command::SearchNotes => "Notes",
             Command::ClosePane | Command::NextTab | Command::PreviousTab => "Pane",
             Command::NewBrowserTab => "Browser",
             Command::AddColumn(_) => "Social",
@@ -248,6 +260,8 @@ impl Command {
             Command::NewNote => "New Note".into(),
             Command::ToggleNoteMode => "Toggle Edit or Preview".into(),
             Command::SaveNote => "Save Note".into(),
+            Command::GoToNote => "Go to Note...".into(),
+            Command::SearchNotes => "Search in Notes...".into(),
             Command::ToggleSectionFill => "Stretch or Compact Sections".into(),
             Command::ToggleDock(side) => format!("Toggle {}", side.title()),
             Command::ShowPanel(id) => match docks::panel(id) {
@@ -307,6 +321,8 @@ impl Command {
             Command::NewNote => Some("ctrl-n"),
             Command::ToggleNoteMode => Some("ctrl-e"),
             Command::SaveNote => Some("ctrl-s"),
+            Command::GoToNote => Some("ctrl-p"),
+            Command::SearchNotes => Some("ctrl-shift-f"),
             Command::ToggleDock(DockSide::Bottom) => Some("ctrl-j"),
             Command::ToggleDock(DockSide::Right) => Some("ctrl-alt-b"),
             Command::NextSection => Some("ctrl-tab"),
@@ -360,6 +376,8 @@ impl Command {
             Command::NewNote => "icons/file-pen.svg",
             Command::ToggleNoteMode => "icons/book-open.svg",
             Command::SaveNote => "icons/save.svg",
+            Command::GoToNote => "icons/file-search.svg",
+            Command::SearchNotes => "icons/search.svg",
             Command::ToggleSectionFill => "icons/stretch-horizontal.svg",
             Command::ToggleDock(side) => side.icon_path(),
             Command::ShowPanel(id) => docks::panel(id).map_or("icons/layers.svg", |p| p.icon),
@@ -469,6 +487,8 @@ pub fn menus() -> Vec<MenuSpec> {
                 Separator,
                 c(NewNote),
                 c(SaveNote),
+                c(GoToNote),
+                c(SearchNotes),
                 Separator,
                 c(NewFile),
                 c(NewFolder),
@@ -532,6 +552,8 @@ mod tests {
         assert_eq!(Command::AddColumn("x").id(), "social.add-column.x");
         assert_eq!(Command::NewBrowserTab.id(), "browser.new-tab");
         assert_eq!(Command::NewNote.id(), "notes.new");
+        assert_eq!(Command::GoToNote.key(), Some("ctrl-p"));
+        assert_eq!(Command::SearchNotes.key(), Some("ctrl-shift-f"));
         assert_eq!(Command::ToggleNoteMode.key(), Some("ctrl-e"));
         assert_eq!(Command::SaveNote.key(), Some("ctrl-s"));
         for command in Command::all() {

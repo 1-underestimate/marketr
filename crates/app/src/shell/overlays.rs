@@ -14,9 +14,10 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui_kit::component::{
-    ActiveTheme as _, Icon, WindowExt as _,
+    ActiveTheme as _, Icon, Sizable as _, WindowExt as _,
     command::{Command as CommandList, CommandItem, CommandState},
     dialog::{Dialog, DialogEntrance},
+    h_flex,
     notification::Notification,
     v_flex,
 };
@@ -106,10 +107,60 @@ pub(super) fn confirm(
     });
 }
 
-/// The command palette's content: a query field over every command,
-/// ranked by `fuzzy`, each row with its key at the right.
+/// What the palette lists.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum PaletteMode {
+    /// Every command.
+    Commands,
+    /// The notes by name: the quick switcher.
+    Notes,
+    /// The notes whose text matches.
+    Search,
+}
+
+/// Rows a note picker shows at most.
+const NOTE_ROWS: usize = 40;
+
+/// A picker row for a note: its title, and under it a quieter line (its
+/// path, or the line that matched).
+fn note_row(title: String, detail: String, icon: &'static str) -> CommandItem {
+    let label = format!("{title} {detail}");
+    CommandItem::new().label(label).child(move |_, cx| {
+        let muted = cx.theme().muted_foreground;
+        h_flex()
+            .w_full()
+            .gap_2()
+            .items_center()
+            .child(Icon::default().path(icon).small().flex_none().text_color(muted))
+            .child(
+                v_flex()
+                    .min_w_0()
+                    .child(
+                        div()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .child(title.clone()),
+                    )
+                    .child(
+                        div()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .text_xs()
+                            .text_color(muted)
+                            .child(detail.clone()),
+                    ),
+            )
+    })
+}
+
+/// The palette's content: a query field over a list. It lists every
+/// command, ranked by `fuzzy`, each row with its key at the right; or the
+/// notes, by name or by text.
 pub(super) struct Palette {
     state: Entity<CommandState>,
+    mode: PaletteMode,
     query: String,
     shell: WeakEntity<Shell>,
     /// Whether the palette is the overlay showing.
@@ -124,18 +175,24 @@ impl Palette {
     ) -> Self {
         Self {
             state: cx.new(|cx| CommandState::new(window, cx)),
+            mode: PaletteMode::Commands,
             query: String::new(),
             shell,
             open: false,
         }
     }
 
-    /// The commands matching the query, best first, as palette rows.
+    /// The rows for the query, best first.
     fn items(&self, cx: &App) -> Vec<CommandItem> {
         let Some(shell) = self.shell.upgrade() else {
             return Vec::new();
         };
         let shell = shell.read(cx);
+        match self.mode {
+            PaletteMode::Commands => {}
+            PaletteMode::Notes => return self.note_items(shell, cx),
+            PaletteMode::Search => return self.search_items(shell, cx),
+        }
         let names: Vec<String> = shell
             .sections
             .items()
@@ -166,6 +223,52 @@ impl Palette {
             .collect()
     }
 
+    /// The notes whose title, alias or path matches the query (the most
+    /// recently changed ones while it is empty), then a row that creates
+    /// a note with the query as its name when no note has that name.
+    fn note_items(&self, shell: &Shell, cx: &App) -> Vec<CommandItem> {
+        let index = shell.index.read(cx);
+        let query = self.query.trim();
+        let found = index.vault().suggest(query, NOTE_ROWS);
+        let exact = found.iter().any(|note| note.title.eq_ignore_ascii_case(query));
+        let mut items: Vec<CommandItem> = found
+            .into_iter()
+            .map(|note| {
+                let path = note.path.to_string();
+                note_row(note.title, path.clone(), "icons/file-text.svg").action(Box::new(actions::OpenPath(path)))
+            })
+            .collect();
+        if !query.is_empty() && !exact && !index.is_loading() {
+            let name = query.to_string();
+            items.push(
+                CommandItem::new()
+                    .label(format!("Create the note \u{201c}{name}\u{201d}"))
+                    .icon(Icon::default().path("icons/file-plus.svg"))
+                    .action(Box::new(actions::CreateNote(name))),
+            );
+        }
+        items
+    }
+
+    /// The notes whose text matches the query, each with the first line
+    /// that matched.
+    fn search_items(&self, shell: &Shell, cx: &App) -> Vec<CommandItem> {
+        let index = shell.index.read(cx);
+        index
+            .vault()
+            .search(&self.query, NOTE_ROWS)
+            .into_iter()
+            .map(|hit| {
+                let path = hit.path.to_string();
+                let detail = hit
+                    .snippets
+                    .first()
+                    .map_or_else(|| path.clone(), |snippet| snippet.text.clone());
+                note_row(hit.title, detail, "icons/search.svg").action(Box::new(actions::OpenPath(path)))
+            })
+            .collect()
+    }
+
     fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.open {
             self.open = false;
@@ -179,6 +282,14 @@ impl Render for Palette {
         let palette = cx.weak_entity();
         let confirmed = cx.weak_entity();
         let muted = cx.theme().muted_foreground;
+        let (placeholder, nothing) = match self.mode {
+            PaletteMode::Commands => ("Type a command", "No command matches."),
+            PaletteMode::Notes => ("Go to a note", "No note matches."),
+            PaletteMode::Search if self.query.trim().is_empty() => {
+                ("Search in notes", "Type to search the text of every note.")
+            }
+            PaletteMode::Search => ("Search in notes", "No note has this text."),
+        };
         div()
             .key_context(PALETTE_CONTEXT)
             .on_action(cx.listener(|this, _: &ClosePalette, window, cx| this.close(window, cx)))
@@ -188,14 +299,14 @@ impl Render for Palette {
                     // Ranked here: the list keeps the given order.
                     .filterable(false)
                     .bordered(false)
-                    .placeholder("Type a command")
+                    .placeholder(placeholder)
                     .max_h(px(ui::PALETTE_LIST_MAX_HEIGHT))
                     .empty(move |_, _, _| {
                         div()
                             .p_4()
                             .text_sm()
                             .text_color(muted)
-                            .child("No command matches.")
+                            .child(nothing)
                     })
                     .on_query(move |query, _, cx| {
                         let _ = palette.update(cx, |palette, cx| {
@@ -212,21 +323,28 @@ impl Render for Palette {
 }
 
 impl Shell {
-    /// Opens the palette, or closes it when it is the overlay showing.
-    pub fn toggle_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Opens the palette listing what `mode` names. When it already shows
+    /// that, it closes instead; when it shows something else, it switches.
+    pub(super) fn open_palette(&mut self, mode: PaletteMode, window: &mut Window, cx: &mut Context<Self>) {
         let palette = self.palette.clone();
         let showing = palette.read(cx).open && window.has_active_dialog(cx);
-        if showing {
+        if showing && palette.read(cx).mode == mode {
             palette.update(cx, |palette, cx| palette.close(window, cx));
             return;
         }
-        // A fresh start: no query, every command listed.
+        // A fresh start: no query, everything listed.
         let state = palette.update(cx, |palette, cx| {
             palette.open = true;
+            palette.mode = mode;
             palette.query.clear();
             cx.notify();
             palette.state.clone()
         });
+        if showing {
+            // Already up with another list: only its content changes.
+            state.update(cx, |state, cx| state.set_query("", window, cx));
+            return;
+        }
         state.update(cx, |state, cx| state.set_query("", window, cx));
 
         let focus_once = Rc::new(Cell::new(true));

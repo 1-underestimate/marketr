@@ -17,6 +17,8 @@ mod chrome;
 mod developer;
 mod dock_view;
 mod file_tree;
+mod graph_view;
+mod index;
 mod log_view;
 mod nav_rail;
 mod notes;
@@ -78,6 +80,10 @@ pub struct Shell {
     log: crate::applog::Log,
     /// The folder last written to the log, so it is said once.
     logged_folder: Option<String>,
+    /// The notes index of the open folder: links, backlinks, search.
+    index: Entity<index::Index>,
+    /// The laid-out graph of the notes, while the graph view is on.
+    graph: Option<std::sync::Arc<index::GraphPicture>>,
     /// The open notes of Notes panes.
     notes: notes::Notes,
     /// The embedded browsers of Browser and SNS Columns panes.
@@ -158,10 +164,24 @@ impl Shell {
                     FileTreeEvent::OpenFile(path) => shell.open_file(path.to_string(), window, cx),
                     FileTreeEvent::Renamed { from, to } => {
                         shell.notes_renamed(&from.to_string(), &to.to_string(), cx);
+                        shell.index.update(cx, |index, cx| index.renamed(from, to, cx));
                     }
-                    FileTreeEvent::Trashed(path) => shell.notes_trashed(&path.to_string(), cx),
+                    FileTreeEvent::Trashed(path) => {
+                        shell.notes_trashed(&path.to_string(), cx);
+                        shell.index.update(cx, |index, cx| index.removed(path, cx));
+                    }
+                    FileTreeEvent::DiskChanged => {
+                        shell.index.update(cx, |index, cx| index.reload_soon(cx));
+                    }
                     FileTreeEvent::FolderChanged => {
                         let now = shell.file_tree.read(cx).folder().map(str::to_string);
+                        // The index follows the folder.
+                        let root = now.as_ref().map(std::path::PathBuf::from);
+                        shell.index.update(cx, |index, cx| {
+                            if index.root() != root.as_ref() {
+                                index.open(root, cx);
+                            }
+                        });
                         if shell.logged_folder != now {
                             if let Some(folder) = &now {
                                 shell.log_info(format!("Opened the folder {folder}"), cx);
@@ -184,6 +204,9 @@ impl Shell {
         if saver.is_some() {
             subscriptions.extend(saving::watch(window, cx));
         }
+        // The graph and what links where follow the index.
+        let index = cx.new(|_| index::Index::new());
+        subscriptions.push(cx.observe(&index, |_, _, cx| cx.notify()));
         // Whatever the run saves of its layout, notes are the user's files:
         // unsaved text is written before the app goes.
         subscriptions.push(cx.on_app_quit(|shell, cx| {
@@ -195,6 +218,8 @@ impl Shell {
         let mut shell = Self {
             log: crate::applog::Log::new(),
             logged_folder: None,
+            index: index.clone(),
+            graph: None,
             notes: notes::Notes::new(open_notes),
             web,
             social,
@@ -537,6 +562,7 @@ impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_split_states(cx);
         self.sync_notes(window, cx);
+        self.sync_graph(cx);
         self.sync_browsers(window, cx);
         // Every change notifies, so each one passes here; split and file
         // tree sizes from the last frame's layout are in by now.
