@@ -1,6 +1,7 @@
 //! Browser panes: every Browser pane holds a real embedded browser (the
-//! `web-pane` crate, WebView2). Windows only for now; elsewhere the pane
-//! keeps its placeholder.
+//! `web-pane` crate, WebView2), and every SNS Columns pane holds one per
+//! site, side by side. Windows only for now; elsewhere the panes keep their
+//! placeholders.
 //!
 //! A web page is a native child window, so it draws over everything GPUI
 //! draws. Two things follow. The window root renders the layer's tracker,
@@ -38,7 +39,8 @@ mod on_windows {
     use std::collections::{HashMap, HashSet};
     use std::path::PathBuf;
 
-    use gpui_kit::component::WindowExt as _;
+    use gpui_kit::component::{ActiveTheme as _, WindowExt as _, h_flex};
+    use gpui_kit::prelude::FluentBuilder as _;
     use gpui_kit::*;
     use web_pane::{
         BrowserEvent, BrowserOptions, BrowserView, ColorScheme, OverlayKind, OverlayToken,
@@ -58,6 +60,13 @@ mod on_windows {
     const PROFILE_NAME: &str = "Main";
     /// Where a new Browser pane starts.
     const HOME_PAGE: &str = "https://www.google.com/";
+    /// The sites of an SNS Columns pane, left to right. Each is the real
+    /// site in its own browser: the user signs in and acts by hand.
+    const SOCIAL_SITES: [&str; 3] = [
+        "https://www.instagram.com/",
+        "https://x.com/",
+        "https://www.tiktok.com/",
+    ];
     /// Key context of gpui-kit's popup menus (menu bar, context menus).
     const POPUP_MENU_CONTEXT: &str = "PopupMenu";
 
@@ -69,8 +78,9 @@ mod on_windows {
     /// The window's web views and what guards overlays against them.
     pub struct Web {
         layer: WebLayer,
-        /// A view per Browser pane, by (section id, pane id).
-        panes: HashMap<(u32, u32), BrowserPane>,
+        /// The views by (section id, pane id, slot): slot 0 of a Browser
+        /// pane, one slot per site of an SNS Columns pane.
+        panes: HashMap<(u32, u32, usize), BrowserPane>,
         /// Held while native UI shows over the panes: pages are pictures.
         guard: Option<OverlayToken>,
         /// The profile's data folder; `None` when the system names no place
@@ -144,13 +154,46 @@ mod on_windows {
 
         /// The browser of a pane, to draw as its body.
         pub(in super::super) fn browser_view(&self, section: u32, pane: u32) -> Option<AnyElement> {
-            let pane = self.web.panes.get(&(section, pane))?;
+            let pane = self.web.panes.get(&(section, pane, 0))?;
             Some(pane.view.clone().into_any_element())
+        }
+
+        /// The sites of an SNS Columns pane side by side, each in its own
+        /// browser. As many columns show as fit at their minimum width; the
+        /// rest wrap out of sight, and a page that is not drawn is hidden
+        /// and then suspended by the layer, so only what shows runs.
+        pub(in super::super) fn social_columns(&self, section: u32, pane: u32, cx: &App) -> Option<AnyElement> {
+            let border = cx.theme().border;
+            let columns: Vec<AnyElement> = (0..SOCIAL_SITES.len())
+                .filter_map(|slot| self.web.panes.get(&(section, pane, slot)))
+                .enumerate()
+                .map(|(index, column)| {
+                    div()
+                        .flex_1()
+                        .min_w(px(ui::SOCIAL_COLUMN_MIN_WIDTH))
+                        .h_full()
+                        .when(index > 0, |column| column.border_l_1().border_color(border))
+                        .child(column.view.clone())
+                        .into_any_element()
+                })
+                .collect();
+            if columns.is_empty() {
+                return None;
+            }
+            Some(
+                h_flex()
+                    .size_full()
+                    .flex_wrap()
+                    .items_start()
+                    .overflow_hidden()
+                    .children(columns)
+                    .into_any_element(),
+            )
         }
 
         /// The page title of a pane's browser, for its tab.
         pub(in super::super) fn browser_title(&self, section: u32, pane: u32, cx: &App) -> Option<String> {
-            let title = self.web.panes.get(&(section, pane))?.view.read(cx).title();
+            let title = self.web.panes.get(&(section, pane, 0))?.view.read(cx).title();
             (!title.trim().is_empty()).then(|| title.trim().to_string())
         }
 
@@ -162,20 +205,29 @@ mod on_windows {
 
         /// Two panes swapped what they show: their browsers go with it.
         pub(in super::super) fn swap_browsers(&mut self, section: u32, a: u32, b: u32) {
-            let first = self.web.panes.remove(&(section, a));
-            let second = self.web.panes.remove(&(section, b));
-            if let Some(pane) = first {
-                self.web.panes.insert((section, b), pane);
-            }
-            if let Some(pane) = second {
-                self.web.panes.insert((section, a), pane);
+            let keys: Vec<(u32, u32, usize)> = self
+                .web
+                .panes
+                .keys()
+                .filter(|key| key.0 == section && (key.1 == a || key.1 == b))
+                .copied()
+                .collect();
+            let moved: Vec<_> = keys
+                .into_iter()
+                .filter_map(|key| Some((key, self.web.panes.remove(&key)?)))
+                .collect();
+            for ((_, pane, slot), view) in moved {
+                let target = if pane == a { b } else { a };
+                self.web.panes.insert((section, target, slot), view);
             }
         }
 
-        /// Keeps one browser per Browser pane: closes those whose pane is
-        /// gone, opens those of the active section that have none yet (a
-        /// pane of another section opens its browser when first shown), and
-        /// keeps the overlay guard in step. Called at the start of a frame.
+        /// Keeps the browsers in step with the panes: one per Browser pane
+        /// and one per site of an SNS Columns pane. Closes those whose pane
+        /// is gone, opens those of the active section that are missing (a
+        /// pane of another section opens its browsers when first shown),
+        /// and keeps the overlay guard in step. Called at the start of a
+        /// frame.
         pub(in super::super) fn sync_browsers(&mut self, window: &mut Window, cx: &mut Context<Self>) {
             let browser_panes = |section: &crate::sections::Section| {
                 let id = section.id;
@@ -183,11 +235,17 @@ mod on_windows {
                     .panes
                     .leaf_ids()
                     .into_iter()
-                    .filter(|pane| section.panes.kind_of(*pane) == Some(PaneKind::Browser))
-                    .map(move |pane| (id, pane))
+                    .flat_map(|pane| {
+                        let slots = match section.panes.kind_of(pane) {
+                            Some(PaneKind::Browser) => 1,
+                            Some(PaneKind::Social) => SOCIAL_SITES.len(),
+                            _ => 0,
+                        };
+                        (0..slots).map(move |slot| (id, pane, slot))
+                    })
                     .collect::<Vec<_>>()
             };
-            let live: HashSet<(u32, u32)> = self
+            let live: HashSet<(u32, u32, usize)> = self
                 .sections
                 .items()
                 .iter()
@@ -196,12 +254,20 @@ mod on_windows {
             // Dropping a view closes its page.
             self.web.panes.retain(|key, _| live.contains(key));
 
-            let missing: Vec<(u32, u32)> = browser_panes(self.sections.active())
+            let active = self.sections.active();
+            let missing: Vec<((u32, u32, usize), Option<&'static str>)> = browser_panes(active)
                 .into_iter()
                 .filter(|key| !self.web.panes.contains_key(key))
+                .map(|key| {
+                    let site = match active.panes.kind_of(key.1) {
+                        Some(PaneKind::Social) => SOCIAL_SITES.get(key.2).copied(),
+                        _ => None,
+                    };
+                    (key, site)
+                })
                 .collect();
-            for (section, pane) in missing {
-                self.open_browser(section, pane, window, cx);
+            for (key, site) in missing {
+                self.open_browser(key, site, window, cx);
             }
 
             // Changing the guard refreshes the window, so it waits until
@@ -215,7 +281,15 @@ mod on_windows {
             }
         }
 
-        fn open_browser(&mut self, section: u32, pane: u32, window: &mut Window, cx: &mut Context<Self>) {
+        /// Opens the browser for `key`. `site`: the fixed address of an SNS
+        /// column; a Browser pane starts at the address asked for, or home.
+        fn open_browser(
+            &mut self,
+            key: (u32, u32, usize),
+            site: Option<&'static str>,
+            window: &mut Window,
+            cx: &mut Context<Self>,
+        ) {
             let Some(folder) = self.web.profile_dir.clone() else {
                 return;
             };
@@ -223,7 +297,14 @@ mod on_windows {
             options.settings.home_page = HOME_PAGE.into();
             // The app is dark; pages that follow the preference match it.
             options.settings.color_scheme = ColorScheme::Dark;
-            options.start_url = self.web.next_url.take();
+            options.start_url = match site {
+                Some(site) => {
+                    // A column's home is its site.
+                    options.settings.home_page = site.into();
+                    Some(site.to_string())
+                }
+                None => self.web.next_url.take(),
+            };
             options.reserved = reserved_shortcuts();
             options.card_radius = ui::CARD_RADIUS;
             options.card_border = ui::CARD_BORDER;
@@ -238,7 +319,7 @@ mod on_windows {
                 },
             );
             self.web.panes.insert(
-                (section, pane),
+                key,
                 BrowserPane {
                     view,
                     _events: events,
@@ -252,7 +333,7 @@ mod on_windows {
                 .panes
                 .iter()
                 .find(|(_, pane)| pane.view == *view)
-                .map(|(key, _)| *key)
+                .map(|(key, _)| (key.0, key.1))
         }
 
         fn on_browser_event(
@@ -327,6 +408,10 @@ mod elsewhere {
         }
 
         pub(in super::super) fn browser_view(&self, _section: u32, _pane: u32) -> Option<AnyElement> {
+            None
+        }
+
+        pub(in super::super) fn social_columns(&self, _section: u32, _pane: u32, _cx: &App) -> Option<AnyElement> {
             None
         }
 

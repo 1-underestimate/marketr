@@ -121,10 +121,11 @@ impl Shell {
             cx.theme().border
         };
 
-        // A Browser pane shows its browser; until one exists (and where
-        // there is no embedded browser) it shows the placeholder.
+        // Browser and SNS Columns panes show their browsers; until those
+        // exist (and where there is no embedded browser) the placeholder.
         let content = match kind {
             PaneKind::Browser => self.browser_view(section, id),
+            PaneKind::Social => self.social_columns(section, id, cx),
             _ => None,
         }
         .unwrap_or_else(|| {

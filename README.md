@@ -94,6 +94,10 @@ cargo test -p app -p app-core   # 純ロジックとディスクのテスト（�
 
 ![Browser のペイン（--fresh --browse https://example.com/ のあと、アドレス欄に wikipedia.org と入力）](docs/screenshots/2026-11-29_shell-browser.png)
 
+- SNS Columns のペインは、Instagram、X、TikTok の本物のサイトを横に並べて同時に見る（それぞれが 1 つのブラウザ。ログインと操作は自分の手で行う）。1 列は最低 340px で、ペインの幅に入る数だけ出る。入らない列は出さず、動かさない。ペインを広げると増える。ログインは Browser のペインと共通。
+
+![SNS Columns のペイン（--fresh --section 3 --run view.toggle-file-tree。幅に入る 2 列が出ている）](docs/screenshots/2026-11-29_shell-sns-columns.png)
+
 - Help メニューの「Toggle Developer Mode」で Developer mode を切り替える（既定は OFF。ON にする前に、起きうることの説明が出る）。ON の間は、右のドックの Developer パネルに外部ツール（いまは `xsh`）と、入っているかどうかが出る。ツールは同梱せず、アプリが入れることも起動することもまだ無い。`--developer` で、説明なしに ON で起動できる（撮影用）。
 - View メニューの「Stretch or Compact Sections」で、セクションのチップを帯いっぱいに伸ばすか詰めるかを切り替える。Notes の見出しのボタン（Ctrl+G）でグラフに切り替える。
 - アプリ名は `crates/app/src/branding.rs` の 1 か所にある。

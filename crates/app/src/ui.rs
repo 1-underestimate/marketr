@@ -38,6 +38,9 @@ pub const STATUS_DOT: f32 = 6.;
 pub const STATUS_GAP: f32 = 6.;
 /// Padding left and right of a text mark in the status bar ("DEV").
 pub const STATUS_MARK_PADDING_X: f32 = 6.;
+/// Narrowest an SNS column gets: about a phone's width, so each site
+/// keeps its phone layout. Columns that do not fit are not shown.
+pub const SOCIAL_COLUMN_MIN_WIDTH: f32 = 340.;
 /// Corner radius of an external tool's card in the Developer panel.
 pub const TOOL_CARD_RADIUS: f32 = 12.;
 /// Width of a box that asks before something risky.
