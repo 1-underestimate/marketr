@@ -17,6 +17,7 @@ mod chrome;
 mod developer;
 mod dock_view;
 mod file_tree;
+mod log_view;
 mod nav_rail;
 mod notes;
 mod overlays;
@@ -73,6 +74,10 @@ pub struct Shell {
     sections_fill: bool,
     /// The bottom and right docks; the same in every section.
     docks: Docks,
+    /// What the app did and what went wrong, for the Log panel.
+    log: crate::applog::Log,
+    /// The folder last written to the log, so it is said once.
+    logged_folder: Option<String>,
     /// The open notes of Notes panes.
     notes: notes::Notes,
     /// The embedded browsers of Browser and SNS Columns panes.
@@ -156,6 +161,13 @@ impl Shell {
                     }
                     FileTreeEvent::Trashed(path) => shell.notes_trashed(&path.to_string(), cx),
                     FileTreeEvent::FolderChanged => {
+                        let now = shell.file_tree.read(cx).folder().map(str::to_string);
+                        if shell.logged_folder != now {
+                            if let Some(folder) = &now {
+                                shell.log_info(format!("Opened the folder {folder}"), cx);
+                            }
+                            shell.logged_folder = now;
+                        }
                         // The tree also reports the folder it has just
                         // finished listing; a file opened from that same
                         // folder stays.
@@ -181,6 +193,8 @@ impl Shell {
 
         let web = browser::Web::new(scratch_profile, open_pages, cx);
         let mut shell = Self {
+            log: crate::applog::Log::new(),
+            logged_folder: None,
             notes: notes::Notes::new(open_notes),
             web,
             social,
@@ -288,6 +302,25 @@ impl Shell {
             });
         })
         .detach();
+    }
+
+    /// A part of the saved layout was repaired while loading: said in the
+    /// log, since the layout the user sees may differ from the one saved.
+    pub fn note_layout_repair(&mut self, issue: &str, cx: &mut Context<Self>) {
+        self.log_warning(format!("Repaired the saved layout: {issue}"), cx);
+    }
+
+    /// Ctrl+PageDown / PageUp: the next or previous tab of the focused
+    /// pane, whatever its tabs are (pages, notes or SNS columns).
+    pub fn step_tab(&mut self, forward: bool, cx: &mut Context<Self>) {
+        let active = self.sections.active();
+        let (section, pane) = (active.id, active.panes.focused());
+        match active.panes.kind_of(pane) {
+            Some(PaneKind::Browser) => self.step_browser_tab(section, pane, forward, cx),
+            Some(PaneKind::Notes) => self.step_note_tab(section, pane, forward, cx),
+            Some(PaneKind::Social) => self.step_column(forward, cx),
+            _ => {}
+        }
     }
 
     /// Closes the focused pane; a Browser pane with several tabs loses its

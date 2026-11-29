@@ -307,6 +307,20 @@ mod on_windows {
             }
         }
 
+        pub(in super::super) fn step_browser_tab(
+            &mut self,
+            section: u32,
+            pane: u32,
+            forward: bool,
+            cx: &mut Context<Self>,
+        ) {
+            if let Some(tabs) = self.web.tabs.get_mut(&(section, pane)) {
+                if tabs.step(forward) {
+                    cx.notify();
+                }
+            }
+        }
+
         /// Closes a tab and its page. Closing the only tab closes the pane.
         pub(in super::super) fn close_browser_tab(
             &mut self,
@@ -612,6 +626,19 @@ mod on_windows {
                 BrowserEvent::ClipFailed(reason) => {
                     overlays::notify_warning(format!("Could not clip the page: {reason}"), window, cx);
                 }
+                // The view shows these itself; the log keeps them.
+                BrowserEvent::NavigationRefused { url, reason } => {
+                    self.log_warning(format!("The browser refused {url} ({reason:?})"), cx);
+                }
+                BrowserEvent::CreationFailed(reason) => {
+                    self.log_error(format!("A browser could not start: {reason}"), cx);
+                }
+                BrowserEvent::CertificateError { url, .. } => {
+                    self.log_warning(format!("The certificate of {url} could not be verified"), cx);
+                }
+                BrowserEvent::ProcessFailed(code) => {
+                    self.log_error(format!("A browser process failed (code {code})"), cx);
+                }
                 _ => {}
             }
         }
@@ -874,6 +901,15 @@ mod elsewhere {
 
         pub(in super::super) fn close_focused_tab(&mut self, _cx: &mut Context<Self>) -> bool {
             false
+        }
+
+        pub(in super::super) fn step_browser_tab(
+            &mut self,
+            _section: u32,
+            _pane: u32,
+            _forward: bool,
+            _cx: &mut Context<Self>,
+        ) {
         }
 
         pub fn new_tab_in_focused(&mut self, cx: &mut Context<Self>) {

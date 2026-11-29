@@ -27,6 +27,22 @@ impl Shell {
         }
     }
 
+    /// Selects the column right (or left) of the selected one, going round
+    /// at the ends.
+    pub(super) fn step_column(&mut self, forward: bool, cx: &mut Context<Self>) {
+        let columns = self.social.items();
+        let count = columns.len();
+        let Some(index) = self.selected_column().and_then(|id| self.social.position(id)) else {
+            return;
+        };
+        if count < 2 {
+            return;
+        }
+        let next = if forward { (index + 1) % count } else { (index + count - 1) % count };
+        self.social_selected = Some(columns[next].id);
+        cx.notify();
+    }
+
     /// Adds a column for the site `site_id` at the right end and shows it.
     /// With no SNS Columns pane in the section, one opens.
     pub fn add_column(&mut self, site_id: &str, window: &mut Window, cx: &mut Context<Self>) {

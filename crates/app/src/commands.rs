@@ -25,6 +25,10 @@ pub enum Command {
     ClosePane,
     /// A new tab in the focused Browser pane; elsewhere, a Browser pane.
     NewBrowserTab,
+    /// The tab right of the showing one in the focused pane (a page, a
+    /// note or an SNS column), going round at the end.
+    NextTab,
+    PreviousTab,
     /// Adds a column for the site with this id to the SNS columns.
     AddColumn(&'static str),
     ToggleFileTree,
@@ -99,6 +103,8 @@ impl Command {
         let mut all: Vec<Command> = PaneKind::OPENABLE.into_iter().map(Command::Open).collect();
         all.extend([
             Command::ClosePane,
+            Command::NextTab,
+            Command::PreviousTab,
             Command::NewBrowserTab,
             Command::ToggleFileTree,
             Command::ToggleNavigation,
@@ -156,6 +162,8 @@ impl Command {
             Command::Open(kind) => format!("view.open.{}", kind.id()),
             Command::ClosePane => "pane.close".into(),
             Command::NewBrowserTab => "browser.new-tab".into(),
+            Command::NextTab => "pane.next-tab".into(),
+            Command::PreviousTab => "pane.previous-tab".into(),
             Command::AddColumn(site) => format!("social.add-column.{site}"),
             Command::ToggleFileTree => "view.toggle-file-tree".into(),
             Command::ToggleNavigation => "view.toggle-navigation".into(),
@@ -198,7 +206,7 @@ impl Command {
             | Command::ToggleSectionFill => "View",
             Command::CommandPalette => "View",
             Command::NewNote | Command::ToggleNoteMode | Command::SaveNote => "Notes",
-            Command::ClosePane => "Pane",
+            Command::ClosePane | Command::NextTab | Command::PreviousTab => "Pane",
             Command::NewBrowserTab => "Browser",
             Command::AddColumn(_) => "Social",
             Command::ToggleDock(_) | Command::ShowPanel(_) => "Dock",
@@ -227,6 +235,8 @@ impl Command {
             Command::Open(kind) => format!("Open {}", kind.title()),
             Command::ClosePane => "Close Pane".into(),
             Command::NewBrowserTab => "New Tab".into(),
+            Command::NextTab => "Next Tab".into(),
+            Command::PreviousTab => "Previous Tab".into(),
             Command::AddColumn(id) => match social::site(id) {
                 Some(site) => format!("Add {} Column", site.name),
                 None => format!("Add {id} Column"),
@@ -290,6 +300,8 @@ impl Command {
                 .and_then(|index| OPEN_KEYS.get(index).copied()),
             Command::ClosePane => Some("ctrl-w"),
             Command::NewBrowserTab => Some("ctrl-t"),
+            Command::NextTab => Some("ctrl-pagedown"),
+            Command::PreviousTab => Some("ctrl-pageup"),
             Command::ToggleFileTree => Some("ctrl-b"),
             Command::ToggleNotesGraph => Some("ctrl-g"),
             Command::NewNote => Some("ctrl-n"),
@@ -339,6 +351,8 @@ impl Command {
             Command::Open(kind) => kind.icon_path(),
             Command::ClosePane => "icons/square-x.svg",
             Command::NewBrowserTab => "icons/plus.svg",
+            Command::NextTab => "icons/chevron-right.svg",
+            Command::PreviousTab => "icons/chevron-left.svg",
             Command::AddColumn(_) => "icons/columns-3.svg",
             Command::ToggleFileTree => "icons/folder-tree.svg",
             Command::ToggleNavigation => "icons/panel-left-open.svg",
@@ -476,6 +490,8 @@ pub fn menus() -> Vec<MenuSpec> {
             "Window",
             vec![
                 c(ClosePane),
+                c(NextTab),
+                c(PreviousTab),
                 Separator,
                 c(NextSection),
                 c(PreviousSection),

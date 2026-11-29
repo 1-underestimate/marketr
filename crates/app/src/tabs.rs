@@ -86,6 +86,21 @@ impl TabSet {
         known
     }
 
+    /// Shows the tab right (or left) of the showing one, going round at the
+    /// ends. False, changing nothing, with a single tab.
+    pub fn step(&mut self, forward: bool) -> bool {
+        let count = self.order.len();
+        let Some(index) = self.order.iter().position(|tab| *tab == self.active) else {
+            return false;
+        };
+        if count < 2 {
+            return false;
+        }
+        let next = if forward { (index + 1) % count } else { (index + count - 1) % count };
+        self.active = self.order[next];
+        true
+    }
+
     /// Closes tab `id`. When it was showing, the tab that takes its place
     /// shows (the one to its right, or the new last one).
     pub fn close(&mut self, id: usize) -> Closed {
@@ -130,6 +145,22 @@ mod tests {
         assert_eq!(tabs.active(), 3);
         assert!(!tabs.activate(9));
         assert_eq!(tabs.active(), 3);
+    }
+
+    #[test]
+    fn stepping_goes_round_the_tabs() {
+        let mut tabs = TabSet::new();
+        assert!(!tabs.step(true));
+        tabs.add();
+        tabs.add();
+        // [0, 1, 2], 2 showing.
+        assert!(tabs.step(true));
+        assert_eq!(tabs.active(), 0);
+        assert!(tabs.step(false));
+        assert_eq!(tabs.active(), 2);
+        assert!(tabs.step(false));
+        assert_eq!(tabs.active(), 1);
+        assert_eq!(tabs.ids(), [0, 1, 2]);
     }
 
     #[test]

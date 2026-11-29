@@ -1,11 +1,15 @@
 // Release builds are a GUI app: no console window on Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod applog;
 mod branding;
 mod commands;
 mod developer;
 mod docks;
 mod fuzzy;
+// Not called until the graph view is drawn from the notes index (next).
+#[allow(dead_code)]
+mod graph_layout;
 mod nav;
 mod note_io;
 mod panes;
@@ -121,6 +125,9 @@ fn main() {
             let (window, shell) = gpui_kit::open_window(options, cx, |window, cx| {
                 let shell = cx.new(|cx| Shell::new(window, layout, saver, scratch_profile, cx));
                 shell.update(cx, |shell, cx| {
+                    for issue in &issues {
+                        shell.note_layout_repair(&format!("{issue:?}"), cx);
+                    }
                     // These flags override the loaded layout for this run
                     // only: they are not saved unless something else changes.
                     if let Some(index) = start.section {

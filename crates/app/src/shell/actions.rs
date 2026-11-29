@@ -94,6 +94,8 @@ impl Shell {
             Command::Open(kind) => self.open(kind, cx),
             Command::ClosePane => self.close_focused(cx),
             Command::NewBrowserTab => self.new_tab_in_focused(cx),
+            Command::NextTab => self.step_tab(true, cx),
+            Command::PreviousTab => self.step_tab(false, cx),
             Command::AddColumn(site) => self.add_column(site, window, cx),
             Command::ToggleFileTree => self.toggle_file_tree(cx),
             Command::ToggleNavigation => self.toggle_nav(cx),

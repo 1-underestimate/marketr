@@ -135,6 +135,8 @@ impl Shell {
             .when_some(active, |this, panel| {
                 if panel.id == crate::developer::PANEL_ID {
                     this.child(self.render_developer_panel(cx))
+                } else if panel.id == super::log_view::PANEL_ID {
+                    this.child(self.render_log_panel(cx))
                 } else {
                     this.child(views::render_panel(panel, cx))
                 }

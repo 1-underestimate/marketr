@@ -84,6 +84,7 @@ pub(super) fn watch(window: &mut Window, cx: &mut Context<Shell>) -> Vec<Subscri
         cx.on_app_quit(|shell, _| {
             if let Some(saver) = &shell.saver {
                 if !saver.flush() {
+                    // The app is going: the console is all that is left.
                     eprintln!("the layout writer did not finish before quitting");
                 }
             }

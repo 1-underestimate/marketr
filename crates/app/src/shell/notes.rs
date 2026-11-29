@@ -64,6 +64,18 @@ enum Trouble {
     Missing,
 }
 
+/// What a note tells the shell.
+#[derive(Clone, Debug)]
+pub(super) enum NoteEvent {
+    /// The note's text is on disk.
+    Saved,
+    SaveFailed(String),
+    /// The note and its file disagree; the user has to choose.
+    Trouble(&'static str),
+}
+
+impl EventEmitter<NoteEvent> for NoteDoc {}
+
 /// One open note: its file, its editor and its saving.
 pub(super) struct NoteDoc {
     id: NoteId,
@@ -280,15 +292,23 @@ impl NoteDoc {
                 self.saved = self.saved.max(revision);
                 self.trouble = None;
                 self.save_error = None;
+                cx.emit(NoteEvent::Saved);
             }
             Saved::Conflict => {
-                self.trouble = Some(if self.abs.is_file() {
+                let trouble = if self.abs.is_file() {
                     Trouble::ChangedOnDisk
                 } else {
                     Trouble::Missing
-                });
+                };
+                self.set_trouble(trouble, cx);
             }
-            Saved::Failed(reason) => self.save_error = Some(reason),
+            Saved::Failed(reason) => {
+                // Said once per failure reason, not on every retry.
+                if self.save_error.as_deref() != Some(reason.as_str()) {
+                    cx.emit(NoteEvent::SaveFailed(reason.clone()));
+                }
+                self.save_error = Some(reason);
+            }
         }
         cx.notify();
     }
@@ -302,19 +322,22 @@ impl NoteDoc {
             OnDisk::Same => {}
             // Nothing of the user's is at stake: follow the file.
             OnDisk::Changed if !self.is_dirty() => self.reload(window, cx),
-            OnDisk::Changed => {
-                if self.trouble != Some(Trouble::ChangedOnDisk) {
-                    self.trouble = Some(Trouble::ChangedOnDisk);
-                    cx.notify();
-                }
-            }
-            OnDisk::Missing => {
-                if self.trouble != Some(Trouble::Missing) {
-                    self.trouble = Some(Trouble::Missing);
-                    cx.notify();
-                }
-            }
+            OnDisk::Changed => self.set_trouble(Trouble::ChangedOnDisk, cx),
+            OnDisk::Missing => self.set_trouble(Trouble::Missing, cx),
         }
+    }
+
+    /// Marks the note as disagreeing with its file, and says so once.
+    fn set_trouble(&mut self, trouble: Trouble, cx: &mut Context<Self>) {
+        if self.trouble == Some(trouble) {
+            return;
+        }
+        self.trouble = Some(trouble);
+        cx.emit(NoteEvent::Trouble(match trouble {
+            Trouble::ChangedOnDisk => "changed on disk while it has unsaved text",
+            Trouble::Missing => "was deleted, moved or renamed outside the app",
+        }));
+        cx.notify();
     }
 
     /// The note's file is at `rel` now (renamed or moved in the file
@@ -551,8 +574,9 @@ impl Render for NoteDoc {
 
 struct OpenNote {
     doc: Entity<NoteDoc>,
-    /// Redraws the shell when the note changes (its tab shows unsaved text).
-    _observe: Subscription,
+    /// Redraws the shell when the note changes (its tab shows unsaved
+    /// text), and hears what it reports.
+    _subscriptions: [Subscription; 2],
 }
 
 /// The open notes of every Notes pane.
@@ -565,6 +589,8 @@ pub(super) struct Notes {
     /// Notes from the saved layout, opened once the first frame knows the
     /// panes.
     restore: Vec<SavedNotes>,
+    /// The folder the open notes belong to, as last seen.
+    folder: Option<String>,
 }
 
 impl Notes {
@@ -575,6 +601,7 @@ impl Notes {
             tabs: HashMap::new(),
             docs: HashMap::new(),
             restore,
+            folder: None,
         }
     }
 }
@@ -585,6 +612,21 @@ impl Shell {
     /// and closed. The first call also opens the notes of the saved layout.
     /// Called at the start of a frame.
     pub(super) fn sync_notes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // Another folder: the open notes are paths inside the old one. They
+        // are saved and closed, and every Notes pane starts over.
+        let folder = self.file_tree.read(cx).folder().map(str::to_string);
+        if self.notes.folder != folder {
+            if self.notes.folder.is_some() {
+                for (_, open) in self.notes.docs.drain() {
+                    open.doc.update(cx, |doc, cx| doc.close(cx));
+                }
+                for tabs in self.notes.tabs.values_mut() {
+                    *tabs = TabSet::new();
+                }
+                self.notes.restore.clear();
+            }
+            self.notes.folder = folder;
+        }
         let panes: HashSet<(u32, u32)> = self
             .sections
             .items()
@@ -753,12 +795,24 @@ impl Shell {
     ) {
         let writer = self.notes.writer.clone();
         let doc = cx.new(|cx| NoteDoc::new(folder, rel, writer, window, cx));
-        let observe = cx.observe(&doc, |_, _, cx| cx.notify());
+        let subscriptions = [
+            cx.observe(&doc, |_, _, cx| cx.notify()),
+            cx.subscribe(&doc, |shell, doc, event: &NoteEvent, cx| {
+                let rel = doc.read(cx).rel().to_string();
+                match event {
+                    NoteEvent::Saved => {}
+                    NoteEvent::SaveFailed(reason) => {
+                        shell.log_error(format!("Could not save {rel}: {reason}"), cx);
+                    }
+                    NoteEvent::Trouble(what) => shell.log_warning(format!("{rel} {what}"), cx),
+                }
+            }),
+        ];
         self.notes.docs.insert(
             key,
             OpenNote {
                 doc,
-                _observe: observe,
+                _subscriptions: subscriptions,
             },
         );
     }
@@ -770,6 +824,7 @@ impl Shell {
             open.doc.update(cx, |doc, cx| doc.save(false, cx));
         }
         if !self.notes.writer.flush() {
+            // The app is going: the console is all that is left.
             eprintln!("the note writer did not finish before quitting");
         }
     }
@@ -968,6 +1023,14 @@ impl Shell {
     pub(super) fn activate_note_tab(&mut self, section: u32, pane: u32, tab: usize, cx: &mut Context<Self>) {
         if let Some(tabs) = self.notes.tabs.get_mut(&(section, pane)) {
             if tabs.active() != tab && tabs.activate(tab) {
+                cx.notify();
+            }
+        }
+    }
+
+    pub(super) fn step_note_tab(&mut self, section: u32, pane: u32, forward: bool, cx: &mut Context<Self>) {
+        if let Some(tabs) = self.notes.tabs.get_mut(&(section, pane)) {
+            if tabs.step(forward) {
                 cx.notify();
             }
         }

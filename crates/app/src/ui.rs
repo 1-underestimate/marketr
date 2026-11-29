@@ -41,6 +41,11 @@ pub const STATUS_MARK_PADDING_X: f32 = 6.;
 /// Narrowest an SNS column gets: about a phone's width, so each site
 /// keeps its phone layout. Columns that do not fit are a tab away.
 pub const SOCIAL_COLUMN_MIN_WIDTH: f32 = 340.;
+/// The Log panel: space between entries, the width of the "how long ago"
+/// column, and how far the level dot sits below the top of its line.
+pub const LOG_ROW_GAP: f32 = 4.;
+pub const LOG_AGE_WIDTH: f32 = 30.;
+pub const LOG_DOT_TOP: f32 = 5.;
 /// Widest a note's text gets: a readable line however wide the pane is.
 pub const NOTE_MAX_WIDTH: f32 = 820.;
 /// Space left and right of a note's text, and above and below its preview.
