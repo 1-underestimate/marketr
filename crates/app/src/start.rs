@@ -34,6 +34,9 @@ pub struct StartOptions {
     /// `--select <relative path>`: the entry the file tree selects once it
     /// is listed (the folders above it open). The first one counts.
     pub select: Option<String>,
+    /// `--open-file <relative path>`: the file shown in a pane at launch, as
+    /// if it had been opened from the tree. The first one counts.
+    pub open_file: Option<String>,
 }
 
 impl StartOptions {
@@ -99,6 +102,18 @@ impl StartOptions {
             };
             if let Some(path) = expand {
                 options.expand.extend(path.filter(|path| !path.is_empty()));
+                continue;
+            }
+            let open_file = if arg == "--open-file" {
+                Some(args.next_if(|next| !next.starts_with("--")))
+            } else {
+                arg.strip_prefix("--open-file=")
+                    .map(|path| Some(path.to_string()))
+            };
+            if let Some(path) = open_file {
+                if options.open_file.is_none() {
+                    options.open_file = path.filter(|path| !path.is_empty());
+                }
                 continue;
             }
             let select = if arg == "--select" {

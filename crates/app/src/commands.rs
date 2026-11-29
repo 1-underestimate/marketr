@@ -24,6 +24,8 @@ pub enum Command {
     ToggleNavigation,
     /// Swaps Notes panes between the editor and the graph.
     ToggleNotesGraph,
+    /// Switches the section chips between stretched and compact.
+    ToggleSectionFill,
     ToggleDock(DockSide),
     /// Shows a dock panel by id, opening its dock.
     ShowPanel(&'static str),
@@ -85,6 +87,7 @@ impl Command {
             Command::ToggleFileTree,
             Command::ToggleNavigation,
             Command::ToggleNotesGraph,
+            Command::ToggleSectionFill,
         ]);
         all.extend(DockSide::ALL.map(Command::ToggleDock));
         all.extend(
@@ -130,6 +133,7 @@ impl Command {
             Command::ToggleFileTree => "view.toggle-file-tree".into(),
             Command::ToggleNavigation => "view.toggle-navigation".into(),
             Command::ToggleNotesGraph => "notes.toggle-graph".into(),
+            Command::ToggleSectionFill => "view.toggle-section-fill".into(),
             Command::ToggleDock(side) => format!("dock.toggle.{}", side.id()),
             Command::ShowPanel(panel) => format!("dock.show.{panel}"),
             Command::NextSection => "section.next".into(),
@@ -159,7 +163,8 @@ impl Command {
             Command::Open(_)
             | Command::ToggleFileTree
             | Command::ToggleNavigation
-            | Command::ToggleNotesGraph => "View",
+            | Command::ToggleNotesGraph
+            | Command::ToggleSectionFill => "View",
             Command::CommandPalette => "View",
             Command::ClosePane => "Pane",
             Command::ToggleDock(_) | Command::ShowPanel(_) => "Dock",
@@ -191,6 +196,7 @@ impl Command {
             Command::ToggleNavigation if labels.nav_expanded => "Collapse Navigation".into(),
             Command::ToggleNavigation => "Expand Navigation".into(),
             Command::ToggleNotesGraph => "Toggle Graph View".into(),
+            Command::ToggleSectionFill => "Stretch or Compact Sections".into(),
             Command::ToggleDock(side) => format!("Toggle {}", side.title()),
             Command::ShowPanel(id) => match docks::panel(id) {
                 Some(panel) => format!("Show {}", panel.title),
@@ -259,6 +265,7 @@ impl Command {
             | Command::RefreshFileTree
             | Command::CollapseAllFolders => None,
             Command::ToggleNavigation
+            | Command::ToggleSectionFill
             | Command::ShowPanel(_)
             | Command::NewSection
             | Command::CloseSection
@@ -285,6 +292,7 @@ impl Command {
             Command::ToggleFileTree => "icons/folder-tree.svg",
             Command::ToggleNavigation => "icons/panel-left-open.svg",
             Command::ToggleNotesGraph => "icons/waypoints.svg",
+            Command::ToggleSectionFill => "icons/stretch-horizontal.svg",
             Command::ToggleDock(side) => side.icon_path(),
             Command::ShowPanel(id) => docks::panel(id).map_or("icons/layers.svg", |p| p.icon),
             Command::NextSection => "icons/arrow-right.svg",
@@ -361,6 +369,7 @@ pub fn menus() -> Vec<MenuSpec> {
         c(ToggleFileTree),
         c(ToggleNavigation),
         c(ToggleNotesGraph),
+        c(ToggleSectionFill),
         c(ToggleDock(DockSide::Bottom)),
         c(ToggleDock(DockSide::Right)),
         Separator,

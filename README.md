@@ -89,6 +89,8 @@ cargo test -p app -p app-core   # 純ロジックとディスクのテスト（�
 
 ![ナビゲーションを広げた画面（アイコンと名前の行、塗りつぶしたセクションのタブ）](docs/screenshots/2026-11-28_nav-expanded.png)
 
+- ファイルツリーでファイルを開くと、Markdown とテキストは Notes のペインに、画像などは Preview のペインに出る。`--open-file <相対パス>` で起動時に開ける。
+- View メニューの「Stretch or Compact Sections」で、セクションのチップを帯いっぱいに伸ばすか詰めるかを切り替える。Notes の見出しのボタン（Ctrl+G）でグラフに切り替える。
 - アプリ名は `crates/app/src/branding.rs` の 1 か所にある。
 - 見た目（サイズ、角の丸み、隙間、色、ナビゲーションの幅、タブのグラデーション・斜線・ハイライトの強さ、ドックとパレットの大きさ）は `crates/app/src/ui.rs` の 1 か所にまとめてある。数字を変えてビルドし直すと反映される。
 - 殻のコードは `crates/app/src/shell/` に分けてある（`mod.rs` が状態と並べ方、ほかは部品ごと: `chrome`、`nav_rail`、`sidebar`（ツリーのカード）、`section_row`、`tiles`、`dock_view`、`file_tree`（ファイルツリーのビュー。`mod.rs` が状態とディスクの仕事の振り分け、`render.rs` が描画）、`overlays`（パレット、About、通知。オーバーレイを開け閉めするのはここだけ）、`actions`、`saving`）。GPUI を使わない純ロジックは `panes`、`sections`、`nav`、`docks`、`commands`、`fuzzy`、`persist`、`store`、`start`、`tree_model`（ツリーの行・選択・古い結果の判定）にあり、それぞれテストがある。`tree_io` は app-core の呼び出しをまとめたもので、一時フォルダで試す。

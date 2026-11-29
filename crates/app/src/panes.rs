@@ -19,6 +19,8 @@ pub enum PaneKind {
     Calendar,
     PostEditor,
     Converter,
+    /// Shows the file opened in the tree when it is not text.
+    Preview,
 }
 
 impl PaneKind {
@@ -36,7 +38,7 @@ impl PaneKind {
     ];
 
     /// Every kind, Welcome first.
-    pub const ALL: [PaneKind; 10] = [
+    pub const ALL: [PaneKind; 11] = [
         PaneKind::Welcome,
         PaneKind::Notes,
         PaneKind::Storyboard,
@@ -47,6 +49,7 @@ impl PaneKind {
         PaneKind::Calendar,
         PaneKind::PostEditor,
         PaneKind::Converter,
+        PaneKind::Preview,
     ];
 
     /// Stable name, for command ids and the saved layout. Never change one:
@@ -63,6 +66,7 @@ impl PaneKind {
             PaneKind::Calendar => "calendar",
             PaneKind::PostEditor => "post-editor",
             PaneKind::Converter => "converter",
+            PaneKind::Preview => "preview",
         }
     }
 
@@ -83,6 +87,7 @@ impl PaneKind {
             PaneKind::Calendar => "Content Calendar",
             PaneKind::PostEditor => "Post Draft",
             PaneKind::Converter => "Convert / Compress",
+            PaneKind::Preview => "Preview",
         }
     }
 
@@ -99,6 +104,7 @@ impl PaneKind {
             PaneKind::Calendar => "icons/calendar-days.svg",
             PaneKind::PostEditor => "icons/square-pen.svg",
             PaneKind::Converter => "icons/file-output.svg",
+            PaneKind::Preview => "icons/eye.svg",
         }
     }
 }

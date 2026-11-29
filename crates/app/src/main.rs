@@ -15,6 +15,7 @@ mod store;
 mod tree_io;
 mod tree_model;
 mod ui;
+mod viewer;
 mod views;
 
 use app_core::RelPath;
@@ -134,6 +135,9 @@ fn main() {
                         let expand = start.expand.iter().filter_map(relative).collect();
                         let select = start.select.as_ref().and_then(relative);
                         shell.open_folder(folder, expand, select, window, cx);
+                        if let Some(file) = start.open_file.clone() {
+                            shell.open_file(file, cx);
+                        }
                     }
                     shell.mark_saved(cx);
                 });

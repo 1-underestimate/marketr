@@ -128,7 +128,14 @@ impl Shell {
             // corners has to round them itself.
             .rounded_b(ui::card_inner_radius())
             .overflow_hidden()
-            .child(views::render(kind, self.notes_graph, cx));
+            .child(views::render(
+                kind,
+                views::ViewState {
+                    notes_graph: self.notes_graph,
+                    opened: self.opened.as_ref(),
+                },
+                cx,
+            ));
 
         let card = v_flex()
             .size_full()

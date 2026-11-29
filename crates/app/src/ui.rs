@@ -183,6 +183,10 @@ pub const SECTION_TAB_LABEL_GAP: f32 = 7.;
 /// width.
 pub const SECTION_TAB_MIN_WIDTH: f32 = SECTION_TAB_HEIGHT;
 pub const SECTION_TAB_MAX_WIDTH: f32 = 200.;
+/// Whether the section chips start out stretched to share the whole row.
+/// When false they keep their natural width (up to the maximum) at the
+/// left. The View menu switches between the two while the app runs.
+pub const SECTION_TABS_FILL: bool = false;
 /// The number badge: a circle concentric with the chip's round left end.
 pub const SECTION_BADGE_SIZE: f32 = 18.;
 /// Drop ring around a chip while a pane tab is dragged over it: its gap to

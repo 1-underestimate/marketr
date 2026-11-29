@@ -1,21 +1,37 @@
-//! Placeholder bodies for every pane kind.
+//! Pane bodies.
 //!
-//! Each one only sketches the layout the real feature will have and names it.
-//! Nothing here loads data or talks to the network.
+//! Most kinds are placeholders: each only sketches the layout the real
+//! feature will have and names it. Notes and Preview are real viewers for
+//! the file opened in the tree. Nothing here talks to the network.
 
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{
+    ActiveTheme as _, Icon, Sizable as _,
+    button::Button,
+    h_flex,
+    text::TextView,
+    v_flex,
+};
 use gpui_kit::*;
 
 use crate::branding::APP_NAME;
 use crate::docks::{PanelSketch, PanelSpec};
 use crate::panes::PaneKind;
 use crate::ui;
+use crate::viewer::{self, Content, FileKind, OpenedFile};
 
-/// `notes_graph`: whether Notes panes show the graph instead of the editor.
-pub fn render(kind: PaneKind, notes_graph: bool, cx: &App) -> AnyElement {
+/// What the panes show beyond their kind.
+#[derive(Clone, Copy)]
+pub struct ViewState<'a> {
+    /// Whether Notes panes show the graph instead of the note.
+    pub notes_graph: bool,
+    /// The file last opened in the tree.
+    pub opened: Option<&'a OpenedFile>,
+}
+
+pub fn render(kind: PaneKind, state: ViewState, cx: &App) -> AnyElement {
     match kind {
         PaneKind::Welcome => welcome(cx),
-        PaneKind::Notes => notes(notes_graph, cx),
+        PaneKind::Notes => notes(state, cx),
         PaneKind::Storyboard => storyboard(cx),
         PaneKind::Browser => browser(cx),
         PaneKind::Social => social(cx),
@@ -24,6 +40,7 @@ pub fn render(kind: PaneKind, notes_graph: bool, cx: &App) -> AnyElement {
         PaneKind::Calendar => calendar(cx),
         PaneKind::PostEditor => post_editor(cx),
         PaneKind::Converter => converter(cx),
+        PaneKind::Preview => preview(state.opened, cx),
     }
 }
 
@@ -139,11 +156,65 @@ fn welcome(cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// The editor fills the pane; the graph takes its place while it is switched
-/// on from the pane's tab strip.
-fn notes(graph: bool, cx: &App) -> AnyElement {
-    let body = if graph {
+/// A pane title with the path under it, for the opened file.
+fn file_heading(file: &OpenedFile, cx: &App) -> Div {
+    let detail = match file.size {
+        Some(bytes) => format!("{} · {}", file.rel, viewer::format_size(bytes)),
+        None => file.rel.clone(),
+    };
+    v_flex()
+        .flex_none()
+        .gap_1()
+        .child(
+            div()
+                .text_lg()
+                .font_weight(FontWeight::SEMIBOLD)
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_ellipsis()
+                .child(file.name.clone()),
+        )
+        .child(
+            div()
+                .text_xs()
+                .text_color(cx.theme().muted_foreground)
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_ellipsis()
+                .child(detail),
+        )
+}
+
+/// A centred line of muted text, for states with nothing to show.
+fn note_line(text: impl Into<SharedString>, cx: &App) -> Div {
+    div()
+        .flex_1()
+        .w_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .text_sm()
+        .text_color(cx.theme().muted_foreground)
+        .child(text.into())
+}
+
+/// The note fills the pane; the graph takes its place while it is switched
+/// on from the pane's tab strip. A text file opened in the tree is the note;
+/// until one is opened the pane sketches the editor.
+fn notes(state: ViewState, cx: &App) -> AnyElement {
+    let file = state.opened.filter(|file| file.kind.is_text());
+    let head = match file {
+        Some(file) => file_heading(file, cx),
+        None => heading(
+            "Notes",
+            "Open a Markdown or text file from the tree; the graph is a switch away",
+            cx,
+        ),
+    };
+    let body = if state.notes_graph {
         slot("Graph view", cx).flex_1().w_full().into_any_element()
+    } else if let Some(file) = file {
+        note_body(file, cx)
     } else {
         let mut lines = v_flex().gap_2().w_full();
         for _ in 0..9 {
@@ -166,12 +237,130 @@ fn notes(graph: bool, cx: &App) -> AnyElement {
             .child(lines)
             .into_any_element()
     };
+    page().child(head).child(body).into_any_element()
+}
+
+/// The opened text file: Markdown rendered, other text as written.
+fn note_body(file: &OpenedFile, cx: &App) -> AnyElement {
+    let text = match &file.content {
+        Content::Text(text) => text,
+        Content::Loading => return note_line("Loading…", cx).into_any_element(),
+        Content::TooLarge(bytes) => {
+            return note_line(
+                format!(
+                    "This file is {}; text bigger than {} is not opened here.",
+                    viewer::format_size(*bytes),
+                    viewer::format_size(viewer::MAX_TEXT_BYTES)
+                ),
+                cx,
+            )
+            .into_any_element();
+        }
+        Content::Failed(reason) => {
+            return note_line(format!("Could not read the file: {reason}"), cx).into_any_element();
+        }
+        Content::None => return note_line("Nothing to show.", cx).into_any_element(),
+    };
+    if text.trim().is_empty() {
+        return note_line("This file is empty.", cx).into_any_element();
+    }
+    // The id carries the path, so another file starts with fresh scroll
+    // and selection state.
+    let content = if file.kind == FileKind::Markdown {
+        TextView::markdown(
+            SharedString::from(format!("note-{}", file.rel)),
+            SharedString::from(text.clone()),
+        )
+        .selectable(true)
+        .into_any_element()
+    } else {
+        let mut lines = v_flex().w_full().text_sm();
+        for line in text.lines() {
+            // An empty line still takes a line's height.
+            lines = lines.child(div().min_h(px(20.)).child(line.to_string()));
+        }
+        lines.into_any_element()
+    };
+    div()
+        .id(SharedString::from(format!("note-scroll-{}", file.rel)))
+        .flex_1()
+        .min_h_0()
+        .w_full()
+        .p_3()
+        .rounded(px(12.))
+        .border_1()
+        .border_color(cx.theme().border)
+        .overflow_y_scroll()
+        .child(content)
+        .into_any_element()
+}
+
+/// The file opened in the tree when it is not text: an image is drawn; for
+/// anything else the pane names it and offers the default app.
+fn preview(opened: Option<&OpenedFile>, cx: &App) -> AnyElement {
+    let Some(file) = opened.filter(|file| !file.kind.is_text()) else {
+        return page()
+            .child(heading(
+                "Preview",
+                "Open an image, video or other file from the tree to see it here",
+                cx,
+            ))
+            .child(note_line("No file is open.", cx))
+            .into_any_element();
+    };
+    let body = if file.kind == FileKind::Image {
+        div()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .rounded(px(12.))
+            .border_1()
+            .border_color(cx.theme().border)
+            .bg(cx.theme().muted.opacity(0.25))
+            .overflow_hidden()
+            .child(
+                img(file.abs.clone())
+                    .size_full()
+                    .object_fit(ObjectFit::Contain),
+            )
+            .into_any_element()
+    } else {
+        let path = file.abs.clone();
+        v_flex()
+            .flex_1()
+            .w_full()
+            .items_center()
+            .justify_center()
+            .gap_3()
+            .rounded(px(12.))
+            .border_1()
+            .border_color(cx.theme().border)
+            .child(
+                Icon::default()
+                    .path(file.kind.icon_path())
+                    .large()
+                    .text_color(cx.theme().muted_foreground),
+            )
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(format!(
+                        "{} file. It is not played or shown here yet.",
+                        file.kind.label()
+                    )),
+            )
+            .child(
+                Button::new(SharedString::from(format!("open-system-{}", file.rel)))
+                    .outline()
+                    .small()
+                    .label("Open in the default app")
+                    .on_click(move |_, _, cx| cx.open_with_system(&path)),
+            )
+            .into_any_element()
+    };
     page()
-        .child(heading(
-            "Notes",
-            "Markdown notes with [[links]] and backlinks; the graph is a switch away",
-            cx,
-        ))
+        .child(file_heading(file, cx))
         .child(body)
         .into_any_element()
 }

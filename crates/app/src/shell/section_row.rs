@@ -38,6 +38,7 @@ impl Shell {
         let active = self.sections.active_index();
         let mut tabs = h_flex()
             .min_w_0()
+            .when(self.sections_fill, |this| this.flex_1())
             .h_full()
             // Room for the outer chips' drop rings inside the clip.
             .px(ui::section_drop_ring_reach())
@@ -98,6 +99,7 @@ impl Shell {
             active,
             accepts_tabs,
         } = tab;
+        let fill = self.sections_fill;
         let theme = cx.theme();
         let group = SharedString::from(format!("section-tab-{section}"));
         let (bg, fg, weight, badge_bg, badge_fg) = if active {
@@ -142,6 +144,7 @@ impl Shell {
 
         let label = h_flex()
             .min_w_0()
+            .when(fill, |this| this.w_full().justify_center())
             .h_full()
             .pl(ui::section_tab_padding_left())
             .pr(px(ui::SECTION_TAB_PADDING_RIGHT))
@@ -165,7 +168,15 @@ impl Shell {
             .flex()
             .flex_shrink_1()
             .min_w(px(ui::SECTION_TAB_MIN_WIDTH))
-            .max_w(px(ui::SECTION_TAB_MAX_WIDTH))
+            // Stretched, the chips share the row evenly; otherwise each
+            // keeps its natural width up to the maximum.
+            .map(|this| {
+                if fill {
+                    this.flex_1()
+                } else {
+                    this.max_w(px(ui::SECTION_TAB_MAX_WIDTH))
+                }
+            })
             .h(px(ui::SECTION_TAB_HEIGHT))
             .rounded(px(ui::PILL_RADIUS))
             .bg(bg)

@@ -96,6 +96,7 @@ impl Shell {
             Command::ToggleFileTree => self.toggle_file_tree(cx),
             Command::ToggleNavigation => self.toggle_nav(cx),
             Command::ToggleNotesGraph => self.toggle_notes_graph(cx),
+            Command::ToggleSectionFill => self.toggle_section_fill(cx),
             Command::ToggleDock(side) => self.toggle_dock(side, cx),
             Command::ShowPanel(id) => self.show_panel(id, cx),
             Command::NextSection => self.next_section(cx),

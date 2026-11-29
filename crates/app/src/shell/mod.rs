@@ -46,6 +46,7 @@ use crate::persist::{Layout, SavedState, SavedWindow};
 use crate::sections::Sections;
 use crate::store::Saver;
 use crate::ui;
+use crate::viewer::{self, OpenedFile};
 use dock_view::DockDrag;
 use file_tree::{FileTree, FileTreeEvent, Origin};
 use overlays::Palette;
@@ -62,6 +63,9 @@ pub struct Shell {
     /// Whether Notes panes show the graph instead of the editor. Not saved
     /// yet: every start shows the editor.
     notes_graph: bool,
+    /// Whether the section chips stretch across the row. Not saved yet:
+    /// every start uses `ui::SECTION_TABS_FILL`.
+    sections_fill: bool,
     /// The bottom and right docks; the same in every section.
     docks: Docks,
     /// Size of the pane area, measured as it is painted; decides split
@@ -78,6 +82,9 @@ pub struct Shell {
     /// The file last opened in the tree, relative to its folder; shown in
     /// the status bar until there are viewers.
     opened_file: Option<String>,
+    /// That file with what its pane shows: text content for a Notes pane,
+    /// the file itself for a Preview pane.
+    opened: Option<OpenedFile>,
     /// Where the window is, as last reported; saved with the layout.
     window_bounds: Option<SavedWindow>,
     /// Writes the layout; `None` with `--fresh`.
@@ -116,10 +123,23 @@ impl Shell {
             &file_tree,
             window,
             |shell, _, event: &FileTreeEvent, _, cx| {
-                shell.opened_file = match event {
-                    FileTreeEvent::OpenFile(path) => Some(path.to_string()),
-                    FileTreeEvent::FolderChanged => None,
-                };
+                match event {
+                    FileTreeEvent::OpenFile(path) => shell.open_file(path.to_string(), cx),
+                    FileTreeEvent::FolderChanged => {
+                        // The tree also reports the folder it has just
+                        // finished listing; a file opened from that same
+                        // folder stays.
+                        let folder = shell.file_tree.read(cx).folder().map(str::to_string);
+                        let kept = match (&shell.opened, folder) {
+                            (Some(opened), Some(folder)) => opened.abs.starts_with(&folder),
+                            _ => false,
+                        };
+                        if !kept {
+                            shell.opened_file = None;
+                            shell.opened = None;
+                        }
+                    }
+                }
                 cx.notify();
             },
         )];
@@ -130,6 +150,7 @@ impl Shell {
         let mut shell = Self {
             pane_area: ui::initial_pane_area(nav_expanded),
             notes_graph: false,
+            sections_fill: ui::SECTION_TABS_FILL,
             split_states: saving::seed_split_states(&sections, &ratios, cx),
             sections,
             file_tree_visible,
@@ -140,6 +161,7 @@ impl Shell {
             app_menu_bar,
             file_tree,
             opened_file: None,
+            opened: None,
             window_bounds: saving::read_window_bounds(window),
             saver,
             last_saved: None,
@@ -177,6 +199,51 @@ impl Shell {
         let space = self.space(self.sections.active_index(), cx);
         self.sections.active_mut().panes.open_in(kind, &space);
         cx.notify();
+    }
+
+    /// Shows the file at `rel` in the open folder: text in a Notes pane,
+    /// anything else in a Preview pane. A pane of that kind in the active
+    /// section is reused; otherwise one opens.
+    pub fn open_file(&mut self, rel: String, cx: &mut Context<Self>) {
+        let Some(folder) = self.file_tree.read(cx).folder().map(str::to_string) else {
+            return;
+        };
+        let file = OpenedFile::new(&folder, &rel);
+        let (path, kind) = (file.abs.clone(), file.kind);
+        self.opened_file = Some(rel);
+        self.opened = Some(file);
+
+        let target = kind.pane();
+        let panes = &mut self.sections.active_mut().panes;
+        let existing = panes
+            .leaf_ids()
+            .into_iter()
+            .find(|id| panes.kind_of(*id) == Some(target));
+        match existing {
+            Some(id) => {
+                panes.focus(id);
+            }
+            None => self.open(target, cx),
+        }
+        cx.notify();
+
+        // The disk is read off the UI thread; a result for a file that is
+        // no longer the opened one is dropped.
+        let task = cx.background_spawn({
+            let path = path.clone();
+            async move { viewer::load(&path, kind) }
+        });
+        cx.spawn(async move |this, cx| {
+            let (size, content) = task.await;
+            let _ = this.update(cx, |shell, cx| {
+                if let Some(opened) = shell.opened.as_mut().filter(|opened| opened.abs == path) {
+                    opened.size = size;
+                    opened.content = content;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 
     pub fn close_focused(&mut self, cx: &mut Context<Self>) {
@@ -271,6 +338,11 @@ impl Shell {
 
     /// Shows or hides the names in the navigation rail. The pane area is
     /// measured again on the next frame, so splits follow the new width.
+    pub fn toggle_section_fill(&mut self, cx: &mut Context<Self>) {
+        self.sections_fill = !self.sections_fill;
+        cx.notify();
+    }
+
     pub fn toggle_notes_graph(&mut self, cx: &mut Context<Self>) {
         self.notes_graph = !self.notes_graph;
         cx.notify();
