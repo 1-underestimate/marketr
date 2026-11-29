@@ -151,6 +151,10 @@ impl Shell {
             |shell, _, event: &FileTreeEvent, window, cx| {
                 match event {
                     FileTreeEvent::OpenFile(path) => shell.open_file(path.to_string(), window, cx),
+                    FileTreeEvent::Renamed { from, to } => {
+                        shell.notes_renamed(&from.to_string(), &to.to_string(), cx);
+                    }
+                    FileTreeEvent::Trashed(path) => shell.notes_trashed(&path.to_string(), cx),
                     FileTreeEvent::FolderChanged => {
                         // The tree also reports the folder it has just
                         // finished listing; a file opened from that same

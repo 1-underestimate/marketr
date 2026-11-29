@@ -64,6 +64,10 @@ pub enum FileTreeEvent {
     OpenFile(RelPath),
     /// Another folder is shown, or none.
     FolderChanged,
+    /// The tree renamed or moved a file or a folder.
+    Renamed { from: RelPath, to: RelPath },
+    /// The tree moved a file or a folder to the trash.
+    Trashed(RelPath),
 }
 
 impl EventEmitter<FileTreeEvent> for FileTree {}
@@ -652,9 +656,11 @@ impl FileTree {
                 self.model.renamed(&from, &to);
                 self.reveal_pending = true;
                 self.list(parent_of(&to), window, cx);
+                cx.emit(FileTreeEvent::Renamed { from, to });
             }
             OpDone::Trashed(path) => {
                 self.list(parent_of(&path), window, cx);
+                cx.emit(FileTreeEvent::Trashed(path.clone()));
                 overlays::notify_info(
                     format!(
                         "Moved \u{201c}{}\u{201d} to the {}.",

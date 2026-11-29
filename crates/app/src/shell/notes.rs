@@ -110,11 +110,15 @@ impl NoteDoc {
         // Looks at the file now and then: a note without unsaved text
         // follows a change made from outside; one with unsaved text says so.
         let watch = cx.spawn_in(window, {
-            let (writer, abs) = (writer.clone(), abs.clone());
+            let writer = writer.clone();
             async move |this, cx| {
                 loop {
                     cx.background_executor().timer(DISK_CHECK).await;
-                    let Ok(state) = writer.check(id, abs.clone()).await else {
+                    // Where the note is now: it may have been renamed.
+                    let Ok(path) = this.update(cx, |doc, _| doc.abs.clone()) else {
+                        break;
+                    };
+                    let Ok(state) = writer.check(id, path).await else {
                         break;
                     };
                     let alive = this.update_in(cx, |doc, window, cx| doc.on_disk(state, window, cx));
@@ -311,6 +315,28 @@ impl NoteDoc {
                 }
             }
         }
+    }
+
+    /// The note's file is at `rel` now (renamed or moved in the file
+    /// tree): the note follows it and goes on saving there.
+    fn relocate(&mut self, folder: &str, rel: &str, cx: &mut Context<Self>) {
+        self.rel = rel.to_string();
+        self.name = rel.rsplit('/').next().unwrap_or(rel).to_string();
+        self.abs = std::path::Path::new(folder).join(rel);
+        self.markdown = viewer::classify(&self.name) == FileKind::Markdown;
+        self.writer.adopt(self.id, self.abs.clone());
+        self.trouble = None;
+        if self.is_dirty() {
+            self.save_later(cx);
+        }
+        cx.notify();
+    }
+
+    /// The note's file went to the trash: nothing more is written.
+    fn discard(&mut self) {
+        self.save_timer = None;
+        self.saved = self.revision;
+        self.writer.forget(self.id);
     }
 
     /// The note is closing: what is unsaved is written, unless that would
@@ -634,6 +660,52 @@ impl Shell {
             }
             if let (Some(tab), Some(tabs)) = (showing, self.notes.tabs.get_mut(&key)) {
                 tabs.activate(tab);
+            }
+        }
+        cx.notify();
+    }
+
+    /// Where `rel` is after `from` became `to`: itself, or inside it.
+    fn renamed_path(rel: &str, from: &str, to: &str) -> Option<String> {
+        if rel == from {
+            return Some(to.to_string());
+        }
+        let inside = rel.strip_prefix(from)?.strip_prefix('/')?;
+        Some(format!("{to}/{inside}"))
+    }
+
+    /// The file tree renamed or moved `from` to `to` (a file or a folder):
+    /// the open notes there follow.
+    pub(super) fn notes_renamed(&mut self, from: &str, to: &str, cx: &mut Context<Self>) {
+        let Some(folder) = self.file_tree.read(cx).folder().map(str::to_string) else {
+            return;
+        };
+        for open in self.notes.docs.values() {
+            let moved = Self::renamed_path(open.doc.read(cx).rel(), from, to);
+            if let Some(rel) = moved {
+                open.doc.update(cx, |doc, cx| doc.relocate(&folder, &rel, cx));
+            }
+        }
+        cx.notify();
+    }
+
+    /// The file tree moved `path` to the trash (a file or a folder): the
+    /// notes there close. Their tabs close too, except a pane's last one,
+    /// which stays as an empty tab.
+    pub(super) fn notes_trashed(&mut self, path: &str, cx: &mut Context<Self>) {
+        let gone: Vec<(u32, u32, usize)> = self
+            .notes
+            .docs
+            .iter()
+            .filter(|(_, open)| Self::renamed_path(open.doc.read(cx).rel(), path, path).is_some())
+            .map(|(key, _)| *key)
+            .collect();
+        for key in gone {
+            if let Some(open) = self.notes.docs.remove(&key) {
+                open.doc.update(cx, |doc, _| doc.discard());
+            }
+            if let Some(tabs) = self.notes.tabs.get_mut(&(key.0, key.1)) {
+                tabs.close(key.2);
             }
         }
         cx.notify();

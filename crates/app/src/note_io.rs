@@ -195,6 +195,7 @@ enum Message {
         reply: oneshot::Sender<Saved>,
     },
     Check(NoteId, PathBuf, oneshot::Sender<OnDisk>),
+    Adopt(NoteId, PathBuf),
     Forget(NoteId),
     Flush(mpsc::Sender<()>),
 }
@@ -264,6 +265,13 @@ impl NoteWriter {
         let (reply, answer) = oneshot::channel();
         self.send(Message::Check(id, path, reply));
         answer
+    }
+
+    /// Note `id`'s file is now at `path` (it was renamed or moved by the
+    /// app): the file as it is there becomes what the note last saw, with
+    /// no read. Queued after any save still waiting for the old place.
+    pub fn adopt(&self, id: NoteId, path: PathBuf) {
+        self.send(Message::Adopt(id, path));
     }
 
     /// Stops remembering note `id` (it was closed).
@@ -337,6 +345,9 @@ fn work(receiver: &Receiver<Message>) {
                     _ => OnDisk::Changed,
                 };
                 let _ = reply.send(state);
+            }
+            Message::Adopt(id, path) => {
+                known.insert(id, stamp_of(&path));
             }
             Message::Forget(id) => {
                 known.remove(&id);
@@ -489,6 +500,30 @@ mod tests {
         // Once closed, a note's id is forgotten: a new note starts clean.
         writer.forget(second);
         assert_eq!(block_on(writer.check(second, path)).unwrap(), OnDisk::Changed);
+    }
+
+    #[test]
+    fn a_renamed_note_keeps_saving_at_its_new_place() {
+        let dir = folder();
+        let (old, new) = (dir.path().join("old.md"), dir.path().join("new.md"));
+        fs::write(&old, "text\n").unwrap();
+        let writer = NoteWriter::spawn();
+        let id = NoteId::next();
+        let loaded = block_on(writer.load(id, old.clone())).unwrap().unwrap();
+
+        fs::rename(&old, &new).unwrap();
+        // A save that was still waiting for the old place writes nothing:
+        // the note is not brought back under its old name.
+        let late = block_on(writer.save(id, old.clone(), "late\n".into(), loaded.format, false)).unwrap();
+        assert_eq!(late, Saved::Conflict);
+        assert!(!old.exists());
+
+        writer.adopt(id, new.clone());
+        assert_eq!(block_on(writer.check(id, new.clone())).unwrap(), OnDisk::Same);
+        let saved = block_on(writer.save(id, new.clone(), "more text\n".into(), loaded.format, false)).unwrap();
+        assert_eq!(saved, Saved::Written);
+        assert_eq!(fs::read_to_string(&new).unwrap(), "more text\n");
+        assert_eq!(names(dir.path()), ["new.md"]);
     }
 
     #[test]
