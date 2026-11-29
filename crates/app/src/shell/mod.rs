@@ -1,0 +1,480 @@
+//! The window frame: title bar with menus, navigation rail, file tree, the
+//! section row above the active section's tiling panes, and status bar. Pane
+//! bodies are placeholders (see `views`). Sizes and colours come from `ui`.
+//!
+//! This file holds the shell's state and what changes it, and lays the parts
+//! out. Each part renders in its own file: `chrome` (title and status bars),
+//! `nav_rail`, `sidebar` (the card around the file tree), `section_row`,
+//! `tiles` (pane cards, tabs, drag and drop), `dock_view` (bottom and right
+//! docks). `file_tree` is a view of its own: the open folder, listed from
+//! app-core. `actions` binds keys and builds the menus from the command
+//! registry; `overlays` holds the command palette, the About box and the
+//! notifications; `saving` keeps the saved layout in step.
+
+mod actions;
+mod chrome;
+mod dock_view;
+mod file_tree;
+mod nav_rail;
+mod overlays;
+mod saving;
+mod section_row;
+mod sidebar;
+mod tiles;
+
+use std::collections::{HashMap, HashSet};
+
+use app_core::RelPath;
+
+use gpui_kit::component::{
+    ActiveTheme as _, h_flex,
+    menu::AppMenuBar,
+    resizable::{ResizableState, h_resizable, resizable_panel},
+    v_flex,
+};
+use gpui_kit::base::ElementExt as _;
+use gpui_kit::*;
+
+pub use actions::register_actions;
+pub use saving::window_bounds_for;
+
+use crate::commands::Command;
+use crate::docks::{DockSide, Docks};
+use crate::nav::Nav;
+use crate::panes::{PaneKind, Space};
+use crate::persist::{Layout, SavedState, SavedWindow};
+use crate::sections::Sections;
+use crate::store::Saver;
+use crate::ui;
+use dock_view::DockDrag;
+use file_tree::{FileTree, FileTreeEvent, Origin};
+use overlays::Palette;
+use tiles::DraggedTab;
+
+pub struct Shell {
+    sections: Sections,
+    /// Whether the file tree card shows beside the panes.
+    file_tree_visible: bool,
+    /// File tree width until the tree's resize state has measured one.
+    file_tree_width: f32,
+    /// Whether the navigation rail shows names.
+    nav: Nav,
+    /// Whether Notes panes show the graph instead of the editor. Not saved
+    /// yet: every start shows the editor.
+    notes_graph: bool,
+    /// The bottom and right docks; the same in every section.
+    docks: Docks,
+    /// Size of the pane area, measured as it is painted; decides split
+    /// directions and whether a pane is big enough to split.
+    pane_area: (f32, f32),
+    /// Split sizes per (section id, split id). Kept here so a section keeps
+    /// its sizes while another one is shown.
+    split_states: HashMap<(u32, u32), Entity<ResizableState>>,
+    /// File tree width. Kept here so it survives hiding the tree.
+    body_state: Entity<ResizableState>,
+    app_menu_bar: Entity<AppMenuBar>,
+    /// The open folder's tree; it also holds the folder that is saved.
+    file_tree: Entity<FileTree>,
+    /// The file last opened in the tree, relative to its folder; shown in
+    /// the status bar until there are viewers.
+    opened_file: Option<String>,
+    /// Where the window is, as last reported; saved with the layout.
+    window_bounds: Option<SavedWindow>,
+    /// Writes the layout; `None` with `--fresh`.
+    saver: Option<Saver>,
+    /// The layout as last handed to the saver, to send only changes.
+    last_saved: Option<SavedState>,
+    /// The command palette's content, kept between openings.
+    palette: Entity<Palette>,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl Shell {
+    /// A shell showing `layout`. With a `saver`, every change is saved.
+    pub fn new(
+        window: &mut Window,
+        layout: Layout,
+        saver: Option<Saver>,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let Layout {
+            sections,
+            ratios,
+            nav_expanded,
+            file_tree_visible,
+            file_tree_width,
+            docks,
+            window: _,
+            workspace_folder,
+        } = layout;
+        let nav = Nav::new(nav_expanded);
+        let app_menu_bar = AppMenuBar::new(cx);
+        actions::install_menus(&app_menu_bar, nav, cx);
+
+        let file_tree = cx.new(|cx| FileTree::new(workspace_folder, window, cx));
+        let mut subscriptions = vec![cx.subscribe_in(
+            &file_tree,
+            window,
+            |shell, _, event: &FileTreeEvent, _, cx| {
+                shell.opened_file = match event {
+                    FileTreeEvent::OpenFile(path) => Some(path.to_string()),
+                    FileTreeEvent::FolderChanged => None,
+                };
+                cx.notify();
+            },
+        )];
+        if saver.is_some() {
+            subscriptions.extend(saving::watch(window, cx));
+        }
+
+        let mut shell = Self {
+            pane_area: ui::initial_pane_area(nav_expanded),
+            notes_graph: false,
+            split_states: saving::seed_split_states(&sections, &ratios, cx),
+            sections,
+            file_tree_visible,
+            file_tree_width,
+            nav,
+            docks,
+            body_state: cx.new(|_| ResizableState::default()),
+            app_menu_bar,
+            file_tree,
+            opened_file: None,
+            window_bounds: saving::read_window_bounds(window),
+            saver,
+            last_saved: None,
+            palette: {
+                let shell = cx.weak_entity();
+                cx.new(|cx| Palette::new(window, shell, cx))
+            },
+            _subscriptions: subscriptions,
+        };
+        // What was loaded needs no saving.
+        shell.mark_saved(cx);
+        shell
+    }
+
+    /// Where the panes of section `index` are drawn: the measured pane area,
+    /// the gap around each card and each split's current share, so a new
+    /// pane splits what the user really sees.
+    fn space(&self, index: usize, cx: &App) -> Space {
+        let mut space = Space {
+            gap: ui::GAP,
+            ..Space::even(self.pane_area)
+        };
+        let Some(section) = self.sections.items().get(index) else {
+            return space;
+        };
+        for split in section.panes.split_ids() {
+            if let Some(ratio) = self.split_ratio(section.id, split, cx) {
+                space.ratios.insert(split, ratio);
+            }
+        }
+        space
+    }
+
+    pub fn open(&mut self, kind: PaneKind, cx: &mut Context<Self>) {
+        let space = self.space(self.sections.active_index(), cx);
+        self.sections.active_mut().panes.open_in(kind, &space);
+        cx.notify();
+    }
+
+    pub fn close_focused(&mut self, cx: &mut Context<Self>) {
+        let panes = &mut self.sections.active_mut().panes;
+        let focused = panes.focused();
+        panes.close(focused);
+        cx.notify();
+    }
+
+    pub fn toggle_file_tree(&mut self, cx: &mut Context<Self>) {
+        self.file_tree_visible = !self.file_tree_visible;
+        cx.notify();
+    }
+
+    /// Opens `folder` in the file tree for this run (`--folder`), then
+    /// opens `expand` and selects `select` in it (`--expand`, `--select`).
+    pub fn open_folder(
+        &mut self,
+        folder: String,
+        expand: Vec<RelPath>,
+        select: Option<RelPath>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.file_tree.update(cx, |tree, cx| {
+            tree.open_folder(folder, Origin::User, window, cx);
+            tree.reveal_when_open(expand, select);
+        });
+    }
+
+    /// Runs a file tree command. The tree shows first for the ones that put
+    /// a name field or a picked folder in it.
+    fn run_file_command(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
+        let shows_tree = matches!(
+            command,
+            Command::OpenFolder | Command::NewFile | Command::NewFolder | Command::Rename
+        );
+        if shows_tree && !self.file_tree_visible {
+            self.file_tree_visible = true;
+            cx.notify();
+        }
+        self.file_tree
+            .update(cx, |tree, cx| tree.run(command, window, cx));
+    }
+
+    /// The file tree's width: as the user left it, or as it starts.
+    fn file_tree_width(&self, cx: &App) -> f32 {
+        self.body_state
+            .read(cx)
+            .sizes()
+            .first()
+            .map(|width| f32::from(*width))
+            // Before its first layout the state holds a placeholder.
+            .filter(|width| *width >= ui::SIDEBAR_MIN_WIDTH)
+            .unwrap_or(self.file_tree_width)
+    }
+
+    pub fn toggle_dock(&mut self, side: DockSide, cx: &mut Context<Self>) {
+        self.docks.dock_mut(side).toggle();
+        cx.notify();
+    }
+
+    pub fn show_dock(&mut self, side: DockSide, cx: &mut Context<Self>) {
+        self.set_dock_visible(side, true, cx);
+    }
+
+    pub fn hide_dock(&mut self, side: DockSide, cx: &mut Context<Self>) {
+        self.set_dock_visible(side, false, cx);
+    }
+
+    fn set_dock_visible(&mut self, side: DockSide, visible: bool, cx: &mut Context<Self>) {
+        let dock = self.docks.dock_mut(side);
+        if dock.is_visible() != visible {
+            dock.set_visible(visible);
+            cx.notify();
+        }
+    }
+
+    /// Shows a dock panel, opening its dock. Unknown ids do nothing.
+    pub fn show_panel(&mut self, id: &str, cx: &mut Context<Self>) {
+        if self.docks.show_panel(id) {
+            cx.notify();
+        }
+    }
+
+    /// Shows the names in the navigation rail.
+    pub fn expand_nav(&mut self, cx: &mut Context<Self>) {
+        if !self.nav.is_expanded() {
+            self.toggle_nav(cx);
+        }
+    }
+
+    /// Shows or hides the names in the navigation rail. The pane area is
+    /// measured again on the next frame, so splits follow the new width.
+    pub fn toggle_notes_graph(&mut self, cx: &mut Context<Self>) {
+        self.notes_graph = !self.notes_graph;
+        cx.notify();
+    }
+
+    pub fn toggle_nav(&mut self, cx: &mut Context<Self>) {
+        self.nav.toggle();
+        // The View menu names what the next toggle does.
+        actions::install_menus(&self.app_menu_bar, self.nav, cx);
+        cx.notify();
+    }
+
+    pub fn switch_section(&mut self, index: usize, cx: &mut Context<Self>) {
+        if self.sections.active_index() != index && self.sections.switch_to(index) {
+            cx.notify();
+        }
+    }
+
+    pub fn next_section(&mut self, cx: &mut Context<Self>) {
+        self.sections.next();
+        cx.notify();
+    }
+
+    pub fn previous_section(&mut self, cx: &mut Context<Self>) {
+        self.sections.previous();
+        cx.notify();
+    }
+
+    pub fn new_section(&mut self, cx: &mut Context<Self>) {
+        if self.sections.add().is_some() {
+            cx.notify();
+        }
+    }
+
+    pub fn close_section(&mut self, cx: &mut Context<Self>) {
+        if self.sections.remove(self.sections.active_index()) {
+            cx.notify();
+        }
+    }
+
+    /// Panes only render for the active section, so pane events act there.
+    fn focus_pane(&mut self, section: u32, pane: u32, cx: &mut Context<Self>) {
+        let active = self.sections.active_mut();
+        if active.id == section && active.panes.focused() != pane && active.panes.focus(pane) {
+            cx.notify();
+        }
+    }
+
+    fn close_pane(&mut self, section: u32, pane: u32, cx: &mut Context<Self>) {
+        let active = self.sections.active_mut();
+        if active.id == section && active.panes.close(pane) {
+            cx.notify();
+        }
+    }
+
+    /// A pane tab dropped on a section tab moves its pane there, unless that
+    /// section is full.
+    fn drop_on_section(&mut self, drag: &DraggedTab, target: u32, cx: &mut Context<Self>) {
+        let (Some(from), Some(to)) = (
+            self.sections.index_of(drag.section),
+            self.sections.index_of(target),
+        ) else {
+            return;
+        };
+        let space = self.space(to, cx);
+        if self.sections.move_pane(from, drag.pane, to, &space) {
+            cx.notify();
+        }
+    }
+
+    /// A tab dropped on another pane of its section swaps the two panes.
+    fn drop_on_pane(&mut self, drag: &DraggedTab, section: u32, pane: u32, cx: &mut Context<Self>) {
+        if drag.section != section {
+            // The section was switched from the keyboard during the drag.
+            self.drop_on_section(drag, section, cx);
+            return;
+        }
+        let active = self.sections.active_mut();
+        if active.id == section && active.panes.swap(drag.pane, pane) {
+            cx.notify();
+        }
+    }
+
+    /// Creates split states for the active section and drops the states of
+    /// splits that no longer exist in any section.
+    fn sync_split_states(&mut self, cx: &mut Context<Self>) {
+        let live: HashSet<(u32, u32)> = self
+            .sections
+            .items()
+            .iter()
+            .flat_map(|section| {
+                let id = section.id;
+                section.panes.split_ids().into_iter().map(move |split| (id, split))
+            })
+            .collect();
+        self.split_states.retain(|key, _| live.contains(key));
+
+        let active = self.sections.active();
+        for split in active.panes.split_ids() {
+            self.split_states
+                .entry((active.id, split))
+                .or_insert_with(|| cx.new(|_| ResizableState::default()));
+        }
+    }
+}
+
+impl Render for Shell {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.sync_split_states(cx);
+        // Every change notifies, so each one passes here; split and file
+        // tree sizes from the last frame's layout are in by now.
+        self.save_if_changed(cx);
+
+        let scale = window.scale_factor();
+        let active = self.sections.active();
+        let shell = cx.entity().downgrade();
+        let pane_tree = div()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .child(self.render_node(active.id, active.panes.root(), scale, cx))
+            // Measured rather than computed: the file tree can be resized,
+            // the rail changes width, and the section row takes its share
+            // first.
+            .on_prepaint(move |bounds, _, cx| {
+                let area = (f32::from(bounds.size.width), f32::from(bounds.size.height));
+                // A minimized window reports nothing useful; keep the last size.
+                if area.0 > 0. && area.1 > 0. {
+                    let _ = shell.update(cx, |shell, _| shell.pane_area = area);
+                }
+            });
+        // Only half a gap above the panes: the cards' own half gaps make one
+        // gap to the file tree and docks.
+        let pane_column = v_flex()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .min_w_0()
+            .pt(ui::half_gap())
+            .child(pane_tree);
+        // The bottom dock sits under the panes, between the file tree and
+        // the right dock.
+        let bottom = self.docks.dock(DockSide::Bottom).is_visible().then(|| {
+            let extent = self.dock_extent(DockSide::Bottom, window, cx);
+            self.render_dock(DockSide::Bottom, extent, cx)
+        });
+        let center = v_flex()
+            .size_full()
+            .min_w_0()
+            .child(pane_column)
+            .children(bottom)
+            .into_any_element();
+        // The file tree stays full height beside the panes and bottom dock.
+        let main = if self.file_tree_visible {
+            h_resizable("body")
+                .with_state(&self.body_state)
+                .with_handle_appearance(ui::gap_handle())
+                .child(
+                    resizable_panel()
+                        .size(px(self.file_tree_width))
+                        .size_range(px(ui::SIDEBAR_MIN_WIDTH)..px(ui::SIDEBAR_MAX_WIDTH))
+                        // Keeps its width when a dock opens or the window
+                        // resizes; the panes take the difference.
+                        .fixed()
+                        .child(self.render_sidebar(cx)),
+                )
+                .child(resizable_panel().child(center))
+                .into_any_element()
+        } else {
+            center
+        };
+        let right = self.docks.dock(DockSide::Right).is_visible().then(|| {
+            let extent = self.dock_extent(DockSide::Right, window, cx);
+            self.render_dock(DockSide::Right, extent, cx)
+        });
+        // Docks are global: the same whatever section shows.
+        let workspace = h_flex()
+            .size_full()
+            .child(div().flex_1().min_w_0().h_full().child(main))
+            .children(right)
+            .on_drag_move::<DockDrag>(cx.listener(Self::drag_dock));
+
+        v_flex()
+            .size_full()
+            .bg(ui::canvas(cx))
+            .text_color(cx.theme().foreground)
+            .child(self.render_title_bar(cx))
+            .child(self.render_section_row(cx))
+            .child(
+                h_flex()
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_hidden()
+                    .child(self.render_nav(cx))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .h_full()
+                            .overflow_hidden()
+                            .p(ui::half_gap())
+                            .child(workspace),
+                    ),
+            )
+            .child(self.render_status_bar(cx))
+    }
+}

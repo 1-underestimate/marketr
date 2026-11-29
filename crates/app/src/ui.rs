@@ -80,6 +80,88 @@ pub const TREE_ROW_INSET: f32 = 10.;
 /// Between a tree row's icon and its name.
 pub const TREE_ICON_GAP: f32 = 8.;
 pub const ROW_RADIUS: f32 = 8.;
+/// Height of every file tree row; one height for all, so the list can be
+/// virtualised (only the rows in view are built).
+pub const TREE_ROW_HEIGHT: f32 = 26.;
+/// File tree row text, a step under the 14px body text.
+pub const TREE_TEXT_SIZE: f32 = 13.;
+/// Kind icon at the start of a file tree row.
+pub const TREE_ICON_SIZE: f32 = 14.;
+/// Room right of a row's name, so it never touches the scrollbar.
+pub const TREE_ROW_PADDING_RIGHT: f32 = 8.;
+/// Opacity of an ignored or hidden entry's row.
+pub const TREE_DIM_OPACITY: f32 = 0.5;
+/// The file tree header's buttons (New File, New Folder, Refresh, Collapse
+/// All): square, with a small icon, close together.
+pub const TREE_HEADER_BUTTON_SIZE: f32 = 22.;
+pub const TREE_HEADER_ICON_SIZE: f32 = 14.;
+pub const TREE_HEADER_BUTTON_GAP: f32 = 2.;
+/// Right inset of the header's buttons; smaller than the title's, as the
+/// buttons carry their own padding.
+pub const TREE_HEADER_PADDING_RIGHT: f32 = 6.;
+/// Empty state (no folder open): icon size, the gap between icon, line and
+/// button, and the padding around them.
+pub const TREE_EMPTY_ICON_SIZE: f32 = 28.;
+pub const TREE_EMPTY_GAP: f32 = 10.;
+pub const TREE_EMPTY_PADDING: f32 = 16.;
+/// Height of the name field in a row being renamed or created.
+pub const TREE_EDIT_HEIGHT: f32 = 22.;
+/// The bubble under a name field that says why the name cannot be used.
+pub const TREE_EDIT_ERROR_MAX_WIDTH: f32 = 260.;
+pub const TREE_EDIT_ERROR_PADDING_X: f32 = 8.;
+pub const TREE_EDIT_ERROR_PADDING_Y: f32 = 4.;
+/// Gap between the name field's row and the bubble under it.
+pub const TREE_EDIT_ERROR_OFFSET: f32 = 2.;
+/// Widest the opened file's path gets in the status bar before it is
+/// shortened.
+pub const STATUS_PATH_MAX_WIDTH: f32 = 480.;
+
+// Docks: rounded cards like the file tree, the right one full height beside
+// the panes, the bottom one under the panes (between the tree and the right
+// dock). Sizes are the dock's slot, its half-gap padding included, as the
+// file tree's width is.
+/// Right dock width when first shown, and the range a drag can set.
+pub const DOCK_RIGHT_WIDTH: f32 = 320.;
+pub const DOCK_RIGHT_MIN_WIDTH: f32 = 200.;
+pub const DOCK_RIGHT_MAX_WIDTH: f32 = 640.;
+/// Bottom dock height when first shown, and the range a drag can set.
+pub const DOCK_BOTTOM_HEIGHT: f32 = 240.;
+pub const DOCK_BOTTOM_MIN_HEIGHT: f32 = 120.;
+pub const DOCK_BOTTOM_MAX_HEIGHT: f32 = 560.;
+/// What a dock always leaves the panes beside it (a pane's minimum width).
+pub const DOCK_KEEP_PANE_WIDTH: f32 = 320.;
+/// What the bottom dock always leaves the pane cards above it.
+pub const DOCK_KEEP_PANE_HEIGHT: f32 = 160.;
+/// Header with the panel tabs; as tall as the file tree's header.
+pub const DOCK_HEADER_HEIGHT: f32 = SIDEBAR_HEADER_HEIGHT;
+/// Inset of the first tab and the hide button from the card's sides.
+pub const DOCK_HEADER_PADDING_X: f32 = 6.;
+/// A panel tab: a compact pill with icon and title.
+pub const DOCK_TAB_HEIGHT: f32 = 24.;
+pub const DOCK_TAB_PADDING_X: f32 = 8.;
+/// Between neighbouring panel tabs.
+pub const DOCK_TAB_GAP: f32 = 2.;
+/// Between a panel tab's icon and its title.
+pub const DOCK_TAB_ICON_GAP: f32 = 6.;
+pub const DOCK_TAB_TEXT_SIZE: f32 = 12.;
+/// Side of the dock toggles at the right end of the status bar.
+pub const STATUS_TOGGLE_SIZE: f32 = 20.;
+pub const STATUS_TOGGLE_ICON_SIZE: f32 = 14.;
+/// Between the two dock toggles.
+pub const STATUS_TOGGLE_GAP: f32 = 2.;
+// Command palette: a dialog near the top of the window, over the panes.
+/// Width of the palette; a narrow window shrinks it.
+pub const PALETTE_WIDTH: f32 = 560.;
+/// Tallest the list grows before it scrolls (about ten rows).
+pub const PALETTE_LIST_MAX_HEIGHT: f32 = 360.;
+/// The About box.
+pub const ABOUT_WIDTH: f32 = 360.;
+/// Between the About box's lines.
+pub const ABOUT_GAP: f32 = 6.;
+/// Dock panel placeholders: an input line, a list row and an avatar.
+pub const PLACEHOLDER_FIELD_HEIGHT: f32 = 28.;
+pub const PLACEHOLDER_ROW_HEIGHT: f32 = 32.;
+pub const PLACEHOLDER_AVATAR_SIZE: f32 = 24.;
 
 // Section row: one filled chip per section, floating on the canvas above
 // the pane cards. Solid, pill-shaped and detached, so they never read as the
@@ -88,6 +170,8 @@ pub const ROW_RADIUS: f32 = 8.;
 /// Height of the row; matches the sidebar header, so the chips sit level
 /// with the workspace title.
 pub const SECTION_ROW_HEIGHT: f32 = 32.;
+/// From the window edge to the first section chip.
+pub const SECTION_ROW_PADDING_X: f32 = 10.;
 /// Height of a chip; the rest of the row is air above and below it.
 pub const SECTION_TAB_HEIGHT: f32 = 26.;
 pub const SECTION_TAB_PADDING_RIGHT: f32 = 12.;
@@ -171,14 +255,39 @@ pub fn half_gap() -> Pixels {
     px(GAP / 2.)
 }
 
-/// Pane area of the startup window with the file tree open. Used until the
-/// first frame measures the real one. Around the cards go two gaps (the
-/// window's and the pane column's) and the section row.
+/// Pane area of the startup window with the file tree open and no docks.
+/// Used until the first frame measures the real one. Above the cards sits
+/// half a gap; the section row is a band of its own under the title bar.
 pub fn initial_pane_area(nav_expanded: bool) -> (f32, f32) {
+    let (width, height) = workspace_area((WINDOW_WIDTH, WINDOW_HEIGHT), nav_expanded);
+    (width - SIDEBAR_WIDTH, height - pane_column_top())
+}
+
+/// The area the file tree, the panes and the docks share in a window whose
+/// content is `viewport` big: inside the rail, the bars and the window's gap.
+pub fn workspace_area(viewport: (f32, f32), nav_expanded: bool) -> (f32, f32) {
     (
-        WINDOW_WIDTH - nav_width(nav_expanded) - SIDEBAR_WIDTH - 2. * GAP,
-        WINDOW_HEIGHT - TITLE_BAR_HEIGHT - STATUS_BAR_HEIGHT - SECTION_ROW_HEIGHT - 2. * GAP,
+        viewport.0 - nav_width(nav_expanded) - GAP,
+        viewport.1 - TITLE_BAR_HEIGHT - SECTION_ROW_HEIGHT - STATUS_BAR_HEIGHT - GAP,
     )
+}
+
+/// Above the pane cards' slots: half a gap. The pane column has no other
+/// padding, so cards, the file tree and the docks keep one gap between them.
+pub fn pane_column_top() -> f32 {
+    GAP / 2.
+}
+
+/// From the window's top edge to the palette: level with the top of the
+/// pane cards, so it sits over the panes it acts on and leaves the section
+/// row in view.
+pub fn palette_top() -> f32 {
+    TITLE_BAR_HEIGHT + SECTION_ROW_HEIGHT + GAP / 2. + pane_column_top() + GAP / 2.
+}
+
+/// What the bottom dock leaves above it: a short pane.
+pub fn bottom_dock_keep() -> f32 {
+    pane_column_top() + DOCK_KEEP_PANE_HEIGHT
 }
 
 /// Width of the navigation rail.
@@ -212,10 +321,10 @@ pub fn section_drop_ring_reach() -> Pixels {
     px(SECTION_DROP_RING_GAP + SECTION_DROP_RING_WIDTH)
 }
 
-/// Left of the section row, so the first chip lines up with the pane
-/// cards' left edge (half a gap in), the ring's room included.
+/// Left and right of the section row. The row is a band from one window
+/// edge to the other; the chips start a little in from the left edge.
 pub fn section_row_padding() -> Pixels {
-    half_gap() - section_drop_ring_reach()
+    px(SECTION_ROW_PADDING_X) - section_drop_ring_reach()
 }
 
 /// Radius for anything painted flush inside a card's border.
@@ -846,8 +955,52 @@ mod tests {
         // Measured on 1440x900 captures, collapsed and expanded: the cards
         // start under the section row. A token change that moves them shows
         // up here as a deliberate update.
-        assert_eq!(initial_pane_area(false), (1140.0, 788.0));
-        assert_eq!(initial_pane_area(true), (1000.0, 788.0));
+        assert_eq!(initial_pane_area(false), (1148.0, 792.0));
+        assert_eq!(initial_pane_area(true), (1008.0, 792.0));
+    }
+
+    #[test]
+    fn dock_sizes_leave_room_and_fit_the_smallest_window() {
+        assert!(DOCK_RIGHT_MIN_WIDTH < DOCK_RIGHT_WIDTH && DOCK_RIGHT_WIDTH < DOCK_RIGHT_MAX_WIDTH);
+        assert!(
+            DOCK_BOTTOM_MIN_HEIGHT < DOCK_BOTTOM_HEIGHT
+                && DOCK_BOTTOM_HEIGHT < DOCK_BOTTOM_MAX_HEIGHT
+        );
+        // At the startup size both docks open at their default size.
+        let (width, height) = workspace_area((WINDOW_WIDTH, WINDOW_HEIGHT), false);
+        assert!(width - SIDEBAR_WIDTH - DOCK_RIGHT_WIDTH >= DOCK_KEEP_PANE_WIDTH);
+        assert!(height - DOCK_BOTTOM_HEIGHT >= bottom_dock_keep());
+        // The smallest window still fits the bottom dock's minimum.
+        let (_, min_height) = workspace_area((WINDOW_MIN_WIDTH, WINDOW_MIN_HEIGHT), false);
+        assert!(min_height - DOCK_BOTTOM_MIN_HEIGHT >= pane_column_top());
+        // A tab fits its header, and the toggles fit the status bar.
+        assert!(DOCK_TAB_HEIGHT < DOCK_HEADER_HEIGHT);
+        assert!(STATUS_TOGGLE_SIZE < STATUS_BAR_HEIGHT);
+        assert!(STATUS_TOGGLE_ICON_SIZE < STATUS_TOGGLE_SIZE);
+    }
+
+    #[test]
+    fn the_palette_starts_level_with_the_pane_cards() {
+        // Measured on a 1440x900 capture: the pane cards' top border.
+        assert_eq!(palette_top(), 82.);
+        assert!(PALETTE_WIDTH < WINDOW_MIN_WIDTH);
+        assert!(palette_top() + PALETTE_LIST_MAX_HEIGHT < WINDOW_MIN_HEIGHT);
+    }
+
+    #[test]
+    fn file_tree_rows_hold_their_parts() {
+        // The name field and the icon fit inside a row; the header's
+        // buttons fit inside the header.
+        assert!(TREE_EDIT_HEIGHT < TREE_ROW_HEIGHT);
+        assert!(TREE_ICON_SIZE < TREE_ROW_HEIGHT);
+        assert!(TREE_TEXT_SIZE < TREE_ROW_HEIGHT);
+        assert!(TREE_HEADER_BUTTON_SIZE < SIDEBAR_HEADER_HEIGHT);
+        assert!(TREE_HEADER_ICON_SIZE < TREE_HEADER_BUTTON_SIZE);
+        assert!((0.0..1.0).contains(&TREE_DIM_OPACITY));
+        // Four header buttons and a short name fit the narrowest tree.
+        let buttons = 4. * TREE_HEADER_BUTTON_SIZE + 3. * TREE_HEADER_BUTTON_GAP;
+        assert!(SIDEBAR_HEADER_PADDING_X + buttons + TREE_HEADER_PADDING_RIGHT < SIDEBAR_MIN_WIDTH);
+        assert!(TREE_EDIT_ERROR_MAX_WIDTH <= SIDEBAR_MAX_WIDTH);
     }
 
     #[test]

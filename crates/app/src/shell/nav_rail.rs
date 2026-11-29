@@ -1,0 +1,132 @@
+//! The navigation rail on the left: the button that shows or hides the
+//! names, the file tree entry, then one entry per view.
+
+use gpui_kit::component::{
+    ActiveTheme as _, Icon,
+    button::{Button, ButtonCustomVariant, ButtonVariants as _},
+    h_flex, v_flex,
+};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+
+use super::Shell;
+use super::actions;
+use crate::commands::Command;
+use crate::nav::NavEntry;
+use crate::ui;
+
+impl Shell {
+    /// The navigation rail: the button that shows or hides the names, the
+    /// file tree entry, then one entry per view. The view in the focused
+    /// pane is orange; Files is filled grey while the tree shows.
+    pub(super) fn render_nav(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let nav = self.nav;
+        let focused = self.sections.active().panes.focused_kind();
+        let border = cx.theme().border;
+        let divider = || {
+            div()
+                .flex_none()
+                .w_full()
+                .h(px(ui::HAIRLINE))
+                .px(px(ui::NAV_DIVIDER_INSET))
+                .my(px(ui::NAV_ENTRY_GAP))
+                .child(div().size_full().bg(border))
+        };
+        // Icon only in both states, so it never moves under the pointer.
+        let toggle = Button::new("toggle-nav")
+            .ghost()
+            .w(px(ui::NAV_ENTRY_SIZE))
+            .h(px(ui::NAV_ENTRY_SIZE))
+            .rounded(px(ui::NAV_ENTRY_RADIUS))
+            .icon(Icon::default().path(nav.toggle_icon()))
+            .tooltip(nav.toggle_tooltip())
+            .on_click(cx.listener(|this, _, _, cx| this.toggle_nav(cx)));
+
+        let mut rail = v_flex()
+            .w(px(ui::nav_width(nav.is_expanded())))
+            .h_full()
+            .flex_none()
+            .items_start()
+            .px(ui::nav_padding_x())
+            .py(px(ui::NAV_PADDING_Y))
+            .gap(px(ui::NAV_ENTRY_GAP))
+            .child(toggle);
+        for (index, entry) in NavEntry::all().enumerate() {
+            let on = entry.is_on(focused, self.file_tree_visible);
+            rail = rail.child(self.render_nav_entry(index, entry, on, cx));
+            // The panel toggles above the line, the views below it.
+            if entry == NavEntry::Files {
+                rail = rail.child(divider());
+            }
+        }
+        rail
+    }
+
+    /// One rail entry: a square icon button when collapsed, a full-width
+    /// row with the name when expanded. Its icon sits at the same place in
+    /// both.
+    fn render_nav_entry(
+        &self,
+        index: usize,
+        entry: NavEntry,
+        on: bool,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let theme = cx.theme();
+        let (primary, fill, fg) = (theme.primary, theme.secondary, theme.foreground);
+        let content = h_flex()
+            .w_full()
+            .min_w_0()
+            .gap(px(ui::NAV_LABEL_GAP))
+            .items_center()
+            .child(
+                Icon::default()
+                    .path(entry.icon_path())
+                    .w(px(ui::NAV_ICON_SIZE))
+                    .h(px(ui::NAV_ICON_SIZE)),
+            )
+            .when(self.nav.is_expanded(), |this| {
+                this.child(
+                    div()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_ellipsis()
+                        .child(entry.title()),
+                )
+            });
+        let button = Button::new(SharedString::from(format!("nav-{index}")))
+            .w_full()
+            .h(px(ui::NAV_ENTRY_SIZE))
+            .px(ui::nav_icon_inset())
+            .rounded(px(ui::NAV_ENTRY_RADIUS))
+            .accessibility_label(entry.title())
+            .child(content)
+            .when(self.nav.shows_tooltips(), |button| match entry {
+                NavEntry::Files => button.tooltip_with_action(
+                    entry.title(),
+                    actions::action(Command::ToggleFileTree).as_ref(),
+                    None,
+                ),
+                NavEntry::View(_) => button.tooltip(entry.title()),
+            })
+            .on_click(cx.listener(move |this, _, _, cx| match entry {
+                NavEntry::Files => this.toggle_file_tree(cx),
+                NavEntry::View(kind) => this.open(kind, cx),
+            }));
+        match (entry, on) {
+            // The view shown in the focused pane is marked orange.
+            (NavEntry::View(_), true) => button.custom(
+                ButtonCustomVariant::new(cx)
+                    .color(primary)
+                    .foreground(primary)
+                    .hover(primary.opacity(ui::ACTIVE_ENTRY_HOVER_ALPHA))
+                    .active(primary.opacity(ui::ACTIVE_ENTRY_PRESS_ALPHA)),
+            ),
+            // A shown file tree is a switch that is on: grey, not orange,
+            // which stays for focus.
+            (NavEntry::Files, true) => button.ghost().bg(fill).text_color(fg),
+            _ => button.ghost(),
+        }
+    }
+}

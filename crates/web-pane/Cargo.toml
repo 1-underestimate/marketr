@@ -1,0 +1,46 @@
+[package]
+name = "web-pane"
+description = "Embedded browser pane for GPUI (WebView2 on Windows): toolbar, profiles, lifecycle, overlay guard."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+name = "web_pane"
+path = "src/lib.rs"
+
+[dependencies]
+gpui-kit = "0.11"
+# All of these are already in the workspace graph; MIT OR Apache-2.0.
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+url = "2.5.9"
+futures = "0.3.34"
+log = "0.4.35"
+thiserror = "2.0.21"
+
+[target.'cfg(windows)'.dependencies]
+# The wry fork gpui-webview 0.11 builds on (Apache-2.0 OR MIT). Driven directly so
+# this crate is the only owner of the web view's window region.
+wry = { package = "lb-wry", version = "0.53.3" }
+# WebView2 APIs wry does not wrap (MIT), and Win32 (MIT OR Apache-2.0).
+webview2-com = "0.38.2"
+windows = { version = "0.61.3", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Memory",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[target.'cfg(windows)'.dev-dependencies]
+# The example captures its own window (PrintWindow) and writes PNGs.
+png = "0.18.1"
+windows = { version = "0.61.3", features = ["Win32_Storage_Xps"] }
+
+[[example]]
+name = "browser"
+path = "examples/browser.rs"

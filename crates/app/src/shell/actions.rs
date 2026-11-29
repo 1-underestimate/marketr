@@ -1,0 +1,171 @@
+//! The GPUI side of the command registry (`crate::commands`): one action
+//! carries a command, the key bindings and the menus are built from the
+//! registry, and running a command calls the shell.
+
+use gpui_kit::component::GlobalState;
+use gpui_kit::component::menu::AppMenuBar;
+use gpui_kit::*;
+
+use super::Shell;
+use super::file_tree;
+use super::overlays;
+use crate::commands::{self, Command, Labels, MenuEntry};
+use crate::nav::Nav;
+
+/// Runs a command from the registry. Menus, keys, tooltips and the palette
+/// all dispatch this one action.
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = shell, no_json)]
+pub struct RunCommand(pub Command);
+
+/// The action that runs `command`, for a tooltip that shows its key.
+pub(super) fn action(command: Command) -> Box<dyn Action> {
+    Box::new(RunCommand(command))
+}
+
+/// Runs commands on the shell whatever has focus, and binds every key the
+/// registry names, in the key context it names (everywhere if none).
+pub fn register_actions(shell: &Entity<Shell>, window: AnyWindowHandle, cx: &mut App) {
+    let shell = shell.clone();
+    cx.on_action(move |action: &RunCommand, cx: &mut App| {
+        let command = action.0;
+        let shell = shell.clone();
+        // After the dispatch: the window is busy while it dispatches, and
+        // some commands open an overlay in it.
+        cx.defer(move |cx| {
+            let _ = window.update(cx, |_, window, cx| {
+                shell.update(cx, |shell, cx| shell.run(command, window, cx));
+            });
+        });
+    });
+
+    let bindings: Vec<KeyBinding> = Command::all()
+        .into_iter()
+        .filter_map(|command| {
+            command
+                .key()
+                .map(|key| KeyBinding::new(key, RunCommand(command), command.key_context()))
+        })
+        .collect();
+    cx.bind_keys(bindings);
+    overlays::bind_keys(cx);
+    file_tree::bind_keys(cx);
+}
+
+/// Installs the menus; call again when a title that follows state changes.
+pub(super) fn install_menus(app_menu_bar: &Entity<AppMenuBar>, nav: Nav, cx: &mut App) {
+    cx.set_menus(build_menus(nav));
+    let owned = build_menus(nav)
+        .into_iter()
+        .map(|menu| menu.owned())
+        .collect();
+    GlobalState::global_mut(cx).set_app_menus(owned);
+    app_menu_bar.update(cx, |menu_bar, cx| menu_bar.reload(cx));
+}
+
+fn build_menus(nav: Nav) -> Vec<Menu> {
+    let labels = Labels {
+        nav_expanded: nav.is_expanded(),
+        section_names: &[],
+    };
+    commands::menus()
+        .into_iter()
+        .map(|menu| Menu {
+            name: menu.name.into(),
+            items: menu
+                .entries
+                .into_iter()
+                .map(|entry| match entry {
+                    MenuEntry::Separator => MenuItem::separator(),
+                    MenuEntry::Command(command) => {
+                        MenuItem::action(command.title(labels), RunCommand(command))
+                    }
+                })
+                .collect(),
+            disabled: false,
+        })
+        .collect()
+}
+
+impl Shell {
+    /// Does what `command` names.
+    pub fn run(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
+        match command {
+            Command::Open(kind) => self.open(kind, cx),
+            Command::ClosePane => self.close_focused(cx),
+            Command::ToggleFileTree => self.toggle_file_tree(cx),
+            Command::ToggleNavigation => self.toggle_nav(cx),
+            Command::ToggleNotesGraph => self.toggle_notes_graph(cx),
+            Command::ToggleDock(side) => self.toggle_dock(side, cx),
+            Command::ShowPanel(id) => self.show_panel(id, cx),
+            Command::NextSection => self.next_section(cx),
+            Command::PreviousSection => self.previous_section(cx),
+            Command::NewSection => self.new_section(cx),
+            Command::CloseSection => self.close_section(cx),
+            Command::SwitchToSection(index) => self.switch_section(index, cx),
+            Command::CommandPalette => self.toggle_palette(window, cx),
+            Command::About => overlays::open_about(window, cx),
+            Command::Quit => cx.quit(),
+            Command::OpenFolder
+            | Command::NewFile
+            | Command::NewFolder
+            | Command::Rename
+            | Command::Duplicate
+            | Command::Trash
+            | Command::CopyRelativePath
+            | Command::RevealInFileManager
+            | Command::RefreshFileTree
+            | Command::CollapseAllFolders => self.run_file_command(command, window, cx),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    // `gpui_kit::*` also exports GPUI's `test` attribute; keep the built-in one.
+    use core::prelude::v1::test;
+
+    #[test]
+    fn every_key_in_the_registry_parses() {
+        // `KeyBinding::new` panics on a bad key, at start-up.
+        for command in Command::all() {
+            if let Some(key) = command.key() {
+                assert!(Keystroke::parse(key).is_ok(), "{command:?}: {key}");
+            }
+        }
+        assert!(KeyBindingContextPredicate::parse("Palette > Input").is_ok());
+        for command in Command::all() {
+            if let Some(context) = command.key_context() {
+                assert!(
+                    KeyBindingContextPredicate::parse(context).is_ok(),
+                    "{context}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn menus_come_from_the_registry_with_state_titles() {
+        let menus = build_menus(Nav::new(false));
+        let specs = commands::menus();
+        assert_eq!(menus.len(), specs.len());
+        for (menu, spec) in menus.iter().zip(&specs) {
+            assert_eq!(menu.name.as_ref(), spec.name);
+            assert_eq!(menu.items.len(), spec.entries.len());
+        }
+        let view = |nav| {
+            build_menus(nav)[1]
+                .items
+                .iter()
+                .filter_map(|item| match item {
+                    MenuItem::Action { name, .. } => Some(name.to_string()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        assert!(view(Nav::new(false)).contains(&"Expand Navigation".to_string()));
+        assert!(view(Nav::new(true)).contains(&"Collapse Navigation".to_string()));
+        assert!(view(Nav::new(true)).contains(&"Toggle Bottom Dock".to_string()));
+    }
+}

@@ -1,0 +1,1115 @@
+//! The saved layout: what goes into `state.json` and how it comes back.
+//!
+//! Saving captures the model as plain data (`SavedState`) and writes it as
+//! JSON with a schema version. Loading never fails: a part that is missing
+//! or has the wrong shape takes its default, a pane showing a view this
+//! version does not know is dropped (its sibling takes its place), a bad
+//! split ratio becomes even, an index past the end becomes the first, and a
+//! file from a newer version is read for the parts this version knows. Each
+//! repair is reported as an `Issue`. Pure data with no file access (`store`
+//! reads and writes the file), tested without a window.
+
+use std::collections::{HashMap, HashSet};
+
+use serde::Serialize;
+use serde_json::{Map, Value};
+
+use crate::docks::{DockSide, Docks};
+use crate::panes::{MAX_PANES, Node, PaneKind, PaneTree, SplitAxis};
+use crate::sections::{MAX_SECTIONS, Section, Sections};
+use crate::ui;
+
+/// Raised when the file's shape changes in a way older readers would
+/// misread.
+pub const SCHEMA_VERSION: u32 = 1;
+
+/// A split ratio outside this range is treated as broken and loads even;
+/// saving holds ratios inside it, so what is written always loads.
+const MIN_RATIO: f32 = 0.05;
+const MAX_RATIO: f32 = 0.95;
+
+/// A window larger than this in either direction is not a real window.
+const MAX_WINDOW_EXTENT: f32 = 100_000.;
+
+/// How the window was left.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum WindowMode {
+    Windowed,
+    Maximized,
+    Fullscreen,
+}
+
+/// The window's place and size in logical pixels; for a maximized or full
+/// screen window, the place it returns to.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct SavedWindow {
+    pub mode: WindowMode,
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+/// Everything saved, in the order it is written.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct SavedState {
+    pub version: u32,
+    /// Position of the active section in `sections`.
+    pub active_section: usize,
+    pub nav_expanded: bool,
+    pub file_tree: SavedFileTree,
+    pub docks: SavedDocks,
+    pub window: Option<SavedWindow>,
+    /// The folder the file tree opens; the file tree stage fills it in.
+    pub workspace_folder: Option<String>,
+    pub sections: Vec<SavedSection>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct SavedFileTree {
+    pub visible: bool,
+    pub width: f32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct SavedDocks {
+    pub bottom: SavedDock,
+    pub right: SavedDock,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct SavedDock {
+    pub visible: bool,
+    pub size: f32,
+    /// Id of the panel it shows.
+    pub panel: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct SavedSection {
+    pub id: u32,
+    pub name: String,
+    /// Id of the focused pane.
+    pub focused: u32,
+    pub panes: SavedNode,
+}
+
+/// A pane (`{"pane": id, "view": "notes"}`) or a split of two nodes.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(untagged)]
+pub enum SavedNode {
+    Pane {
+        pane: u32,
+        view: String,
+    },
+    Split {
+        split: SavedAxis,
+        id: u32,
+        /// Share of the length that `first` gets.
+        ratio: f32,
+        first: Box<SavedNode>,
+        second: Box<SavedNode>,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SavedAxis {
+    Horizontal,
+    Vertical,
+}
+
+/// A repair made while loading.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Issue {
+    /// Not JSON, or not an object: everything is default.
+    Unreadable,
+    /// Written by a newer version; only the parts this one knows are read.
+    NewerVersion(u64),
+    /// A part had the wrong shape and took its default.
+    BadPart(&'static str),
+    /// A pane showed a view this version does not know; it was dropped.
+    UnknownView(String),
+    /// A dock named a panel this version does not know; it shows its first.
+    UnknownPanel(String),
+    /// A section entry was dropped: bad shape, repeated id, or past the
+    /// maximum. The number is its position in the file.
+    DroppedSection(usize),
+    /// A section had more than `MAX_PANES` panes; the rest were dropped.
+    DroppedPane,
+    /// A pane or split id was missing or repeated and got a new one.
+    NewId,
+    /// A split ratio was out of range and became even.
+    BadRatio,
+    /// An index pointed past the end; the first was used.
+    OutOfRange(&'static str),
+}
+
+/// The layout the shell runs with.
+pub struct Layout {
+    pub sections: Sections,
+    /// Share of each split's first child, by (section id, split id).
+    pub ratios: HashMap<(u32, u32), f32>,
+    pub nav_expanded: bool,
+    pub file_tree_visible: bool,
+    pub file_tree_width: f32,
+    pub docks: Docks,
+    pub window: Option<SavedWindow>,
+    pub workspace_folder: Option<String>,
+}
+
+impl Default for Layout {
+    /// What a first start shows.
+    fn default() -> Self {
+        Self {
+            sections: Sections::defaults(),
+            ratios: HashMap::new(),
+            nav_expanded: false,
+            file_tree_visible: true,
+            file_tree_width: ui::SIDEBAR_WIDTH,
+            docks: Docks::new(),
+            window: None,
+            workspace_folder: None,
+        }
+    }
+}
+
+#[cfg(test)]
+impl Layout {
+    /// This layout as it would be saved, with its own ratios. The shell
+    /// captures through `LayoutView` instead, with live split sizes.
+    pub fn capture(&self) -> SavedState {
+        let ratio = |section: u32, split: u32| self.ratios.get(&(section, split)).copied();
+        capture(&LayoutView {
+            sections: &self.sections,
+            ratio: &ratio,
+            nav_expanded: self.nav_expanded,
+            file_tree_visible: self.file_tree_visible,
+            file_tree_width: self.file_tree_width,
+            docks: &self.docks,
+            window: self.window,
+            workspace_folder: self.workspace_folder.as_deref(),
+        })
+    }
+}
+
+/// The live layout, borrowed from where it is kept, for `capture`.
+pub struct LayoutView<'a> {
+    pub sections: &'a Sections,
+    /// Share of a split's first child, by (section id, split id); `None`
+    /// saves it even.
+    pub ratio: &'a dyn Fn(u32, u32) -> Option<f32>,
+    pub nav_expanded: bool,
+    pub file_tree_visible: bool,
+    pub file_tree_width: f32,
+    pub docks: &'a Docks,
+    pub window: Option<SavedWindow>,
+    pub workspace_folder: Option<&'a str>,
+}
+
+/// The layout as it is saved. Sizes are rounded so that a value that only
+/// jitters by a fraction of a pixel does not count as a change.
+pub fn capture(view: &LayoutView) -> SavedState {
+    let sections = view
+        .sections
+        .items()
+        .iter()
+        .map(|section| SavedSection {
+            id: section.id,
+            name: section.name.clone(),
+            focused: section.panes.focused(),
+            panes: capture_node(section.id, section.panes.root(), view.ratio),
+        })
+        .collect();
+    let dock = |side: DockSide| {
+        let dock = view.docks.dock(side);
+        SavedDock {
+            visible: dock.is_visible(),
+            size: round_size(dock.size()),
+            panel: dock.active().map_or("", |panel| panel.id).to_string(),
+        }
+    };
+    SavedState {
+        version: SCHEMA_VERSION,
+        active_section: view.sections.active_index(),
+        nav_expanded: view.nav_expanded,
+        file_tree: SavedFileTree {
+            visible: view.file_tree_visible,
+            width: round_size(view.file_tree_width),
+        },
+        docks: SavedDocks {
+            bottom: dock(DockSide::Bottom),
+            right: dock(DockSide::Right),
+        },
+        window: view.window.map(|window| SavedWindow {
+            x: round_size(window.x),
+            y: round_size(window.y),
+            width: round_size(window.width),
+            height: round_size(window.height),
+            ..window
+        }),
+        workspace_folder: view.workspace_folder.map(str::to_string),
+        sections,
+    }
+}
+
+fn capture_node(section: u32, node: &Node, ratio: &dyn Fn(u32, u32) -> Option<f32>) -> SavedNode {
+    match node {
+        Node::Leaf { id, kind } => SavedNode::Pane {
+            pane: *id,
+            view: kind.id().to_string(),
+        },
+        Node::Split {
+            id,
+            axis,
+            first,
+            second,
+        } => SavedNode::Split {
+            split: match axis {
+                SplitAxis::Horizontal => SavedAxis::Horizontal,
+                SplitAxis::Vertical => SavedAxis::Vertical,
+            },
+            id: *id,
+            ratio: ratio(section, *id)
+                .filter(|ratio| ratio.is_finite())
+                .map_or(0.5, |ratio| round_ratio(ratio.clamp(MIN_RATIO, MAX_RATIO))),
+            first: Box::new(capture_node(section, first, ratio)),
+            second: Box::new(capture_node(section, second, ratio)),
+        },
+    }
+}
+
+/// Tenths of a pixel.
+fn round_size(value: f32) -> f32 {
+    (value * 10.).round() / 10.
+}
+
+/// Four decimals: a tenth of a pixel on a 1000px split.
+fn round_ratio(value: f32) -> f32 {
+    (value * 10_000.).round() / 10_000.
+}
+
+/// The text written to the file.
+pub fn to_json(state: &SavedState) -> String {
+    // Plain data with string keys; serializing it cannot fail.
+    serde_json::to_string_pretty(state).unwrap_or_default()
+}
+
+/// A loaded layout and the repairs loading made.
+pub struct Restored {
+    pub layout: Layout,
+    pub issues: Vec<Issue>,
+}
+
+impl Default for Restored {
+    fn default() -> Self {
+        Self {
+            layout: Layout::default(),
+            issues: Vec::new(),
+        }
+    }
+}
+
+/// Reads a saved layout. Never fails; see the module comment.
+pub fn parse(text: &str) -> Restored {
+    let mut issues = Vec::new();
+    let value: Option<Value> = serde_json::from_str(text).ok();
+    let Some(root) = value.as_ref().and_then(Value::as_object) else {
+        return Restored {
+            layout: Layout::default(),
+            issues: vec![Issue::Unreadable],
+        };
+    };
+    match root.get("version").map(Value::as_u64) {
+        Some(Some(version)) if version > u64::from(SCHEMA_VERSION) => {
+            issues.push(Issue::NewerVersion(version));
+        }
+        Some(Some(_)) => {}
+        _ => issues.push(Issue::BadPart("version")),
+    }
+
+    let mut layout = Layout::default();
+    let mut ratios = HashMap::new();
+    if let Some(sections) = parse_sections(root, &mut ratios, &mut issues) {
+        layout.sections = sections;
+        layout.ratios = ratios;
+    }
+    layout.nav_expanded = bool_at(root, "nav_expanded", false, &mut issues);
+    if let Some(tree) = object_at(root, "file_tree", &mut issues) {
+        layout.file_tree_visible = bool_at(tree, "visible", true, &mut issues);
+        layout.file_tree_width = number_at(tree, "width", &mut issues)
+            .map_or(ui::SIDEBAR_WIDTH, |width| {
+                width.clamp(ui::SIDEBAR_MIN_WIDTH, ui::SIDEBAR_MAX_WIDTH)
+            });
+    }
+    if let Some(docks) = object_at(root, "docks", &mut issues) {
+        for side in DockSide::ALL {
+            if let Some(saved) = object_at(docks, side.id(), &mut issues) {
+                parse_dock(saved, layout.docks.dock_mut(side), &mut issues);
+            }
+        }
+    }
+    layout.window = parse_window(root.get("window"), &mut issues);
+    layout.workspace_folder = match root.get("workspace_folder") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(folder)) => Some(folder.clone()),
+        Some(_) => {
+            issues.push(Issue::BadPart("workspace_folder"));
+            None
+        }
+    };
+    Restored { layout, issues }
+}
+
+/// The object at `key`. Missing is fine (`None`, no issue); anything but an
+/// object is reported.
+fn object_at<'a>(
+    map: &'a Map<String, Value>,
+    key: &'static str,
+    issues: &mut Vec<Issue>,
+) -> Option<&'a Map<String, Value>> {
+    let value = map.get(key)?;
+    let object = value.as_object();
+    if object.is_none() {
+        issues.push(Issue::BadPart(key));
+    }
+    object
+}
+
+fn bool_at(
+    map: &Map<String, Value>,
+    key: &'static str,
+    default: bool,
+    issues: &mut Vec<Issue>,
+) -> bool {
+    match map.get(key) {
+        None => default,
+        Some(Value::Bool(value)) => *value,
+        Some(_) => {
+            issues.push(Issue::BadPart(key));
+            default
+        }
+    }
+}
+
+/// A finite number at `key`; missing gives `None` quietly, anything else
+/// is reported.
+fn number_at(map: &Map<String, Value>, key: &'static str, issues: &mut Vec<Issue>) -> Option<f32> {
+    let value = map.get(key)?;
+    let number = value
+        .as_f64()
+        .map(|number| number as f32)
+        .filter(|number| number.is_finite());
+    if number.is_none() {
+        issues.push(Issue::BadPart(key));
+    }
+    number
+}
+
+fn id_of(value: Option<&Value>) -> Option<u32> {
+    value
+        .and_then(Value::as_u64)
+        .and_then(|id| u32::try_from(id).ok())
+        .filter(|id| *id > 0)
+}
+
+fn parse_sections(
+    root: &Map<String, Value>,
+    ratios: &mut HashMap<(u32, u32), f32>,
+    issues: &mut Vec<Issue>,
+) -> Option<Sections> {
+    let list = match root.get("sections") {
+        None => return None,
+        Some(Value::Array(list)) => list,
+        Some(_) => {
+            issues.push(Issue::BadPart("sections"));
+            return None;
+        }
+    };
+    let mut items = Vec::new();
+    let mut ids = HashSet::new();
+    for (index, entry) in list.iter().enumerate() {
+        let object = entry.as_object();
+        let id = object.and_then(|object| id_of(object.get("id")));
+        let (Some(object), Some(id)) = (object, id) else {
+            issues.push(Issue::DroppedSection(index));
+            continue;
+        };
+        if items.len() >= MAX_SECTIONS || !ids.insert(id) {
+            issues.push(Issue::DroppedSection(index));
+            continue;
+        }
+        let name = match object.get("name").and_then(Value::as_str).map(str::trim) {
+            Some(name) if !name.is_empty() => name.to_string(),
+            _ => {
+                issues.push(Issue::BadPart("section name"));
+                format!("Section {}", items.len() + 1)
+            }
+        };
+        let mut tree = TreeReader::new(object.get("panes"));
+        let root = object
+            .get("panes")
+            .and_then(|panes| tree.node(panes, issues))
+            .and_then(|root| drop_extra_welcome(root, tree.leaves))
+            .unwrap_or_else(|| Node::Leaf {
+                id: tree.fresh_id(),
+                kind: PaneKind::Welcome,
+            });
+        if tree.new_ids {
+            issues.push(Issue::NewId);
+        }
+        let focused = id_of(object.get("focused")).unwrap_or(0);
+        for (split, ratio) in tree.ratios {
+            ratios.insert((id, split), ratio);
+        }
+        items.push(Section {
+            id,
+            name,
+            panes: PaneTree::restore(root, focused),
+        });
+    }
+    let active = match root.get("active_section") {
+        None => 0,
+        Some(value) => match value.as_u64() {
+            Some(active) if (active as usize) < items.len() => active as usize,
+            _ => {
+                issues.push(Issue::OutOfRange("active_section"));
+                0
+            }
+        },
+    };
+    let sections = Sections::restore(items, active);
+    if sections.is_none() {
+        issues.push(Issue::BadPart("sections"));
+    }
+    sections
+}
+
+/// Rebuilds one section's pane tree from its saved nodes.
+struct TreeReader {
+    /// Ids taken so far; a repeated or missing id gets a fresh one.
+    taken: HashSet<u32>,
+    next_fresh: u32,
+    new_ids: bool,
+    /// Panes kept so far; past `MAX_PANES` the rest are dropped.
+    leaves: usize,
+    ratios: Vec<(u32, f32)>,
+}
+
+impl TreeReader {
+    fn new(root: Option<&Value>) -> Self {
+        Self {
+            taken: HashSet::new(),
+            next_fresh: root.map_or(0, largest_id).saturating_add(1),
+            new_ids: false,
+            leaves: 0,
+            ratios: Vec::new(),
+        }
+    }
+
+    fn fresh_id(&mut self) -> u32 {
+        let id = self.next_fresh;
+        self.next_fresh = self.next_fresh.saturating_add(1);
+        self.taken.insert(id);
+        id
+    }
+
+    /// `id` if it is usable and not taken, else a fresh one.
+    fn claim(&mut self, id: Option<u32>) -> u32 {
+        match id {
+            Some(id) if self.taken.insert(id) => id,
+            _ => {
+                self.new_ids = true;
+                self.fresh_id()
+            }
+        }
+    }
+
+    fn node(&mut self, value: &Value, issues: &mut Vec<Issue>) -> Option<Node> {
+        let Some(object) = value.as_object() else {
+            issues.push(Issue::BadPart("pane"));
+            return None;
+        };
+        if let Some(view) = object.get("view") {
+            let Some(kind) = view.as_str().and_then(PaneKind::from_id) else {
+                issues.push(Issue::UnknownView(match view {
+                    Value::String(view) => view.clone(),
+                    other => other.to_string(),
+                }));
+                return None;
+            };
+            if self.leaves >= MAX_PANES {
+                issues.push(Issue::DroppedPane);
+                return None;
+            }
+            self.leaves += 1;
+            let id = self.claim(id_of(object.get("pane")));
+            return Some(Node::Leaf { id, kind });
+        }
+        let Some(axis) = object.get("split") else {
+            issues.push(Issue::BadPart("pane"));
+            return None;
+        };
+        let axis = match axis.as_str() {
+            Some("horizontal") => SplitAxis::Horizontal,
+            Some("vertical") => SplitAxis::Vertical,
+            _ => {
+                issues.push(Issue::BadPart("split"));
+                SplitAxis::Horizontal
+            }
+        };
+        let mut child = |key: &str, issues: &mut Vec<Issue>| match object.get(key) {
+            Some(value) => self.node(value, issues),
+            None => {
+                issues.push(Issue::BadPart("split"));
+                None
+            }
+        };
+        let first = child("first", issues);
+        let second = child("second", issues);
+        match (first, second) {
+            (Some(first), Some(second)) => {
+                let id = self.claim(id_of(object.get("id")));
+                let ratio = match object.get("ratio") {
+                    None => 0.5,
+                    Some(value) => match value.as_f64().map(|ratio| ratio as f32) {
+                        Some(ratio) if ratio >= MIN_RATIO && ratio <= MAX_RATIO => ratio,
+                        _ => {
+                            issues.push(Issue::BadRatio);
+                            0.5
+                        }
+                    },
+                };
+                self.ratios.push((id, ratio));
+                Some(Node::Split {
+                    id,
+                    axis,
+                    first: Box::new(first),
+                    second: Box::new(second),
+                })
+            }
+            // A split that lost a child is replaced by the other one.
+            (Some(only), None) | (None, Some(only)) => Some(only),
+            (None, None) => None,
+        }
+    }
+}
+
+/// The largest pane or split id written anywhere under `value`.
+fn largest_id(value: &Value) -> u32 {
+    let Some(object) = value.as_object() else {
+        return 0;
+    };
+    let own = ["pane", "id"]
+        .into_iter()
+        .filter_map(|key| id_of(object.get(key)))
+        .max()
+        .unwrap_or(0);
+    ["first", "second"]
+        .into_iter()
+        .filter_map(|key| object.get(key))
+        .map(largest_id)
+        .fold(own, u32::max)
+}
+
+/// Welcome only ever shows alone; among other panes it is dropped.
+fn drop_extra_welcome(root: Node, leaves: usize) -> Option<Node> {
+    fn strip(node: Node) -> Option<Node> {
+        match node {
+            Node::Leaf {
+                kind: PaneKind::Welcome,
+                ..
+            } => None,
+            leaf @ Node::Leaf { .. } => Some(leaf),
+            Node::Split {
+                id,
+                axis,
+                first,
+                second,
+            } => match (strip(*first), strip(*second)) {
+                (Some(first), Some(second)) => Some(Node::Split {
+                    id,
+                    axis,
+                    first: Box::new(first),
+                    second: Box::new(second),
+                }),
+                (Some(only), None) | (None, Some(only)) => Some(only),
+                (None, None) => None,
+            },
+        }
+    }
+    if leaves > 1 {
+        // All Welcome is all gone; the caller puts one back.
+        strip(root)
+    } else {
+        Some(root)
+    }
+}
+
+fn parse_dock(saved: &Map<String, Value>, dock: &mut crate::docks::Dock, issues: &mut Vec<Issue>) {
+    dock.set_visible(bool_at(saved, "visible", false, issues));
+    if let Some(size) = number_at(saved, "size", issues) {
+        dock.set_size(size);
+    }
+    match saved.get("panel") {
+        None => {}
+        Some(Value::String(id)) => {
+            if !dock.select(id) {
+                issues.push(Issue::UnknownPanel(id.clone()));
+            }
+        }
+        Some(other) => issues.push(Issue::UnknownPanel(other.to_string())),
+    }
+}
+
+fn parse_window(value: Option<&Value>, issues: &mut Vec<Issue>) -> Option<SavedWindow> {
+    let object = match value? {
+        Value::Null => return None,
+        Value::Object(object) => object,
+        _ => {
+            issues.push(Issue::BadPart("window"));
+            return None;
+        }
+    };
+    let mode = match object.get("mode").and_then(Value::as_str) {
+        Some("maximized") => WindowMode::Maximized,
+        Some("fullscreen") => WindowMode::Fullscreen,
+        Some("windowed") | None => WindowMode::Windowed,
+        Some(_) => {
+            issues.push(Issue::BadPart("window"));
+            WindowMode::Windowed
+        }
+    };
+    let mut part = |key: &'static str| number_at(object, key, issues);
+    let (Some(x), Some(y), Some(width), Some(height)) =
+        (part("x"), part("y"), part("width"), part("height"))
+    else {
+        issues.push(Issue::BadPart("window"));
+        return None;
+    };
+    if width > MAX_WINDOW_EXTENT
+        || height > MAX_WINDOW_EXTENT
+        || x.abs() > MAX_WINDOW_EXTENT
+        || y.abs() > MAX_WINDOW_EXTENT
+    {
+        issues.push(Issue::BadPart("window"));
+        return None;
+    }
+    Some(SavedWindow {
+        mode,
+        x,
+        y,
+        width: width.max(ui::WINDOW_MIN_WIDTH),
+        height: height.max(ui::WINDOW_MIN_HEIGHT),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::panes::Space;
+
+    fn kinds(section: &Section) -> Vec<PaneKind> {
+        section
+            .panes
+            .leaf_ids()
+            .into_iter()
+            .filter_map(|id| section.panes.kind_of(id))
+            .collect()
+    }
+
+    /// Saved, written, read back and saved again.
+    fn round_trip(layout: &Layout) -> (SavedState, Restored) {
+        let saved = layout.capture();
+        let restored = parse(&to_json(&saved));
+        (saved, restored)
+    }
+
+    /// Everything differs from the defaults.
+    fn changed_layout() -> Layout {
+        let mut layout = Layout::default();
+        let sections = &mut layout.sections;
+        sections.switch_to(1);
+        let space = Space::even((2400., 1600.));
+        sections
+            .active_mut()
+            .panes
+            .open_in(PaneKind::Converter, &space);
+        sections.add();
+        sections.active_mut().name = "Launch".to_string();
+        sections
+            .active_mut()
+            .panes
+            .open(PaneKind::Browser, (1200., 800.));
+        sections
+            .active_mut()
+            .panes
+            .open(PaneKind::Social, (1200., 800.));
+        assert!(sections.remove(0));
+        sections.switch_to(2);
+        for section in sections.items() {
+            for (n, split) in section.panes.split_ids().into_iter().enumerate() {
+                layout
+                    .ratios
+                    .insert((section.id, split), 0.3 + n as f32 * 0.1);
+            }
+        }
+        layout.nav_expanded = true;
+        layout.file_tree_visible = false;
+        layout.file_tree_width = 300.;
+        layout.docks.show_panel("collab");
+        layout.docks.dock_mut(DockSide::Right).set_size(410.);
+        layout.docks.dock_mut(DockSide::Bottom).select("log");
+        layout.docks.dock_mut(DockSide::Bottom).set_size(300.);
+        layout.window = Some(SavedWindow {
+            mode: WindowMode::Maximized,
+            x: -1200.,
+            y: 40.,
+            width: 1600.,
+            height: 1000.,
+        });
+        layout.workspace_folder = Some("C:/Users/me/vault".to_string());
+        layout
+    }
+
+    #[test]
+    fn a_saved_default_layout_loads_back_equal() {
+        let layout = Layout::default();
+        let (saved, restored) = round_trip(&layout);
+        assert_eq!(restored.issues, vec![]);
+        assert_eq!(restored.layout.capture(), saved);
+        // The model itself, not only its saved form.
+        let back = &restored.layout;
+        for (a, b) in back.sections.items().iter().zip(layout.sections.items()) {
+            assert_eq!(
+                (a.id, &a.name, a.panes.root()),
+                (b.id, &b.name, b.panes.root())
+            );
+            assert_eq!(a.panes.focused(), b.panes.focused());
+        }
+        assert_eq!(back.sections.len(), layout.sections.len());
+        assert_eq!(back.docks, layout.docks);
+        assert_eq!(saved.version, SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn a_changed_layout_round_trips() {
+        let layout = changed_layout();
+        let (saved, restored) = round_trip(&layout);
+        assert_eq!(restored.issues, vec![]);
+        assert_eq!(restored.layout.capture(), saved);
+
+        let back = &restored.layout;
+        assert_eq!(back.sections.active_index(), 2);
+        let names: Vec<&str> = back
+            .sections
+            .items()
+            .iter()
+            .map(|s| s.name.as_str())
+            .collect();
+        assert_eq!(names, ["Contents", "Social", "Research", "Launch"]);
+        assert_eq!(
+            kinds(&back.sections.items()[3]),
+            [PaneKind::Browser, PaneKind::Social]
+        );
+        assert!(kinds(&back.sections.items()[0]).contains(&PaneKind::Converter));
+        assert_eq!(back.ratios, layout.ratios);
+        assert!(back.nav_expanded && !back.file_tree_visible);
+        assert_eq!(back.file_tree_width, 300.);
+        assert_eq!(back.docks, layout.docks);
+        assert_eq!(back.window, layout.window);
+        assert_eq!(back.workspace_folder.as_deref(), Some("C:/Users/me/vault"));
+        // New ids after a load never repeat a saved one.
+        let mut sections = restored.layout.sections;
+        let max = sections.items().iter().map(|s| s.id).max().unwrap();
+        sections.add();
+        assert!(sections.active().id > max);
+    }
+
+    #[test]
+    fn the_file_is_readable_json_with_a_version() {
+        let text = to_json(&Layout::default().capture());
+        let value: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(value["version"], 1);
+        assert_eq!(value["sections"][0]["name"], "Story");
+        assert_eq!(value["sections"][0]["panes"]["split"], "horizontal");
+        assert_eq!(value["sections"][0]["panes"]["first"]["view"], "storyboard");
+        assert_eq!(value["docks"]["right"]["panel"], "ai");
+        assert_eq!(value["window"], Value::Null);
+    }
+
+    #[test]
+    fn unreadable_text_gives_the_defaults() {
+        for text in ["", "{", "not json", "[1, 2]", "42", "null", "\"text\""] {
+            let restored = parse(text);
+            assert_eq!(restored.issues, vec![Issue::Unreadable], "{text:?}");
+            assert_eq!(restored.layout.capture(), Layout::default().capture());
+        }
+    }
+
+    #[test]
+    fn an_empty_object_gives_the_defaults() {
+        let restored = parse("{}");
+        assert_eq!(restored.issues, vec![Issue::BadPart("version")]);
+        assert_eq!(restored.layout.capture(), Layout::default().capture());
+    }
+
+    #[test]
+    fn a_newer_version_is_read_for_what_this_version_knows() {
+        let mut value: Value = serde_json::from_str(&to_json(&changed_layout().capture())).unwrap();
+        value["version"] = 99.into();
+        value["a_future_part"] = serde_json::json!({ "anything": [1, 2, 3] });
+        value["sections"][0]["future_field"] = true.into();
+        let restored = parse(&value.to_string());
+        assert_eq!(restored.issues, vec![Issue::NewerVersion(99)]);
+        let mut expected = changed_layout().capture();
+        expected.version = SCHEMA_VERSION;
+        assert_eq!(restored.layout.capture(), expected);
+    }
+
+    #[test]
+    fn unknown_views_are_dropped_and_their_sibling_takes_the_space() {
+        let text = r#"{"version":1,"sections":[{"id":4,"name":"S","focused":3,
+            "panes":{"split":"horizontal","id":2,"ratio":0.3,
+                "first":{"pane":1,"view":"hologram"},
+                "second":{"split":"vertical","id":5,"ratio":0.6,
+                    "first":{"pane":3,"view":"notes"},
+                    "second":{"pane":6,"view":"assets"}}}}]}"#;
+        let restored = parse(text);
+        assert_eq!(restored.issues, vec![Issue::UnknownView("hologram".into())]);
+        let section = &restored.layout.sections.items()[0];
+        assert_eq!(kinds(section), [PaneKind::Notes, PaneKind::Assets]);
+        assert_eq!(section.panes.split_ids(), [5]);
+        assert_eq!(section.panes.focused(), 3);
+        assert_eq!(restored.layout.ratios.get(&(4, 5)), Some(&0.6));
+        assert_eq!(restored.layout.ratios.get(&(4, 2)), None);
+    }
+
+    #[test]
+    fn a_section_of_only_unknown_views_shows_welcome() {
+        let text = r#"{"version":1,"sections":[{"id":1,"name":"S","focused":1,
+            "panes":{"pane":1,"view":"hologram"}}]}"#;
+        let restored = parse(text);
+        let section = &restored.layout.sections.items()[0];
+        assert_eq!(kinds(section), [PaneKind::Welcome]);
+        // The new Welcome pane has an id the file did not use.
+        assert!(section.panes.focused() > 1);
+    }
+
+    #[test]
+    fn bad_ratios_load_even_and_saving_keeps_ratios_loadable() {
+        for bad in ["0.0", "1.0", "-3", "7", "0.01", "\"half\"", "null"] {
+            let text = format!(
+                r#"{{"version":1,"sections":[{{"id":1,"name":"S","focused":1,
+                "panes":{{"split":"vertical","id":3,"ratio":{bad},
+                    "first":{{"pane":1,"view":"notes"}},"second":{{"pane":2,"view":"assets"}}}}}}]}}"#
+            );
+            let restored = parse(&text);
+            assert_eq!(restored.issues, vec![Issue::BadRatio], "{bad}");
+            assert_eq!(restored.layout.ratios.get(&(1, 3)), Some(&0.5));
+        }
+        // A missing ratio is even without complaint.
+        let text = r#"{"version":1,"sections":[{"id":1,"name":"S","focused":1,
+            "panes":{"split":"vertical","id":3,
+                "first":{"pane":1,"view":"notes"},"second":{"pane":2,"view":"assets"}}}]}"#;
+        assert_eq!(parse(text).issues, vec![]);
+
+        // An extreme live ratio is saved inside the loadable range.
+        let mut layout = Layout::default();
+        let story = layout.sections.items()[0].id;
+        let split = layout.sections.items()[0].panes.split_ids()[0];
+        layout.ratios.insert((story, split), 0.001);
+        let (_, restored) = round_trip(&layout);
+        assert_eq!(restored.issues, vec![]);
+        assert_eq!(
+            restored.layout.ratios.get(&(story, split)),
+            Some(&MIN_RATIO)
+        );
+    }
+
+    #[test]
+    fn out_of_range_indices_fall_back_to_the_first() {
+        let mut value: Value =
+            serde_json::from_str(&to_json(&Layout::default().capture())).unwrap();
+        value["active_section"] = 17.into();
+        // A focused pane that does not exist.
+        value["sections"][1]["focused"] = 999.into();
+        let restored = parse(&value.to_string());
+        assert_eq!(restored.issues, vec![Issue::OutOfRange("active_section")]);
+        assert_eq!(restored.layout.sections.active_index(), 0);
+        let contents = &restored.layout.sections.items()[1];
+        assert_eq!(contents.panes.focused(), contents.panes.leaf_ids()[0]);
+    }
+
+    #[test]
+    fn broken_sections_are_dropped_and_an_empty_list_gives_the_defaults() {
+        let text = r#"{"version":1,"active_section":1,"sections":[
+            {"id":1,"name":"A","focused":1,"panes":{"pane":1,"view":"notes"}},
+            "not a section",
+            {"name":"no id","panes":{"pane":1,"view":"notes"}},
+            {"id":1,"name":"repeated id","panes":{"pane":1,"view":"notes"}},
+            {"id":2,"name":"  ","focused":1,"panes":{"pane":1,"view":"assets"}}
+        ]}"#;
+        let restored = parse(text);
+        assert_eq!(
+            restored.issues,
+            vec![
+                Issue::DroppedSection(1),
+                Issue::DroppedSection(2),
+                Issue::DroppedSection(3),
+                Issue::BadPart("section name"),
+            ]
+        );
+        let names: Vec<&str> = restored
+            .layout
+            .sections
+            .items()
+            .iter()
+            .map(|s| s.name.as_str())
+            .collect();
+        assert_eq!(names, ["A", "Section 2"]);
+        assert_eq!(restored.layout.sections.active().id, 2);
+
+        for empty in [
+            r#"{"version":1,"sections":[]}"#,
+            r#"{"version":1,"sections":{}}"#,
+        ] {
+            let restored = parse(empty);
+            assert_eq!(restored.issues, vec![Issue::BadPart("sections")]);
+            assert_eq!(restored.layout.sections.len(), 4);
+        }
+    }
+
+    #[test]
+    fn more_than_the_maximum_sections_or_panes_are_dropped() {
+        let pane = |n: u32| format!(r#"{{"pane":{n},"view":"notes"}}"#);
+        // A chain of 10 panes, deeper on the second side.
+        let mut node = pane(10);
+        for n in (1..10).rev() {
+            node = format!(
+                r#"{{"split":"horizontal","id":{},"first":{},"second":{node}}}"#,
+                100 + n,
+                pane(n)
+            );
+        }
+        let sections: Vec<String> = (1..=11)
+            .map(|id| format!(r#"{{"id":{id},"name":"S{id}","focused":1,"panes":{node}}}"#))
+            .collect();
+        let text = format!(r#"{{"version":1,"sections":[{}]}}"#, sections.join(","));
+        let restored = parse(&text);
+        assert_eq!(restored.layout.sections.len(), MAX_SECTIONS);
+        for section in restored.layout.sections.items() {
+            assert_eq!(section.panes.leaf_count(), MAX_PANES);
+        }
+        assert_eq!(
+            restored
+                .issues
+                .iter()
+                .filter(|i| **i == Issue::DroppedPane)
+                .count(),
+            2 * MAX_SECTIONS
+        );
+        assert!(restored.issues.contains(&Issue::DroppedSection(9)));
+        assert!(restored.issues.contains(&Issue::DroppedSection(10)));
+    }
+
+    #[test]
+    fn repeated_or_missing_ids_get_fresh_ones() {
+        let text = r#"{"version":1,"sections":[{"id":1,"name":"S","focused":2,
+            "panes":{"split":"horizontal","id":2,
+                "first":{"pane":2,"view":"notes"},
+                "second":{"view":"assets"}}}]}"#;
+        let restored = parse(text);
+        assert_eq!(restored.issues, vec![Issue::NewId]);
+        let tree = &restored.layout.sections.items()[0].panes;
+        let mut ids = tree.leaf_ids();
+        ids.extend(tree.split_ids());
+        let unique: HashSet<u32> = ids.iter().copied().collect();
+        assert_eq!(unique.len(), 3);
+        assert_eq!(
+            kinds(&restored.layout.sections.items()[0]),
+            [PaneKind::Notes, PaneKind::Assets]
+        );
+    }
+
+    #[test]
+    fn welcome_among_other_panes_is_dropped() {
+        let text = r#"{"version":1,"sections":[{"id":1,"name":"S","focused":1,
+            "panes":{"split":"horizontal","id":3,
+                "first":{"pane":1,"view":"welcome"},
+                "second":{"pane":2,"view":"notes"}}}]}"#;
+        let restored = parse(text);
+        let section = &restored.layout.sections.items()[0];
+        assert_eq!(kinds(section), [PaneKind::Notes]);
+        assert_eq!(section.panes.focused(), 2);
+    }
+
+    #[test]
+    fn wrong_types_take_defaults_part_by_part() {
+        let text = r#"{"version":1,"nav_expanded":"yes",
+            "file_tree":{"visible":1,"width":"wide"},
+            "docks":{"bottom":{"visible":true,"size":"big","panel":"radio"},"right":7},
+            "window":{"mode":"windowed","x":10,"y":"top","width":800,"height":600},
+            "workspace_folder":42}"#;
+        let restored = parse(text);
+        let layout = &restored.layout;
+        assert!(!layout.nav_expanded);
+        assert!(layout.file_tree_visible);
+        assert_eq!(layout.file_tree_width, ui::SIDEBAR_WIDTH);
+        let bottom = layout.docks.dock(DockSide::Bottom);
+        // The parts that were fine are kept.
+        assert!(bottom.is_visible());
+        assert_eq!(bottom.size(), DockSide::Bottom.default_size());
+        assert_eq!(bottom.active().map(|p| p.id), Some("terminal"));
+        assert_eq!(
+            layout.docks.dock(DockSide::Right),
+            &crate::docks::Dock::new(DockSide::Right)
+        );
+        assert_eq!(layout.window, None);
+        assert_eq!(layout.workspace_folder, None);
+        assert_eq!(layout.sections.len(), 4);
+        for issue in [
+            Issue::BadPart("nav_expanded"),
+            Issue::BadPart("visible"),
+            Issue::BadPart("width"),
+            Issue::BadPart("size"),
+            Issue::UnknownPanel("radio".into()),
+            Issue::BadPart("right"),
+            Issue::BadPart("window"),
+            Issue::BadPart("workspace_folder"),
+        ] {
+            assert!(
+                restored.issues.contains(&issue),
+                "{issue:?} in {:?}",
+                restored.issues
+            );
+        }
+    }
+
+    #[test]
+    fn sizes_are_held_to_their_ranges() {
+        let text = r#"{"version":1,"file_tree":{"visible":true,"width":5000},
+            "docks":{"bottom":{"visible":false,"size":1},"right":{"visible":true,"size":99999}},
+            "window":{"mode":"windowed","x":0,"y":0,"width":100,"height":100}}"#;
+        let restored = parse(text);
+        let layout = &restored.layout;
+        assert_eq!(layout.file_tree_width, ui::SIDEBAR_MAX_WIDTH);
+        assert_eq!(
+            layout.docks.dock(DockSide::Bottom).size(),
+            DockSide::Bottom.min_size()
+        );
+        assert_eq!(
+            layout.docks.dock(DockSide::Right).size(),
+            DockSide::Right.max_size()
+        );
+        let window = layout.window.unwrap();
+        assert_eq!(
+            (window.width, window.height),
+            (ui::WINDOW_MIN_WIDTH, ui::WINDOW_MIN_HEIGHT)
+        );
+
+        let huge = r#"{"version":1,"window":{"x":0,"y":0,"width":1e9,"height":600}}"#;
+        assert_eq!(parse(huge).layout.window, None);
+    }
+}

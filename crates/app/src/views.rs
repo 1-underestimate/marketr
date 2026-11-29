@@ -7,12 +7,15 @@ use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::*;
 
 use crate::branding::APP_NAME;
+use crate::docks::{PanelSketch, PanelSpec};
 use crate::panes::PaneKind;
+use crate::ui;
 
-pub fn render(kind: PaneKind, cx: &App) -> AnyElement {
+/// `notes_graph`: whether Notes panes show the graph instead of the editor.
+pub fn render(kind: PaneKind, notes_graph: bool, cx: &App) -> AnyElement {
     match kind {
         PaneKind::Welcome => welcome(cx),
-        PaneKind::Notes => notes(cx),
+        PaneKind::Notes => notes(notes_graph, cx),
         PaneKind::Storyboard => storyboard(cx),
         PaneKind::Browser => browser(cx),
         PaneKind::Social => social(cx),
@@ -136,41 +139,40 @@ fn welcome(cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-fn notes(cx: &App) -> AnyElement {
-    let mut lines = v_flex().gap_2().w_full();
-    for _ in 0..9 {
-        lines = lines.child(text_line(cx));
-    }
+/// The editor fills the pane; the graph takes its place while it is switched
+/// on from the pane's tab strip.
+fn notes(graph: bool, cx: &App) -> AnyElement {
+    let body = if graph {
+        slot("Graph view", cx).flex_1().w_full().into_any_element()
+    } else {
+        let mut lines = v_flex().gap_2().w_full();
+        for _ in 0..9 {
+            lines = lines.child(text_line(cx));
+        }
+        v_flex()
+            .flex_1()
+            .w_full()
+            .gap_3()
+            .p_3()
+            .rounded(px(12.))
+            .border_1()
+            .border_color(cx.theme().border)
+            .child(
+                div()
+                    .text_sm()
+                    .font_weight(FontWeight::MEDIUM)
+                    .child("Markdown editor"),
+            )
+            .child(lines)
+            .into_any_element()
+    };
     page()
         .child(heading(
             "Notes",
-            "Markdown notes with [[links]], backlinks and a graph",
+            "Markdown notes with [[links]] and backlinks; the graph is a switch away",
             cx,
         ))
-        .child(
-            h_flex()
-                .flex_1()
-                .gap_3()
-                .overflow_hidden()
-                .child(
-                    v_flex()
-                        .flex_1()
-                        .h_full()
-                        .gap_3()
-                        .p_3()
-                        .rounded(px(12.))
-                        .border_1()
-                        .border_color(cx.theme().border)
-                        .child(
-                            div()
-                                .text_sm()
-                                .font_weight(FontWeight::MEDIUM)
-                                .child("Markdown editor"),
-                        )
-                        .child(lines),
-                )
-                .child(slot("Graph view", cx).w(px(220.)).h_full()),
-        )
+        .child(body)
         .into_any_element()
 }
 
@@ -393,6 +395,81 @@ fn post_editor(cx: &App) -> AnyElement {
                 )
                 .child(phone("Post preview", cx)),
         )
+        .into_any_element()
+}
+
+/// Placeholder body of a dock panel: its title and hint over a sketch of
+/// what it will hold.
+pub fn render_panel(panel: &PanelSpec, cx: &App) -> AnyElement {
+    let field = |label: &'static str| {
+        slot(label, cx)
+            .w_full()
+            .flex_none()
+            .h(px(ui::PLACEHOLDER_FIELD_HEIGHT))
+            .rounded_full()
+    };
+    let row = |label: &'static str| {
+        slot(label, cx)
+            .w_full()
+            .flex_none()
+            .h(px(ui::PLACEHOLDER_ROW_HEIGHT))
+    };
+    let lines = |count: usize| {
+        let mut lines = v_flex().gap_2().w_full();
+        for line in 0..count {
+            // Ragged, like real output.
+            let text = text_line(cx);
+            lines = lines.child(match line % 3 {
+                0 => text.w_3_4(),
+                1 => text.w_1_2(),
+                _ => text,
+            });
+        }
+        lines
+    };
+    let body = match panel.sketch {
+        PanelSketch::Chat => v_flex()
+            .flex_1()
+            .gap_2()
+            .child(row("Assistant reply").w_3_4())
+            .child(h_flex().justify_end().child(row("Your question").w_1_2()))
+            .child(div().flex_1())
+            .child(field("Ask about the open note or board")),
+        PanelSketch::People => {
+            let person = || {
+                h_flex()
+                    .gap_2()
+                    .items_center()
+                    .child(
+                        slot("", cx)
+                            .flex_none()
+                            .size(px(ui::PLACEHOLDER_AVATAR_SIZE))
+                            .rounded_full(),
+                    )
+                    .child(text_line(cx).w_1_2())
+            };
+            v_flex()
+                .flex_1()
+                .gap_3()
+                .child(person())
+                .child(person())
+                .child(person())
+        }
+        PanelSketch::Console => v_flex()
+            .flex_1()
+            .gap_3()
+            .child(lines(4))
+            .child(field("Prompt")),
+        PanelSketch::Queue => v_flex()
+            .flex_1()
+            .gap_2()
+            .child(row("Queued file and its progress"))
+            .child(row("Queued file and its progress")),
+        PanelSketch::Lines => v_flex().flex_1().child(lines(6)),
+    };
+    page()
+        .child(heading(panel.title, panel.hint, cx))
+        .child(body.overflow_hidden())
         .into_any_element()
 }
 

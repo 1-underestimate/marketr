@@ -78,15 +78,6 @@ impl Nav {
         }
     }
 
-    /// The same, as a View menu item.
-    pub fn menu_label(self) -> &'static str {
-        if self.expanded {
-            "Collapse Navigation"
-        } else {
-            "Expand Navigation"
-        }
-    }
-
     /// Icon of the toggle button: the panel opening or closing.
     pub fn toggle_icon(self) -> &'static str {
         if self.expanded {
@@ -146,14 +137,12 @@ mod tests {
         assert!(!nav.is_expanded());
         assert!(nav.shows_tooltips());
         assert_eq!(nav.toggle_tooltip(), "Expand navigation");
-        assert_eq!(nav.menu_label(), "Expand Navigation");
         let collapsed_icon = nav.toggle_icon();
 
         nav.toggle();
         assert!(nav.is_expanded());
         assert!(!nav.shows_tooltips());
         assert_eq!(nav.toggle_tooltip(), "Collapse navigation");
-        assert_eq!(nav.menu_label(), "Collapse Navigation");
         assert_ne!(nav.toggle_icon(), collapsed_icon);
 
         nav.toggle();

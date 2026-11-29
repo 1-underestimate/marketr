@@ -1,10 +1,10 @@
 [workspace]
 resolver = "2"
-members = ["crates/app", "crates/app-core"]
+members = ["crates/app", "crates/app-core", "crates/web-pane"]
 
 [workspace.package]
 # One version for the whole app. Raise the last number on every push (see CLAUDE.md).
-version = "0.2.0-beta"
+version = "0.3.0-beta"
 edition = "2024"
 publish = false
 

@@ -1,0 +1,646 @@
+//! The command registry: every command the app has, listed once. The menus,
+//! the key bindings and the command palette are all built from it, so a
+//! command added here shows up in each place that lists it.
+//!
+//! Each command has a stable id (for key maps and usage counts later), a
+//! title, an optional key (with the key context it applies in, if not
+//! everywhere) and the icon its palette row shows. The shell dispatches one
+//! GPUI action carrying the command. Pure data, tested without a window.
+
+use crate::branding::APP_NAME;
+use crate::docks::{self, DockSide};
+use crate::panes::PaneKind;
+use crate::sections::MAX_SECTIONS;
+
+/// Key context of the file tree: its keys (F2, Delete) only act there.
+pub const FILE_TREE_CONTEXT: &str = "FileTree";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Command {
+    /// Opens a view in the focused pane's place (see `PaneTree::open_in`).
+    Open(PaneKind),
+    ClosePane,
+    ToggleFileTree,
+    ToggleNavigation,
+    /// Swaps Notes panes between the editor and the graph.
+    ToggleNotesGraph,
+    ToggleDock(DockSide),
+    /// Shows a dock panel by id, opening its dock.
+    ShowPanel(&'static str),
+    NextSection,
+    PreviousSection,
+    NewSection,
+    CloseSection,
+    /// Shows the section at this position (from 0).
+    SwitchToSection(usize),
+    /// Picks a folder with the system dialog and shows it in the file tree.
+    OpenFolder,
+    // The file tree's commands act on its selected entry (the right-clicked
+    // one, from its context menu).
+    NewFile,
+    NewFolder,
+    Rename,
+    Duplicate,
+    /// To the system's trash; there is no permanent delete.
+    Trash,
+    CopyRelativePath,
+    RevealInFileManager,
+    RefreshFileTree,
+    CollapseAllFolders,
+    CommandPalette,
+    About,
+    Quit,
+}
+
+/// What some titles depend on.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Labels<'a> {
+    /// The rail's toggle names what it will do.
+    pub nav_expanded: bool,
+    /// Section names in order, for "Switch to ...".
+    pub section_names: &'a [String],
+}
+
+/// One entry in a menu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MenuEntry {
+    Command(Command),
+    Separator,
+}
+
+/// A menu in the menu bar.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MenuSpec {
+    pub name: &'static str,
+    pub entries: Vec<MenuEntry>,
+}
+
+impl Command {
+    /// Every command, each section switch included, in palette order: views,
+    /// panes, the file tree and rail, docks and their panels, sections, app.
+    pub fn all() -> Vec<Command> {
+        let mut all: Vec<Command> = PaneKind::OPENABLE.into_iter().map(Command::Open).collect();
+        all.extend([
+            Command::ClosePane,
+            Command::ToggleFileTree,
+            Command::ToggleNavigation,
+            Command::ToggleNotesGraph,
+        ]);
+        all.extend(DockSide::ALL.map(Command::ToggleDock));
+        all.extend(
+            docks::PANELS
+                .iter()
+                .map(|panel| Command::ShowPanel(panel.id)),
+        );
+        all.extend([
+            Command::NextSection,
+            Command::PreviousSection,
+            Command::NewSection,
+            Command::CloseSection,
+        ]);
+        all.extend((0..MAX_SECTIONS).map(Command::SwitchToSection));
+        all.extend(FILE_COMMANDS);
+        all.extend([Command::CommandPalette, Command::About, Command::Quit]);
+        all
+    }
+
+    /// What the palette lists with `sections` sections open: everything but
+    /// the palette itself, and a switch for each section that exists.
+    pub fn palette(sections: usize) -> Vec<Command> {
+        Self::all()
+            .into_iter()
+            .filter(|command| match command {
+                Command::CommandPalette => false,
+                Command::SwitchToSection(index) => *index < sections,
+                _ => true,
+            })
+            .collect()
+    }
+
+    /// The command with this stable id.
+    pub fn from_id(id: &str) -> Option<Command> {
+        Self::all().into_iter().find(|command| command.id() == id)
+    }
+
+    /// Stable id: `area.action[.object]`, lower case. Never change one.
+    pub fn id(self) -> String {
+        match self {
+            Command::Open(kind) => format!("view.open.{}", kind.id()),
+            Command::ClosePane => "pane.close".into(),
+            Command::ToggleFileTree => "view.toggle-file-tree".into(),
+            Command::ToggleNavigation => "view.toggle-navigation".into(),
+            Command::ToggleNotesGraph => "notes.toggle-graph".into(),
+            Command::ToggleDock(side) => format!("dock.toggle.{}", side.id()),
+            Command::ShowPanel(panel) => format!("dock.show.{panel}"),
+            Command::NextSection => "section.next".into(),
+            Command::PreviousSection => "section.previous".into(),
+            Command::NewSection => "section.new".into(),
+            Command::CloseSection => "section.close".into(),
+            Command::SwitchToSection(index) => format!("section.switch.{}", index + 1),
+            Command::OpenFolder => "file.open-folder".into(),
+            Command::NewFile => "file.new-file".into(),
+            Command::NewFolder => "file.new-folder".into(),
+            Command::Rename => "file.rename".into(),
+            Command::Duplicate => "file.duplicate".into(),
+            Command::Trash => "file.trash".into(),
+            Command::CopyRelativePath => "file.copy-relative-path".into(),
+            Command::RevealInFileManager => "file.reveal".into(),
+            Command::RefreshFileTree => "file.refresh".into(),
+            Command::CollapseAllFolders => "file.collapse-all".into(),
+            Command::CommandPalette => "palette.open".into(),
+            Command::About => "app.about".into(),
+            Command::Quit => "app.quit".into(),
+        }
+    }
+
+    /// The group a palette row names before the title.
+    pub fn category(self) -> &'static str {
+        match self {
+            Command::Open(_)
+            | Command::ToggleFileTree
+            | Command::ToggleNavigation
+            | Command::ToggleNotesGraph => "View",
+            Command::CommandPalette => "View",
+            Command::ClosePane => "Pane",
+            Command::ToggleDock(_) | Command::ShowPanel(_) => "Dock",
+            Command::NextSection
+            | Command::PreviousSection
+            | Command::NewSection
+            | Command::CloseSection
+            | Command::SwitchToSection(_) => "Section",
+            Command::OpenFolder
+            | Command::NewFile
+            | Command::NewFolder
+            | Command::Rename
+            | Command::Duplicate
+            | Command::Trash
+            | Command::CopyRelativePath
+            | Command::RevealInFileManager
+            | Command::RefreshFileTree
+            | Command::CollapseAllFolders => "File",
+            Command::About | Command::Quit => "App",
+        }
+    }
+
+    /// The title menus show; the palette puts the category before it.
+    pub fn title(self, labels: Labels) -> String {
+        match self {
+            Command::Open(kind) => format!("Open {}", kind.title()),
+            Command::ClosePane => "Close Pane".into(),
+            Command::ToggleFileTree => "Toggle File Tree".into(),
+            Command::ToggleNavigation if labels.nav_expanded => "Collapse Navigation".into(),
+            Command::ToggleNavigation => "Expand Navigation".into(),
+            Command::ToggleNotesGraph => "Toggle Graph View".into(),
+            Command::ToggleDock(side) => format!("Toggle {}", side.title()),
+            Command::ShowPanel(id) => match docks::panel(id) {
+                Some(panel) => format!("Show {}", panel.title),
+                None => format!("Show {id}"),
+            },
+            Command::NextSection => "Next Section".into(),
+            Command::PreviousSection => "Previous Section".into(),
+            Command::NewSection => "New Section".into(),
+            Command::CloseSection => "Close Section".into(),
+            Command::SwitchToSection(index) => match labels.section_names.get(index) {
+                Some(name) => format!("Switch to {name}"),
+                None => format!("Switch to Section {}", index + 1),
+            },
+            Command::OpenFolder => "Open Folder...".into(),
+            Command::NewFile => "New File".into(),
+            Command::NewFolder => "New Folder".into(),
+            Command::Rename => "Rename".into(),
+            Command::Duplicate => "Duplicate".into(),
+            Command::Trash => "Move to Trash".into(),
+            Command::CopyRelativePath => "Copy Relative Path".into(),
+            Command::RevealInFileManager => reveal_title().into(),
+            Command::RefreshFileTree => "Refresh File Tree".into(),
+            Command::CollapseAllFolders => "Collapse All Folders".into(),
+            Command::CommandPalette => "Command Palette".into(),
+            Command::About => format!("About {APP_NAME}"),
+            Command::Quit => "Quit".into(),
+        }
+    }
+
+    /// A palette row: the category, then the title.
+    pub fn palette_label(self, labels: Labels) -> String {
+        format!("{}: {}", self.category(), self.title(labels))
+    }
+
+    /// The key that runs it, in GPUI's notation (`ctrl-shift-p`).
+    pub fn key(self) -> Option<&'static str> {
+        const OPEN_KEYS: [&str; 9] = [
+            "ctrl-1", "ctrl-2", "ctrl-3", "ctrl-4", "ctrl-5", "ctrl-6", "ctrl-7", "ctrl-8",
+            "ctrl-9",
+        ];
+        const SECTION_KEYS: [&str; MAX_SECTIONS] = [
+            "alt-1", "alt-2", "alt-3", "alt-4", "alt-5", "alt-6", "alt-7", "alt-8", "alt-9",
+        ];
+        match self {
+            Command::Open(kind) => PaneKind::OPENABLE
+                .iter()
+                .position(|openable| *openable == kind)
+                .and_then(|index| OPEN_KEYS.get(index).copied()),
+            Command::ClosePane => Some("ctrl-w"),
+            Command::ToggleFileTree => Some("ctrl-b"),
+            Command::ToggleNotesGraph => Some("ctrl-g"),
+            Command::ToggleDock(DockSide::Bottom) => Some("ctrl-j"),
+            Command::ToggleDock(DockSide::Right) => Some("ctrl-alt-b"),
+            Command::NextSection => Some("ctrl-tab"),
+            Command::PreviousSection => Some("ctrl-shift-tab"),
+            Command::SwitchToSection(index) => SECTION_KEYS.get(index).copied(),
+            Command::CommandPalette => Some("ctrl-shift-p"),
+            Command::OpenFolder => Some("ctrl-o"),
+            Command::Rename => Some("f2"),
+            Command::Trash => Some("delete"),
+            Command::NewFile
+            | Command::NewFolder
+            | Command::Duplicate
+            | Command::CopyRelativePath
+            | Command::RevealInFileManager
+            | Command::RefreshFileTree
+            | Command::CollapseAllFolders => None,
+            Command::ToggleNavigation
+            | Command::ShowPanel(_)
+            | Command::NewSection
+            | Command::CloseSection
+            | Command::About
+            | Command::Quit => None,
+        }
+    }
+
+    /// Where its key applies: `None` everywhere, else only while focus is
+    /// inside that key context. Delete and F2 must not touch files while
+    /// the user types elsewhere.
+    pub fn key_context(self) -> Option<&'static str> {
+        match self {
+            Command::Rename | Command::Trash => Some(FILE_TREE_CONTEXT),
+            _ => None,
+        }
+    }
+
+    /// Path of the icon its palette row shows, in the bundled Lucide set.
+    pub fn icon_path(self) -> &'static str {
+        match self {
+            Command::Open(kind) => kind.icon_path(),
+            Command::ClosePane => "icons/square-x.svg",
+            Command::ToggleFileTree => "icons/folder-tree.svg",
+            Command::ToggleNavigation => "icons/panel-left-open.svg",
+            Command::ToggleNotesGraph => "icons/waypoints.svg",
+            Command::ToggleDock(side) => side.icon_path(),
+            Command::ShowPanel(id) => docks::panel(id).map_or("icons/layers.svg", |p| p.icon),
+            Command::NextSection => "icons/arrow-right.svg",
+            Command::PreviousSection => "icons/arrow-left.svg",
+            Command::NewSection => "icons/plus.svg",
+            Command::CloseSection => "icons/circle-x.svg",
+            Command::SwitchToSection(_) => "icons/layers.svg",
+            Command::OpenFolder => "icons/folder-open.svg",
+            Command::NewFile => "icons/file-plus.svg",
+            Command::NewFolder => "icons/folder-plus.svg",
+            Command::Rename => "icons/pencil.svg",
+            Command::Duplicate => "icons/copy.svg",
+            Command::Trash => "icons/trash.svg",
+            Command::CopyRelativePath => "icons/clipboard-copy.svg",
+            Command::RevealInFileManager => "icons/folder-search.svg",
+            Command::RefreshFileTree => "icons/refresh-cw.svg",
+            Command::CollapseAllFolders => "icons/list-collapse.svg",
+            Command::CommandPalette => "icons/command.svg",
+            Command::About => "icons/info.svg",
+            Command::Quit => "icons/log-out.svg",
+        }
+    }
+}
+
+/// The file tree's commands, in palette order.
+pub const FILE_COMMANDS: [Command; 10] = [
+    Command::OpenFolder,
+    Command::NewFile,
+    Command::NewFolder,
+    Command::Rename,
+    Command::Duplicate,
+    Command::Trash,
+    Command::CopyRelativePath,
+    Command::RevealInFileManager,
+    Command::RefreshFileTree,
+    Command::CollapseAllFolders,
+];
+
+/// "Reveal in ..." names the platform's file manager.
+fn reveal_title() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "Reveal in Finder"
+    } else if cfg!(windows) {
+        "Reveal in File Explorer"
+    } else {
+        "Reveal in File Manager"
+    }
+}
+
+/// The context menu of a file tree row, top to bottom.
+pub fn file_tree_menu() -> Vec<MenuEntry> {
+    use Command::*;
+    let c = MenuEntry::Command;
+    vec![
+        c(NewFile),
+        c(NewFolder),
+        MenuEntry::Separator,
+        c(Rename),
+        c(Duplicate),
+        c(Trash),
+        MenuEntry::Separator,
+        c(CopyRelativePath),
+        c(RevealInFileManager),
+    ]
+}
+
+/// The menu bar, left to right.
+pub fn menus() -> Vec<MenuSpec> {
+    use Command::*;
+    use MenuEntry::Separator;
+    let menu = |name: &'static str, entries: Vec<MenuEntry>| MenuSpec { name, entries };
+    let c = MenuEntry::Command;
+    let mut view = vec![
+        c(ToggleFileTree),
+        c(ToggleNavigation),
+        c(ToggleNotesGraph),
+        c(ToggleDock(DockSide::Bottom)),
+        c(ToggleDock(DockSide::Right)),
+        Separator,
+    ];
+    view.extend(docks::PANELS.iter().map(|panel| c(ShowPanel(panel.id))));
+    view.extend([
+        Separator,
+        c(Open(PaneKind::Notes)),
+        c(Open(PaneKind::Assets)),
+        c(Open(PaneKind::Calendar)),
+        Separator,
+        c(CommandPalette),
+    ]);
+    vec![
+        menu(
+            "File",
+            vec![
+                c(OpenFolder),
+                Separator,
+                c(NewFile),
+                c(NewFolder),
+                Separator,
+                c(Open(PaneKind::Notes)),
+                c(Open(PaneKind::Converter)),
+                Separator,
+                c(Quit),
+            ],
+        ),
+        menu("View", view),
+        menu(
+            "Post",
+            vec![c(Open(PaneKind::PostEditor)), c(Open(PaneKind::Calendar))],
+        ),
+        menu("Board", vec![c(Open(PaneKind::Storyboard))]),
+        menu(
+            "Browser",
+            vec![
+                c(Open(PaneKind::Browser)),
+                c(Open(PaneKind::Social)),
+                c(Open(PaneKind::Analytics)),
+            ],
+        ),
+        menu(
+            "Window",
+            vec![
+                c(ClosePane),
+                Separator,
+                c(NextSection),
+                c(PreviousSection),
+                Separator,
+                c(NewSection),
+                c(CloseSection),
+            ],
+        ),
+        menu("Help", vec![c(About)]),
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+
+    use super::*;
+
+    #[test]
+    fn ids_are_unique_and_stable_looking() {
+        let all = Command::all();
+        let ids: HashSet<String> = all.iter().map(|command| command.id()).collect();
+        assert_eq!(ids.len(), all.len());
+        for id in &ids {
+            assert!(
+                id.chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.' || c == '-'),
+                "{id}"
+            );
+            assert!(id.contains('.'), "{id}");
+        }
+        assert_eq!(
+            Command::Open(PaneKind::PostEditor).id(),
+            "view.open.post-editor"
+        );
+        assert_eq!(Command::SwitchToSection(0).id(), "section.switch.1");
+        assert_eq!(Command::ShowPanel("ai").id(), "dock.show.ai");
+        for command in Command::all() {
+            assert_eq!(Command::from_id(&command.id()), Some(command));
+        }
+        assert_eq!(Command::from_id("app.About"), None);
+        assert_eq!(Command::from_id("section.switch.10"), None);
+    }
+
+    #[test]
+    fn no_two_commands_share_a_key() {
+        let mut seen = HashSet::new();
+        for command in Command::all() {
+            if let Some(key) = command.key() {
+                assert!(seen.insert(key), "{key} is bound twice");
+            }
+        }
+        // The keys the design names.
+        assert_eq!(Command::CommandPalette.key(), Some("ctrl-shift-p"));
+        assert_eq!(Command::ToggleDock(DockSide::Bottom).key(), Some("ctrl-j"));
+        assert_eq!(
+            Command::ToggleDock(DockSide::Right).key(),
+            Some("ctrl-alt-b")
+        );
+        assert_eq!(Command::ToggleFileTree.key(), Some("ctrl-b"));
+        assert_eq!(Command::Open(PaneKind::Notes).key(), Some("ctrl-1"));
+        assert_eq!(Command::Open(PaneKind::Converter).key(), Some("ctrl-9"));
+        assert_eq!(Command::SwitchToSection(8).key(), Some("alt-9"));
+    }
+
+    #[test]
+    fn every_view_panel_and_section_has_a_command() {
+        let all = Command::all();
+        for kind in PaneKind::OPENABLE {
+            assert!(all.contains(&Command::Open(kind)));
+        }
+        assert!(!all.contains(&Command::Open(PaneKind::Welcome)));
+        for panel in docks::PANELS {
+            assert!(all.contains(&Command::ShowPanel(panel.id)));
+        }
+        for side in DockSide::ALL {
+            assert!(all.contains(&Command::ToggleDock(side)));
+        }
+        for index in 0..MAX_SECTIONS {
+            assert!(all.contains(&Command::SwitchToSection(index)));
+        }
+    }
+
+    #[test]
+    fn file_tree_commands_are_registered_with_scoped_keys() {
+        let all = Command::all();
+        for command in FILE_COMMANDS {
+            assert!(all.contains(&command));
+            assert!(command.id().starts_with("file."), "{command:?}");
+            assert_eq!(command.category(), "File");
+        }
+        assert_eq!(Command::OpenFolder.key(), Some("ctrl-o"));
+        assert_eq!(Command::OpenFolder.key_context(), None);
+        // Keys that would destroy or edit work only act in the tree.
+        assert_eq!(Command::Trash.key(), Some("delete"));
+        assert_eq!(Command::Trash.key_context(), Some(FILE_TREE_CONTEXT));
+        assert_eq!(Command::Rename.key(), Some("f2"));
+        assert_eq!(Command::Rename.key_context(), Some(FILE_TREE_CONTEXT));
+        for command in all {
+            if command.key_context().is_some() {
+                assert!(FILE_COMMANDS.contains(&command), "{command:?}");
+            }
+        }
+        assert_eq!(Command::from_id("file.trash"), Some(Command::Trash));
+        assert_eq!(Command::Trash.title(Labels::default()), "Move to Trash");
+        assert!(
+            Command::RevealInFileManager
+                .title(Labels::default())
+                .starts_with("Reveal in ")
+        );
+    }
+
+    #[test]
+    fn the_tree_menu_and_the_file_menu_come_from_the_registry() {
+        let menu = file_tree_menu();
+        let commands: Vec<Command> = menu
+            .iter()
+            .filter_map(|entry| match entry {
+                MenuEntry::Command(command) => Some(*command),
+                MenuEntry::Separator => None,
+            })
+            .collect();
+        assert_eq!(
+            commands,
+            [
+                Command::NewFile,
+                Command::NewFolder,
+                Command::Rename,
+                Command::Duplicate,
+                Command::Trash,
+                Command::CopyRelativePath,
+                Command::RevealInFileManager
+            ]
+        );
+        assert_ne!(menu.first(), Some(&MenuEntry::Separator));
+        assert_ne!(menu.last(), Some(&MenuEntry::Separator));
+        let file = &menus()[0];
+        assert_eq!(file.name, "File");
+        assert_eq!(file.entries[0], MenuEntry::Command(Command::OpenFolder));
+        assert!(file.entries.contains(&MenuEntry::Command(Command::NewFile)));
+        // Every file command is in the palette.
+        let palette = Command::palette(4);
+        for command in FILE_COMMANDS {
+            assert!(palette.contains(&command));
+        }
+    }
+
+    #[test]
+    fn the_palette_lists_existing_sections_and_not_itself() {
+        let palette = Command::palette(3);
+        assert!(!palette.contains(&Command::CommandPalette));
+        assert!(palette.contains(&Command::SwitchToSection(2)));
+        assert!(!palette.contains(&Command::SwitchToSection(3)));
+        for command in [Command::Quit, Command::About, Command::ShowPanel("log")] {
+            assert!(palette.contains(&command));
+        }
+        assert_eq!(palette.len(), Command::all().len() - 1 - (MAX_SECTIONS - 3));
+    }
+
+    #[test]
+    fn titles_follow_state_and_name_sections() {
+        let names = vec!["Story".to_string(), "Contents".to_string()];
+        let labels = Labels {
+            nav_expanded: false,
+            section_names: &names,
+        };
+        assert_eq!(Command::ToggleNavigation.title(labels), "Expand Navigation");
+        let expanded = Labels {
+            nav_expanded: true,
+            ..labels
+        };
+        assert_eq!(
+            Command::ToggleNavigation.title(expanded),
+            "Collapse Navigation"
+        );
+        assert_eq!(
+            Command::SwitchToSection(1).title(labels),
+            "Switch to Contents"
+        );
+        assert_eq!(
+            Command::SwitchToSection(5).title(labels),
+            "Switch to Section 6"
+        );
+        assert_eq!(
+            Command::SwitchToSection(0).palette_label(labels),
+            "Section: Switch to Story"
+        );
+        assert_eq!(
+            Command::ShowPanel("convert-queue").title(labels),
+            "Show Convert Queue"
+        );
+        assert_eq!(Command::About.title(labels), format!("About {APP_NAME}"));
+        assert_eq!(
+            Command::ToggleDock(DockSide::Bottom).palette_label(labels),
+            "Dock: Toggle Bottom Dock"
+        );
+        for command in Command::all() {
+            assert!(!command.title(labels).is_empty());
+            assert!(command.icon_path().starts_with("icons/"));
+        }
+    }
+
+    #[test]
+    fn menus_hold_commands_once_each_and_no_stray_separators() {
+        let menus = menus();
+        let names: Vec<&str> = menus.iter().map(|menu| menu.name).collect();
+        assert_eq!(
+            names,
+            ["File", "View", "Post", "Board", "Browser", "Window", "Help"]
+        );
+        for menu in &menus {
+            let mut seen = HashSet::new();
+            assert!(!menu.entries.is_empty());
+            assert_ne!(menu.entries.first(), Some(&MenuEntry::Separator));
+            assert_ne!(menu.entries.last(), Some(&MenuEntry::Separator));
+            for pair in menu.entries.windows(2) {
+                assert!(pair != [MenuEntry::Separator, MenuEntry::Separator]);
+            }
+            for entry in &menu.entries {
+                if let MenuEntry::Command(command) = entry {
+                    assert!(seen.insert(*command), "{command:?} twice in {}", menu.name);
+                    assert!(Command::all().contains(command));
+                }
+            }
+        }
+        // The docks and every panel are reachable from View.
+        let view = &menus[1].entries;
+        assert!(view.contains(&MenuEntry::Command(Command::ToggleDock(DockSide::Right))));
+        assert!(view.contains(&MenuEntry::Command(Command::ShowPanel("terminal"))));
+        assert!(view.contains(&MenuEntry::Command(Command::CommandPalette)));
+        assert!(
+            menus[6]
+                .entries
+                .contains(&MenuEntry::Command(Command::About))
+        );
+    }
+}

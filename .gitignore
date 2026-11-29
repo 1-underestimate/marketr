@@ -51,3 +51,7 @@ Desktop.ini
 
 # Reference clones (read-only, not part of the app)
 refs/
+
+# Sample workspace for trying the app. The media inside stays local.
+Dummy-project/**
+!Dummy-project/README.md

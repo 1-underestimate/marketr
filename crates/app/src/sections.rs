@@ -64,6 +64,20 @@ impl Sections {
         }
     }
 
+    /// Sections rebuilt from a saved layout, as `persist` does. Ids must be
+    /// unique and there must be 1 to `MAX_SECTIONS` (the caller checks);
+    /// `None` for an empty list. An active index past the end becomes 0.
+    /// New ids continue after the largest.
+    pub fn restore(items: Vec<Section>, active: usize) -> Option<Self> {
+        let next_id = items.iter().map(|section| section.id).max()? + 1;
+        let active = if active < items.len() { active } else { 0 };
+        Some(Self {
+            items,
+            active,
+            next_id,
+        })
+    }
+
     pub fn items(&self) -> &[Section] {
         &self.items
     }
@@ -242,6 +256,27 @@ mod tests {
         }
         let ids: HashSet<u32> = items.iter().map(|s| s.id).collect();
         assert_eq!(ids.len(), items.len());
+    }
+
+    #[test]
+    fn restore_keeps_order_and_ids_and_clamps_the_active_index() {
+        let section = |id: u32, name: &str| Section {
+            id,
+            name: name.to_string(),
+            panes: PaneTree::new(),
+        };
+        assert!(Sections::restore(Vec::new(), 0).is_none());
+
+        let mut sections =
+            Sections::restore(vec![section(7, "B"), section(3, "A")], 1).unwrap();
+        assert_eq!(names(&sections), vec!["B", "A"]);
+        assert_eq!(sections.active().id, 3);
+        // A new section gets an id after the largest, never a used one.
+        sections.add();
+        assert_eq!(sections.active().id, 8);
+
+        let sections = Sections::restore(vec![section(1, "Only")], 5).unwrap();
+        assert_eq!(sections.active_index(), 0);
     }
 
     #[test]

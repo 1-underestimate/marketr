@@ -35,6 +35,42 @@ impl PaneKind {
         PaneKind::Converter,
     ];
 
+    /// Every kind, Welcome first.
+    pub const ALL: [PaneKind; 10] = [
+        PaneKind::Welcome,
+        PaneKind::Notes,
+        PaneKind::Storyboard,
+        PaneKind::Browser,
+        PaneKind::Social,
+        PaneKind::Analytics,
+        PaneKind::Assets,
+        PaneKind::Calendar,
+        PaneKind::PostEditor,
+        PaneKind::Converter,
+    ];
+
+    /// Stable name, for command ids and the saved layout. Never change one:
+    /// saved layouts would lose that view.
+    pub fn id(self) -> &'static str {
+        match self {
+            PaneKind::Welcome => "welcome",
+            PaneKind::Notes => "notes",
+            PaneKind::Storyboard => "storyboard",
+            PaneKind::Browser => "browser",
+            PaneKind::Social => "social",
+            PaneKind::Analytics => "analytics",
+            PaneKind::Assets => "assets",
+            PaneKind::Calendar => "calendar",
+            PaneKind::PostEditor => "post-editor",
+            PaneKind::Converter => "converter",
+        }
+    }
+
+    /// The kind with this stable name.
+    pub fn from_id(id: &str) -> Option<PaneKind> {
+        PaneKind::ALL.into_iter().find(|kind| kind.id() == id)
+    }
+
     pub fn title(self) -> &'static str {
         match self {
             PaneKind::Welcome => "Welcome",
@@ -315,6 +351,25 @@ impl PaneTree {
         }
     }
 
+    /// A tree from a saved root, as `persist` rebuilds it. Ids must be
+    /// unique (the caller checks). Focus falls back to the first pane when
+    /// `focused` is not one, and new ids continue after the largest.
+    pub fn restore(root: Node, focused: u32) -> Self {
+        let (mut leaves, mut splits) = (Vec::new(), Vec::new());
+        root.collect_ids(&mut leaves, &mut splits);
+        let next_id = leaves.iter().chain(&splits).max().map_or(1, |max| max + 1);
+        let focused = if leaves.contains(&focused) {
+            focused
+        } else {
+            root.first_leaf()
+        };
+        Self {
+            root,
+            focused,
+            next_id,
+        }
+    }
+
     pub fn root(&self) -> &Node {
         &self.root
     }
@@ -528,6 +583,35 @@ mod tests {
             axes(first, out);
             axes(second, out);
         }
+    }
+
+    #[test]
+    fn kind_ids_are_unique_and_round_trip() {
+        for kind in PaneKind::ALL {
+            assert_eq!(PaneKind::from_id(kind.id()), Some(kind));
+            assert!(kind.id().chars().all(|c| c.is_ascii_lowercase() || c == '-'));
+        }
+        let ids: std::collections::HashSet<&str> = PaneKind::ALL.map(PaneKind::id).into();
+        assert_eq!(ids.len(), PaneKind::ALL.len());
+        assert_eq!(PaneKind::from_id("Notes"), None);
+        assert_eq!(PaneKind::from_id(""), None);
+        assert!(PaneKind::OPENABLE.iter().all(|kind| PaneKind::ALL.contains(kind)));
+    }
+
+    #[test]
+    fn restore_keeps_ids_and_falls_back_to_the_first_pane() {
+        let (tree, notes, browser, storyboard) = three_panes();
+        let restored = PaneTree::restore(tree.root().clone(), storyboard);
+        assert_eq!(restored.root(), tree.root());
+        assert_eq!(restored.focused(), storyboard);
+        assert_eq!(PaneTree::restore(tree.root().clone(), 999).focused(), notes);
+
+        // New ids continue after the largest, never reusing one.
+        let mut restored = PaneTree::restore(tree.root().clone(), browser);
+        let mut seen = restored.leaf_ids();
+        seen.extend(restored.split_ids());
+        let fresh = restored.open(PaneKind::Assets, LARGE);
+        assert!(seen.iter().all(|id| *id < fresh));
     }
 
     #[test]

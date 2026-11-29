@@ -9,5 +9,4 @@ pub const APP_NAME: &str = "Marktr";
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// Identifier for folders, URL schemes and bundle ids.
-#[allow(dead_code)]
 pub const APP_ID: &str = "marktr";
