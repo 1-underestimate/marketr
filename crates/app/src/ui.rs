@@ -36,6 +36,12 @@ pub const STATUS_BAR_HEIGHT: f32 = 26.;
 pub const STATUS_DOT: f32 = 6.;
 /// Between the status dot and the section name.
 pub const STATUS_GAP: f32 = 6.;
+/// Padding left and right of a text mark in the status bar ("DEV").
+pub const STATUS_MARK_PADDING_X: f32 = 6.;
+/// Corner radius of an external tool's card in the Developer panel.
+pub const TOOL_CARD_RADIUS: f32 = 12.;
+/// Width of a box that asks before something risky.
+pub const CONFIRM_WIDTH: f32 = 460.;
 
 // Navigation rail (left). Collapsed: a column of icons with tooltips.
 // Expanded: one row per entry with its icon and name. The icons keep their

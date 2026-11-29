@@ -90,6 +90,7 @@ cargo test -p app -p app-core   # 純ロジックとディスクのテスト（�
 ![ナビゲーションを広げた画面（アイコンと名前の行、塗りつぶしたセクションのタブ）](docs/screenshots/2026-11-28_nav-expanded.png)
 
 - ファイルツリーでファイルを開くと、Markdown とテキストは Notes のペインに、画像などは Preview のペインに出る。`--open-file <相対パス>` で起動時に開ける。
+- Help メニューの「Toggle Developer Mode」で Developer mode を切り替える（既定は OFF。ON にする前に、起きうることの説明が出る）。ON の間は、右のドックの Developer パネルに外部ツール（いまは `xsh`）と、入っているかどうかが出る。ツールは同梱せず、アプリが入れることも起動することもまだ無い。`--developer` で、説明なしに ON で起動できる（撮影用）。
 - View メニューの「Stretch or Compact Sections」で、セクションのチップを帯いっぱいに伸ばすか詰めるかを切り替える。Notes の見出しのボタン（Ctrl+G）でグラフに切り替える。
 - アプリ名は `crates/app/src/branding.rs` の 1 か所にある。
 - 見た目（サイズ、角の丸み、隙間、色、ナビゲーションの幅、タブのグラデーション・斜線・ハイライトの強さ、ドックとパレットの大きさ）は `crates/app/src/ui.rs` の 1 か所にまとめてある。数字を変えてビルドし直すと反映される。

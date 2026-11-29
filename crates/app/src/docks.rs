@@ -83,6 +83,8 @@ pub enum PanelSketch {
     Queue,
     /// Lines of text, newest first.
     Lines,
+    /// Cards, one per external tool.
+    Tools,
 }
 
 /// A panel a dock can show.
@@ -104,6 +106,7 @@ pub struct PanelSpec {
 pub const PANELS: &[PanelSpec] = &[
     PanelSpec { id: "ai", title: "AI", icon: "icons/bot.svg", hint: "An assistant beside the work, through the local Claude Code", side: DockSide::Right, sketch: PanelSketch::Chat },
     PanelSpec { id: "collab", title: "Collab", icon: "icons/users.svg", hint: "Who sees what is shared (not decided yet)", side: DockSide::Right, sketch: PanelSketch::People },
+    PanelSpec { id: crate::developer::PANEL_ID, title: "Developer", icon: "icons/flask-conical.svg", hint: "Tools that work outside official APIs, at your own risk", side: DockSide::Right, sketch: PanelSketch::Tools },
     PanelSpec { id: "terminal", title: "Terminal", icon: "icons/square-terminal.svg", hint: "A shell in the workspace folder", side: DockSide::Bottom, sketch: PanelSketch::Console },
     PanelSpec { id: "convert-queue", title: "Convert Queue", icon: "icons/list-video.svg", hint: "Files waiting to be converted or compressed", side: DockSide::Bottom, sketch: PanelSketch::Queue },
     PanelSpec { id: "log", title: "Log", icon: "icons/scroll-text.svg", hint: "What the app did, newest first", side: DockSide::Bottom, sketch: PanelSketch::Lines },
@@ -268,7 +271,7 @@ mod tests {
             assert!(panels(side).count() > 0, "{side:?} has no panel");
         }
         let right: Vec<&str> = panels(DockSide::Right).map(|p| p.title).collect();
-        assert_eq!(right, ["AI", "Collab"]);
+        assert_eq!(right, ["AI", "Collab", "Developer"]);
         let bottom: Vec<&str> = panels(DockSide::Bottom).map(|p| p.title).collect();
         assert_eq!(bottom, ["Terminal", "Convert Queue", "Log"]);
     }

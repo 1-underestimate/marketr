@@ -58,6 +58,8 @@ pub struct SavedState {
     /// Position of the active section in `sections`.
     pub active_section: usize,
     pub nav_expanded: bool,
+    /// Whether Developer mode is on.
+    pub developer_mode: bool,
     pub file_tree: SavedFileTree,
     pub docks: SavedDocks,
     pub window: Option<SavedWindow>,
@@ -152,6 +154,8 @@ pub struct Layout {
     /// Share of each split's first child, by (section id, split id).
     pub ratios: HashMap<(u32, u32), f32>,
     pub nav_expanded: bool,
+    /// Whether Developer mode is on.
+    pub developer_mode: bool,
     pub file_tree_visible: bool,
     pub file_tree_width: f32,
     pub docks: Docks,
@@ -166,6 +170,7 @@ impl Default for Layout {
             sections: Sections::defaults(),
             ratios: HashMap::new(),
             nav_expanded: false,
+            developer_mode: false,
             file_tree_visible: true,
             file_tree_width: ui::SIDEBAR_WIDTH,
             docks: Docks::new(),
@@ -185,6 +190,7 @@ impl Layout {
             sections: &self.sections,
             ratio: &ratio,
             nav_expanded: self.nav_expanded,
+            developer_mode: self.developer_mode,
             file_tree_visible: self.file_tree_visible,
             file_tree_width: self.file_tree_width,
             docks: &self.docks,
@@ -201,6 +207,8 @@ pub struct LayoutView<'a> {
     /// saves it even.
     pub ratio: &'a dyn Fn(u32, u32) -> Option<f32>,
     pub nav_expanded: bool,
+    /// Whether Developer mode is on.
+    pub developer_mode: bool,
     pub file_tree_visible: bool,
     pub file_tree_width: f32,
     pub docks: &'a Docks,
@@ -234,6 +242,7 @@ pub fn capture(view: &LayoutView) -> SavedState {
         version: SCHEMA_VERSION,
         active_section: view.sections.active_index(),
         nav_expanded: view.nav_expanded,
+        developer_mode: view.developer_mode,
         file_tree: SavedFileTree {
             visible: view.file_tree_visible,
             width: round_size(view.file_tree_width),
@@ -336,6 +345,7 @@ pub fn parse(text: &str) -> Restored {
         layout.ratios = ratios;
     }
     layout.nav_expanded = bool_at(root, "nav_expanded", false, &mut issues);
+    layout.developer_mode = bool_at(root, "developer_mode", false, &mut issues);
     if let Some(tree) = object_at(root, "file_tree", &mut issues) {
         layout.file_tree_visible = bool_at(tree, "visible", true, &mut issues);
         layout.file_tree_width = number_at(tree, "width", &mut issues)
@@ -756,6 +766,7 @@ mod tests {
             }
         }
         layout.nav_expanded = true;
+        layout.developer_mode = true;
         layout.file_tree_visible = false;
         layout.file_tree_width = 300.;
         layout.docks.show_panel("collab");
@@ -816,6 +827,9 @@ mod tests {
         assert!(kinds(&back.sections.items()[0]).contains(&PaneKind::Converter));
         assert_eq!(back.ratios, layout.ratios);
         assert!(back.nav_expanded && !back.file_tree_visible);
+        assert!(back.developer_mode);
+        // Off unless the file says so.
+        assert!(!parse("{\"version\":1}").layout.developer_mode);
         assert_eq!(back.file_tree_width, 300.);
         assert_eq!(back.docks, layout.docks);
         assert_eq!(back.window, layout.window);

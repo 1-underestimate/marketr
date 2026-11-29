@@ -133,7 +133,11 @@ impl Shell {
             .rounded_b(ui::card_inner_radius())
             .overflow_hidden()
             .when_some(active, |this, panel| {
-                this.child(views::render_panel(panel, cx))
+                if panel.id == crate::developer::PANEL_ID {
+                    this.child(self.render_developer_panel(cx))
+                } else {
+                    this.child(views::render_panel(panel, cx))
+                }
             });
 
         let card = v_flex()

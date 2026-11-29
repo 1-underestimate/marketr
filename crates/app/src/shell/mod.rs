@@ -13,6 +13,7 @@
 
 mod actions;
 mod chrome;
+mod developer;
 mod dock_view;
 mod file_tree;
 mod nav_rail;
@@ -68,6 +69,10 @@ pub struct Shell {
     sections_fill: bool,
     /// The bottom and right docks; the same in every section.
     docks: Docks,
+    /// Whether Developer mode is on; saved.
+    developer_mode: bool,
+    /// Where each external tool was found; `None` until they are looked up.
+    tools: Option<crate::developer::Found>,
     /// Size of the pane area, measured as it is painted; decides split
     /// directions and whether a pane is big enough to split.
     pane_area: (f32, f32),
@@ -108,6 +113,7 @@ impl Shell {
             sections,
             ratios,
             nav_expanded,
+            developer_mode,
             file_tree_visible,
             file_tree_width,
             docks,
@@ -153,6 +159,8 @@ impl Shell {
             file_tree_width,
             nav,
             docks,
+            developer_mode,
+            tools: None,
             body_state: cx.new(|_| ResizableState::default()),
             app_menu_bar,
             file_tree,
@@ -167,6 +175,9 @@ impl Shell {
             },
             _subscriptions: subscriptions,
         };
+        if shell.developer_mode {
+            shell.find_tools(cx);
+        }
         // What was loaded needs no saving.
         shell.mark_saved(cx);
         shell

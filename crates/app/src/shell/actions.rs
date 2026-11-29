@@ -105,6 +105,7 @@ impl Shell {
             Command::CloseSection => self.close_section(cx),
             Command::SwitchToSection(index) => self.switch_section(index, cx),
             Command::CommandPalette => self.toggle_palette(window, cx),
+            Command::ToggleDeveloperMode => self.toggle_developer_mode(window, cx),
             Command::About => overlays::open_about(window, cx),
             Command::Quit => cx.quit(),
             Command::OpenFolder

@@ -50,6 +50,8 @@ pub enum Command {
     RefreshFileTree,
     CollapseAllFolders,
     CommandPalette,
+    /// Turns Developer mode off, or asks to turn it on.
+    ToggleDeveloperMode,
     About,
     Quit,
 }
@@ -103,7 +105,12 @@ impl Command {
         ]);
         all.extend((0..MAX_SECTIONS).map(Command::SwitchToSection));
         all.extend(FILE_COMMANDS);
-        all.extend([Command::CommandPalette, Command::About, Command::Quit]);
+        all.extend([
+            Command::CommandPalette,
+            Command::ToggleDeveloperMode,
+            Command::About,
+            Command::Quit,
+        ]);
         all
     }
 
@@ -152,6 +159,7 @@ impl Command {
             Command::RefreshFileTree => "file.refresh".into(),
             Command::CollapseAllFolders => "file.collapse-all".into(),
             Command::CommandPalette => "palette.open".into(),
+            Command::ToggleDeveloperMode => "app.toggle-developer-mode".into(),
             Command::About => "app.about".into(),
             Command::Quit => "app.quit".into(),
         }
@@ -183,7 +191,7 @@ impl Command {
             | Command::RevealInFileManager
             | Command::RefreshFileTree
             | Command::CollapseAllFolders => "File",
-            Command::About | Command::Quit => "App",
+            Command::ToggleDeveloperMode | Command::About | Command::Quit => "App",
         }
     }
 
@@ -221,6 +229,7 @@ impl Command {
             Command::RefreshFileTree => "Refresh File Tree".into(),
             Command::CollapseAllFolders => "Collapse All Folders".into(),
             Command::CommandPalette => "Command Palette".into(),
+            Command::ToggleDeveloperMode => "Toggle Developer Mode".into(),
             Command::About => format!("About {APP_NAME}"),
             Command::Quit => "Quit".into(),
         }
@@ -269,6 +278,7 @@ impl Command {
             | Command::ShowPanel(_)
             | Command::NewSection
             | Command::CloseSection
+            | Command::ToggleDeveloperMode
             | Command::About
             | Command::Quit => None,
         }
@@ -311,6 +321,7 @@ impl Command {
             Command::RefreshFileTree => "icons/refresh-cw.svg",
             Command::CollapseAllFolders => "icons/list-collapse.svg",
             Command::CommandPalette => "icons/command.svg",
+            Command::ToggleDeveloperMode => "icons/flask-conical.svg",
             Command::About => "icons/info.svg",
             Command::Quit => "icons/log-out.svg",
         }
@@ -424,7 +435,7 @@ pub fn menus() -> Vec<MenuSpec> {
                 c(CloseSection),
             ],
         ),
-        menu("Help", vec![c(About)]),
+        menu("Help", vec![c(ToggleDeveloperMode), Separator, c(About)]),
     ]
 }
 

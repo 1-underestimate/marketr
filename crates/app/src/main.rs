@@ -3,6 +3,7 @@
 
 mod branding;
 mod commands;
+mod developer;
 mod docks;
 mod fuzzy;
 mod nav;
@@ -123,6 +124,9 @@ fn main() {
                         if shown {
                             shell.show_dock(side, cx);
                         }
+                    }
+                    if start.developer {
+                        shell.set_developer_mode(true, cx);
                     }
                     if let Some(folder) = folder {
                         let relative = |path: &String| {

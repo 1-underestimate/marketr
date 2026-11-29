@@ -59,6 +59,7 @@ impl Shell {
                         .child(path),
                 )
         });
+        let developer = self.render_developer_mark(cx);
         StatusBar::new()
             .h(px(ui::STATUS_BAR_HEIGHT))
             .bg(ui::canvas(cx))
@@ -86,6 +87,7 @@ impl Shell {
                     .items_center()
                     .gap(px(ui::STATUS_GAP * 2.))
                     .text_xs()
+                    .children(developer)
                     .child(section.panes.focused_kind().title())
                     .child(
                         div()

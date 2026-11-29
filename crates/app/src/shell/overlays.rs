@@ -80,6 +80,32 @@ pub(super) fn notify_info(message: String, window: &mut Window, cx: &mut App) {
     notify(Notification::info(message), window, cx);
 }
 
+/// Asks before something risky: what it is, what it means, and a button
+/// that names what goes ahead. Cancel and Escape change nothing.
+pub(super) fn confirm(
+    title: &'static str,
+    description: &'static str,
+    ok_text: &'static str,
+    on_ok: impl Fn(&mut Window, &mut App) + 'static,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let on_ok = Rc::new(on_ok);
+    window.open_alert_dialog(cx, move |alert, _, _| {
+        let on_ok = on_ok.clone();
+        alert
+            .confirm()
+            .width(px(ui::CONFIRM_WIDTH))
+            .title(title)
+            .description(description)
+            .ok_text(ok_text)
+            .on_ok(move |_, window, cx| {
+                on_ok(window, cx);
+                true
+            })
+    });
+}
+
 /// The command palette's content: a query field over every command,
 /// ranked by `fuzzy`, each row with its key at the right.
 pub(super) struct Palette {

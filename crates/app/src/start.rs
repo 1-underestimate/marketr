@@ -37,6 +37,8 @@ pub struct StartOptions {
     /// `--open-file <relative path>`: the file shown in a pane at launch, as
     /// if it had been opened from the tree. The first one counts.
     pub open_file: Option<String>,
+    /// `--developer`: Developer mode is on for this run, without the notice.
+    pub developer: bool,
 }
 
 impl StartOptions {
@@ -61,6 +63,10 @@ impl StartOptions {
                 }
                 "--fresh" => {
                     options.fresh = true;
+                    continue;
+                }
+                "--developer" => {
+                    options.developer = true;
                     continue;
                 }
                 "--palette" => {

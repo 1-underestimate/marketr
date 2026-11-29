@@ -73,11 +73,11 @@ fn text_line(cx: &App) -> Div {
 
 /// No background of its own: the pane card paints it, and a child background
 /// would draw square corners over the card's round ones.
-fn page() -> Div {
+pub fn page() -> Div {
     v_flex().size_full().p_4().gap_3().overflow_hidden()
 }
 
-fn heading(title: &'static str, hint: &'static str, cx: &App) -> Div {
+pub fn heading(title: &'static str, hint: &'static str, cx: &App) -> Div {
     v_flex()
         .gap_1()
         .child(div().text_lg().font_weight(FontWeight::SEMIBOLD).child(title))
@@ -657,6 +657,7 @@ pub fn render_panel(panel: &PanelSpec, cx: &App) -> AnyElement {
             .child(row("Queued file and its progress"))
             .child(row("Queued file and its progress")),
         PanelSketch::Lines => v_flex().flex_1().child(lines(6)),
+        PanelSketch::Tools => v_flex().flex_1().gap_2().child(row("External tool")),
     };
     page()
         .child(heading(panel.title, panel.hint, cx))
