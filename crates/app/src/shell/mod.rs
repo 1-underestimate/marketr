@@ -138,6 +138,7 @@ impl Shell {
             workspace_folder,
             social,
             open_notes,
+            open_pages,
         } = layout;
         let nav = Nav::new(nav_expanded);
         let app_menu_bar = AppMenuBar::new(cx);
@@ -174,7 +175,7 @@ impl Shell {
             async {}
         }));
 
-        let web = browser::Web::new(scratch_profile, cx);
+        let web = browser::Web::new(scratch_profile, open_pages, cx);
         let mut shell = Self {
             notes: notes::Notes::new(open_notes),
             web,

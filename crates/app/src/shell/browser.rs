@@ -21,6 +21,20 @@ pub(super) struct PageTab {
     pub active: bool,
 }
 
+/// The site of a web address, for naming a tab before its page has a title:
+/// `https://www.example.com/a` is `example.com`. `None` for anything that is
+/// not a web address. Pure, tested without a window.
+pub(crate) fn site_name(url: &str) -> Option<&str> {
+    let rest = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"))?;
+    let host = rest.split(['/', '?', '#']).next()?;
+    // Without a user name or a port.
+    let host = host.rsplit('@').next()?.split(':').next()?;
+    let host = host.strip_prefix("www.").unwrap_or(host);
+    (!host.is_empty()).then_some(host)
+}
+
 /// A clip as Markdown for the clipboard: the selected text as a quote, then
 /// a link to the page. Pure, tested without a window.
 pub(crate) fn clip_markdown(title: &str, url: &str, selection: &str) -> String {
@@ -70,6 +84,7 @@ mod on_windows {
     use crate::branding::APP_ID;
     use crate::commands::Command;
     use crate::panes::PaneKind;
+    use crate::persist::SavedPages;
     use crate::social::{self, Column, Move};
     use crate::tabs::{Closed, TabSet};
     use crate::ui;
@@ -107,12 +122,16 @@ mod on_windows {
         profile_dir: Option<PathBuf>,
         /// The address the next new Browser pane starts at.
         next_url: Option<String>,
+        /// Pages from the saved layout, opened once the first frame knows
+        /// the panes.
+        restore: Vec<SavedPages>,
     }
 
     impl Web {
         /// `scratch`: keep the profile in the temporary folder, for runs
         /// that must not touch the user's cookies and logins (`--fresh`).
-        pub fn new(scratch: bool, cx: &mut App) -> Self {
+        /// `restore`: the pages that were open when the layout was saved.
+        pub fn new(scratch: bool, restore: Vec<SavedPages>, cx: &mut App) -> Self {
             web_pane::init(cx);
             let base = if scratch {
                 Some(std::env::temp_dir().join(format!("{APP_ID}-fresh")))
@@ -127,6 +146,7 @@ mod on_windows {
                 guard: None,
                 profile_dir: base.map(|base| base.join("browser").join("profiles").join("main")),
                 next_url: None,
+                restore,
             }
         }
     }
@@ -193,6 +213,11 @@ mod on_windows {
                         .get(&(section, pane, *id))
                         .map(|page| page.view.read(cx).title().trim().to_string())
                         .filter(|title| !title.is_empty());
+                    // Not loaded yet: the site it will open names it.
+                    let title = title.or_else(|| {
+                        let url = self.web.start_urls.get(&(section, pane, *id))?;
+                        super::site_name(url).map(str::to_string)
+                    });
                     PageTab {
                         id: *id,
                         title: title.map_or_else(|| NEW_TAB_TITLE.into(), SharedString::from),
@@ -201,6 +226,46 @@ mod on_windows {
                 })
                 .collect();
             Some(pages)
+        }
+
+        /// The open pages as they are saved with the layout: per Browser
+        /// pane, the addresses in tab order and which one shows. A tab that
+        /// has not loaded yet is saved with the address it will open.
+        pub(in super::super) fn saved_pages(&self, cx: &App) -> Vec<SavedPages> {
+            let mut saved: Vec<SavedPages> = self
+                .web
+                .tabs
+                .iter()
+                .filter_map(|(pane, tabs)| {
+                    let mut active = 0;
+                    let mut urls = Vec::new();
+                    for tab in tabs.ids() {
+                        let key = (pane.0, pane.1, *tab);
+                        let shown = self
+                            .web
+                            .panes
+                            .get(&key)
+                            .map(|page| page.view.read(cx).url().to_string())
+                            .filter(|url| !url.is_empty());
+                        let Some(url) = shown.or_else(|| self.web.start_urls.get(&key).cloned()) else {
+                            continue;
+                        };
+                        if *tab == tabs.active() {
+                            active = urls.len();
+                        }
+                        urls.push(url);
+                    }
+                    (!urls.is_empty()).then(|| SavedPages {
+                        section: pane.0,
+                        pane: pane.1,
+                        urls,
+                        active,
+                    })
+                })
+                .collect();
+            // A stable order, so an unchanged layout saves as the same text.
+            saved.sort_by_key(|entry| (entry.section, entry.pane));
+            saved
         }
 
         /// Opens a tab in a Browser pane, at `url` or at home, and shows it.
@@ -359,6 +424,29 @@ mod on_windows {
             self.web.tabs.retain(|key, _| browser_panes.contains(key));
             for key in &browser_panes {
                 self.web.tabs.entry(*key).or_default();
+            }
+            // The saved layout's pages, once: each pane's tabs as they
+            // were. A page loads when its tab is first shown.
+            for entry in std::mem::take(&mut self.web.restore) {
+                let pane = (entry.section, entry.pane);
+                let Some(tabs) = self.web.tabs.get_mut(&pane) else {
+                    continue;
+                };
+                let mut showing = None;
+                for (index, url) in entry.urls.into_iter().enumerate() {
+                    // The pane's first tab takes the first page.
+                    let tab = if index == 0 { Some(tabs.active()) } else { tabs.add() };
+                    let Some(tab) = tab else {
+                        break;
+                    };
+                    self.web.start_urls.insert((pane.0, pane.1, tab), url);
+                    if index <= entry.active {
+                        showing = Some(tab);
+                    }
+                }
+                if let Some(tab) = showing {
+                    tabs.activate(tab);
+                }
             }
 
             // Each view's place, with the fixed site of a column.
@@ -727,12 +815,13 @@ mod elsewhere {
     use super::super::Shell;
     use super::PageTab;
     use crate::panes::PaneKind;
+    use crate::persist::SavedPages;
 
     /// No embedded browser on this platform yet.
     pub struct Web;
 
     impl Web {
-        pub fn new(_scratch: bool, _cx: &mut App) -> Self {
+        pub fn new(_scratch: bool, _restore: Vec<SavedPages>, _cx: &mut App) -> Self {
             Self
         }
     }
@@ -740,6 +829,10 @@ mod elsewhere {
     impl Shell {
         pub(in super::super) fn web_tracker(&self) -> Option<AnyElement> {
             None
+        }
+
+        pub(in super::super) fn saved_pages(&self, _cx: &App) -> Vec<SavedPages> {
+            Vec::new()
         }
 
         pub(in super::super) fn browser_view(&self, _section: u32, _pane: u32) -> Option<AnyElement> {
@@ -812,7 +905,17 @@ mod elsewhere {
 
 #[cfg(test)]
 mod tests {
-    use super::clip_markdown;
+    use super::{clip_markdown, site_name};
+
+    #[test]
+    fn a_tab_is_named_after_its_site_until_the_page_has_a_title() {
+        assert_eq!(site_name("https://www.example.com/a/b?c#d"), Some("example.com"));
+        assert_eq!(site_name("http://x.com"), Some("x.com"));
+        assert_eq!(site_name("https://user@host.example:8443/"), Some("host.example"));
+        assert_eq!(site_name("https://"), None);
+        assert_eq!(site_name("file:///C:/x"), None);
+        assert_eq!(site_name("example.com"), None);
+    }
 
     #[test]
     fn a_clip_is_a_quote_and_a_link() {

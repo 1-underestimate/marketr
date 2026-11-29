@@ -462,6 +462,7 @@ mod tests {
             workspace_folder: Some("D:/vault"),
             social: &layout.social,
             open_notes: Vec::new(),
+            open_pages: Vec::new(),
         };
         let saved = capture(&view);
         assert_eq!(saved.version, SCHEMA_VERSION);

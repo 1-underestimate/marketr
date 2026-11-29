@@ -121,6 +121,7 @@ impl Shell {
             workspace_folder: tree.folder(),
             social: &self.social,
             open_notes: self.saved_notes(cx),
+            open_pages: self.saved_pages(cx),
         })
     }
 

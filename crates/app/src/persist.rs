@@ -70,6 +70,8 @@ pub struct SavedState {
     pub social_columns: Vec<String>,
     /// The notes open in each Notes pane that has any.
     pub open_notes: Vec<SavedNotes>,
+    /// The pages open in each Browser pane.
+    pub open_pages: Vec<SavedPages>,
     pub sections: Vec<SavedSection>,
 }
 
@@ -82,6 +84,17 @@ pub struct SavedNotes {
     /// Paths inside the workspace folder, with forward slashes.
     pub files: Vec<String>,
     /// Position in `files` of the note that shows.
+    pub active: usize,
+}
+
+/// The pages open in one Browser pane, as tabs from left to right.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct SavedPages {
+    pub section: u32,
+    pub pane: u32,
+    /// `http` and `https` addresses.
+    pub urls: Vec<String>,
+    /// Position in `urls` of the page that shows.
     pub active: usize,
 }
 
@@ -183,6 +196,8 @@ pub struct Layout {
     /// The notes to open again, per Notes pane. They belong to
     /// `workspace_folder`: a start that opens another folder drops them.
     pub open_notes: Vec<SavedNotes>,
+    /// The pages to open again, per Browser pane.
+    pub open_pages: Vec<SavedPages>,
 }
 
 impl Default for Layout {
@@ -200,6 +215,7 @@ impl Default for Layout {
             workspace_folder: None,
             social: Columns::default(),
             open_notes: Vec::new(),
+            open_pages: Vec::new(),
         }
     }
 }
@@ -222,6 +238,7 @@ impl Layout {
             workspace_folder: self.workspace_folder.as_deref(),
             social: &self.social,
             open_notes: self.open_notes.clone(),
+            open_pages: self.open_pages.clone(),
         })
     }
 }
@@ -242,6 +259,7 @@ pub struct LayoutView<'a> {
     pub workspace_folder: Option<&'a str>,
     pub social: &'a Columns,
     pub open_notes: Vec<SavedNotes>,
+    pub open_pages: Vec<SavedPages>,
 }
 
 /// The layout as it is saved. Sizes are rounded so that a value that only
@@ -294,6 +312,7 @@ pub fn capture(view: &LayoutView) -> SavedState {
             .map(str::to_string)
             .collect(),
         open_notes: view.open_notes.clone(),
+        open_pages: view.open_pages.clone(),
         sections,
     }
 }
@@ -420,6 +439,13 @@ pub fn parse(text: &str) -> Restored {
         }
         Some(_) => issues.push(Issue::BadPart("open_notes")),
     }
+    match root.get("open_pages") {
+        None => {}
+        Some(Value::Array(entries)) => {
+            layout.open_pages = entries.iter().filter_map(parse_open_pages).collect();
+        }
+        Some(_) => issues.push(Issue::BadPart("open_pages")),
+    }
     Restored { layout, issues }
 }
 
@@ -456,6 +482,39 @@ fn parse_open_notes(value: &Value) -> Option<SavedNotes> {
         section: id("section")?,
         pane: id("pane")?,
         files,
+        active,
+    })
+}
+
+/// One pane's open pages. Only web addresses are kept: the file is the
+/// user's, but nothing in it may make a browser open anything else.
+fn parse_open_pages(value: &Value) -> Option<SavedPages> {
+    let object = value.as_object()?;
+    let id = |key: &str| object.get(key)?.as_u64().and_then(|id| u32::try_from(id).ok());
+    let urls: Vec<String> = object
+        .get("urls")?
+        .as_array()?
+        .iter()
+        .filter_map(Value::as_str)
+        .filter(|url| {
+            let lower = url.to_ascii_lowercase();
+            (lower.starts_with("https://") || lower.starts_with("http://"))
+                && !url.chars().any(|c| c.is_control() || c.is_whitespace())
+        })
+        .map(str::to_string)
+        .collect();
+    if urls.is_empty() {
+        return None;
+    }
+    let active = object
+        .get("active")
+        .and_then(Value::as_u64)
+        .map_or(0, |active| active as usize)
+        .min(urls.len() - 1);
+    Some(SavedPages {
+        section: id("section")?,
+        pane: id("pane")?,
+        urls,
         active,
     })
 }
@@ -876,7 +935,34 @@ mod tests {
             files: vec!["notes/plan.md".to_string(), "日本語.md".to_string()],
             active: 1,
         }];
+        layout.open_pages = vec![SavedPages {
+            section: 4,
+            pane: 1,
+            urls: vec!["https://example.com/".to_string()],
+            active: 0,
+        }];
         layout
+    }
+
+    #[test]
+    fn open_pages_load_back_as_web_addresses_only() {
+        let text = r#"{"version":1,"open_pages":[
+            {"section":4,"pane":1,"urls":["https://example.com/a?b=c","file:///C:/x","javascript:alert(1)","HTTP://Example.org/","https://bad url/"],"active":1},
+            {"section":4,"pane":2,"urls":["about:blank"]},
+            {"section":4,"urls":["https://example.com/"]}]}"#;
+        let restored = parse(text);
+        assert_eq!(restored.issues, vec![]);
+        assert_eq!(
+            restored.layout.open_pages,
+            vec![SavedPages {
+                section: 4,
+                pane: 1,
+                urls: vec!["https://example.com/a?b=c".to_string(), "HTTP://Example.org/".to_string()],
+                active: 1,
+            }]
+        );
+        let bad = parse("{\"version\":1,\"open_pages\":7}");
+        assert_eq!(bad.issues, vec![Issue::BadPart("open_pages")]);
     }
 
     #[test]
