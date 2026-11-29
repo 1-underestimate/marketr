@@ -120,6 +120,7 @@ impl Shell {
             window: self.window_bounds,
             workspace_folder: tree.folder(),
             social: &self.social,
+            open_notes: self.saved_notes(cx),
         })
     }
 

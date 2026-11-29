@@ -68,7 +68,21 @@ pub struct SavedState {
     pub workspace_folder: Option<String>,
     /// Site ids of the SNS columns, left to right.
     pub social_columns: Vec<String>,
+    /// The notes open in each Notes pane that has any.
+    pub open_notes: Vec<SavedNotes>,
     pub sections: Vec<SavedSection>,
+}
+
+/// The notes open in one Notes pane, as tabs from left to right.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct SavedNotes {
+    /// Ids of the section and the pane, as in `sections`.
+    pub section: u32,
+    pub pane: u32,
+    /// Paths inside the workspace folder, with forward slashes.
+    pub files: Vec<String>,
+    /// Position in `files` of the note that shows.
+    pub active: usize,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -166,6 +180,9 @@ pub struct Layout {
     pub workspace_folder: Option<String>,
     /// The SNS columns: which sites, in what order.
     pub social: Columns,
+    /// The notes to open again, per Notes pane. They belong to
+    /// `workspace_folder`: a start that opens another folder drops them.
+    pub open_notes: Vec<SavedNotes>,
 }
 
 impl Default for Layout {
@@ -182,6 +199,7 @@ impl Default for Layout {
             window: None,
             workspace_folder: None,
             social: Columns::default(),
+            open_notes: Vec::new(),
         }
     }
 }
@@ -203,6 +221,7 @@ impl Layout {
             window: self.window,
             workspace_folder: self.workspace_folder.as_deref(),
             social: &self.social,
+            open_notes: self.open_notes.clone(),
         })
     }
 }
@@ -222,6 +241,7 @@ pub struct LayoutView<'a> {
     pub window: Option<SavedWindow>,
     pub workspace_folder: Option<&'a str>,
     pub social: &'a Columns,
+    pub open_notes: Vec<SavedNotes>,
 }
 
 /// The layout as it is saved. Sizes are rounded so that a value that only
@@ -273,6 +293,7 @@ pub fn capture(view: &LayoutView) -> SavedState {
             .into_iter()
             .map(str::to_string)
             .collect(),
+        open_notes: view.open_notes.clone(),
         sections,
     }
 }
@@ -392,7 +413,51 @@ pub fn parse(text: &str) -> Restored {
         }
         Some(_) => issues.push(Issue::BadPart("social_columns")),
     }
+    match root.get("open_notes") {
+        None => {}
+        Some(Value::Array(entries)) => {
+            layout.open_notes = entries.iter().filter_map(parse_open_notes).collect();
+        }
+        Some(_) => issues.push(Issue::BadPart("open_notes")),
+    }
     Restored { layout, issues }
+}
+
+/// One pane's open notes. An entry of the wrong shape, or without a usable
+/// file, is skipped: the pane just opens empty. Whether the pane and the
+/// files still exist is the shell's to check when it opens them.
+fn parse_open_notes(value: &Value) -> Option<SavedNotes> {
+    let object = value.as_object()?;
+    let id = |key: &str| object.get(key)?.as_u64().and_then(|id| u32::try_from(id).ok());
+    let files: Vec<String> = object
+        .get("files")?
+        .as_array()?
+        .iter()
+        .filter_map(Value::as_str)
+        // Inside the folder only: no absolute path, no way up.
+        .filter(|file| {
+            !file.is_empty()
+                && !file.starts_with('/')
+                && !file.contains('\\')
+                && !file.contains(':')
+                && file.split('/').all(|part| !part.is_empty() && part != "." && part != "..")
+        })
+        .map(str::to_string)
+        .collect();
+    if files.is_empty() {
+        return None;
+    }
+    let active = object
+        .get("active")
+        .and_then(Value::as_u64)
+        .map_or(0, |active| active as usize)
+        .min(files.len() - 1);
+    Some(SavedNotes {
+        section: id("section")?,
+        pane: id("pane")?,
+        files,
+        active,
+    })
 }
 
 /// The object at `key`. Missing is fine (`None`, no issue); anything but an
@@ -805,7 +870,38 @@ mod tests {
         });
         layout.workspace_folder = Some("C:/Users/me/vault".to_string());
         layout.social = Columns::from_site_ids(["x", "threads", "x"]);
+        layout.open_notes = vec![SavedNotes {
+            section: 1,
+            pane: 2,
+            files: vec!["notes/plan.md".to_string(), "日本語.md".to_string()],
+            active: 1,
+        }];
         layout
+    }
+
+    #[test]
+    fn open_notes_load_back_and_unusable_entries_are_skipped() {
+        let text = r#"{"version":1,"open_notes":[
+            {"section":1,"pane":2,"files":["a.md","notes/b.md"],"active":9},
+            {"section":1,"pane":3,"files":["../outside.md","C:/abs.md","/root.md","a//b.md",7]},
+            {"section":"x","pane":2,"files":["a.md"]},
+            {"pane":2,"files":["a.md"]},
+            "nonsense"]}"#;
+        let restored = parse(text);
+        assert_eq!(restored.issues, vec![]);
+        assert_eq!(
+            restored.layout.open_notes,
+            vec![SavedNotes {
+                section: 1,
+                pane: 2,
+                files: vec!["a.md".to_string(), "notes/b.md".to_string()],
+                // Past the end: the last note.
+                active: 1,
+            }]
+        );
+        assert!(parse("{\"version\":1}").layout.open_notes.is_empty());
+        let bad = parse("{\"version\":1,\"open_notes\":{}}");
+        assert_eq!(bad.issues, vec![Issue::BadPart("open_notes")]);
     }
 
     #[test]

@@ -66,6 +66,12 @@ fn main() {
     // a test: it gets a scratch profile. Two processes cannot share one.
     let scratch_profile = start.fresh || start.state_file.is_some();
     let saver = state_file.map(Saver::spawn);
+    let mut layout = layout;
+    // The saved open notes are paths inside the saved folder: a start that
+    // opens another folder has nothing to open them from.
+    if start.folder.is_some() || layout.workspace_folder.is_none() {
+        layout.open_notes.clear();
+    }
     // Saved absolute, so it means the same folder from any working folder.
     let folder = start.folder.as_ref().map(|folder| {
         std::path::absolute(folder)

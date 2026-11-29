@@ -137,6 +137,7 @@ impl Shell {
             window: _,
             workspace_folder,
             social,
+            open_notes,
         } = layout;
         let nav = Nav::new(nav_expanded);
         let app_menu_bar = AppMenuBar::new(cx);
@@ -175,7 +176,7 @@ impl Shell {
 
         let web = browser::Web::new(scratch_profile, cx);
         let mut shell = Self {
-            notes: notes::Notes::new(),
+            notes: notes::Notes::new(open_notes),
             web,
             social,
             social_selected: None,
@@ -497,7 +498,7 @@ impl Shell {
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_split_states(cx);
-        self.sync_notes(cx);
+        self.sync_notes(window, cx);
         self.sync_browsers(window, cx);
         // Every change notifies, so each one passes here; split and file
         // tree sizes from the last frame's layout are in by now.

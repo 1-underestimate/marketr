@@ -27,6 +27,7 @@ use super::browser::PageTab;
 use super::overlays;
 use crate::note_io::{Format, LoadError, Loaded, NoteId, NoteWriter, OnDisk, Saved};
 use crate::panes::PaneKind;
+use crate::persist::SavedNotes;
 use crate::tabs::{Closed, TabSet};
 use crate::ui;
 use crate::viewer::{self, FileKind};
@@ -535,14 +536,19 @@ pub(super) struct Notes {
     tabs: HashMap<(u32, u32), TabSet>,
     /// The tabs that hold a note, by (section id, pane id, tab id).
     docs: HashMap<(u32, u32, usize), OpenNote>,
+    /// Notes from the saved layout, opened once the first frame knows the
+    /// panes.
+    restore: Vec<SavedNotes>,
 }
 
 impl Notes {
-    pub(super) fn new() -> Self {
+    /// `restore`: the notes that were open when the layout was saved.
+    pub(super) fn new(restore: Vec<SavedNotes>) -> Self {
         Self {
             writer: Rc::new(NoteWriter::spawn()),
             tabs: HashMap::new(),
             docs: HashMap::new(),
+            restore,
         }
     }
 }
@@ -550,8 +556,9 @@ impl Notes {
 impl Shell {
     /// Keeps the tabs in step with the panes: every Notes pane has tabs,
     /// from one empty tab on, and a note whose pane or tab is gone is saved
-    /// and closed. Called at the start of a frame.
-    pub(super) fn sync_notes(&mut self, cx: &mut Context<Self>) {
+    /// and closed. The first call also opens the notes of the saved layout.
+    /// Called at the start of a frame.
+    pub(super) fn sync_notes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let panes: HashSet<(u32, u32)> = self
             .sections
             .items()
@@ -588,6 +595,100 @@ impl Shell {
                 open.doc.update(cx, |doc, cx| doc.close(cx));
             }
         }
+        if !self.notes.restore.is_empty() {
+            let saved = std::mem::take(&mut self.notes.restore);
+            self.restore_notes(saved, window, cx);
+        }
+    }
+
+    /// Opens the notes of the saved layout in their panes, as they were.
+    /// A pane that is no longer a Notes pane, and a file that is gone, are
+    /// skipped.
+    fn restore_notes(&mut self, saved: Vec<SavedNotes>, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(folder) = self.file_tree.read(cx).folder().map(str::to_string) else {
+            return;
+        };
+        for entry in saved {
+            let key = (entry.section, entry.pane);
+            if !self.notes.tabs.contains_key(&key) {
+                continue;
+            }
+            let mut showing = None;
+            for (index, rel) in entry.files.iter().enumerate() {
+                if !std::path::Path::new(&folder).join(rel).is_file() {
+                    continue;
+                }
+                let Some(tabs) = self.notes.tabs.get_mut(&key) else {
+                    break;
+                };
+                // The pane's first, empty tab takes the first note.
+                let first = !self.notes.docs.keys().any(|doc| (doc.0, doc.1) == key);
+                let tab = if first { Some(tabs.active()) } else { tabs.add() };
+                let Some(tab) = tab else {
+                    break;
+                };
+                self.insert_note((key.0, key.1, tab), &folder, rel, window, cx);
+                if index <= entry.active {
+                    showing = Some(tab);
+                }
+            }
+            if let (Some(tab), Some(tabs)) = (showing, self.notes.tabs.get_mut(&key)) {
+                tabs.activate(tab);
+            }
+        }
+        cx.notify();
+    }
+
+    /// The open notes as they are saved with the layout: per Notes pane,
+    /// the files in tab order and which one shows.
+    pub(super) fn saved_notes(&self, cx: &App) -> Vec<SavedNotes> {
+        let mut saved: Vec<SavedNotes> = self
+            .notes
+            .tabs
+            .iter()
+            .filter_map(|(key, tabs)| {
+                let mut active = 0;
+                let mut files = Vec::new();
+                for tab in tabs.ids() {
+                    if let Some(open) = self.notes.docs.get(&(key.0, key.1, *tab)) {
+                        if *tab == tabs.active() {
+                            active = files.len();
+                        }
+                        files.push(open.doc.read(cx).rel().to_string());
+                    }
+                }
+                (!files.is_empty()).then(|| SavedNotes {
+                    section: key.0,
+                    pane: key.1,
+                    files,
+                    active,
+                })
+            })
+            .collect();
+        // A stable order, so an unchanged layout saves as the same text.
+        saved.sort_by_key(|entry| (entry.section, entry.pane));
+        saved
+    }
+
+    /// Creates the note for `rel` and puts it in the tab `key`.
+    fn insert_note(
+        &mut self,
+        key: (u32, u32, usize),
+        folder: &str,
+        rel: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let writer = self.notes.writer.clone();
+        let doc = cx.new(|cx| NoteDoc::new(folder, rel, writer, window, cx));
+        let observe = cx.observe(&doc, |_, _, cx| cx.notify());
+        self.notes.docs.insert(
+            key,
+            OpenNote {
+                doc,
+                _observe: observe,
+            },
+        );
     }
 
     /// Before quitting: every note's unsaved text is written, and the
@@ -733,16 +834,7 @@ impl Shell {
         if let Some(replaced) = self.notes.docs.remove(&(section, pane, tab)) {
             replaced.doc.update(cx, |doc, cx| doc.close(cx));
         }
-        let writer = self.notes.writer.clone();
-        let doc = cx.new(|cx| NoteDoc::new(&folder, &rel, writer, window, cx));
-        let observe = cx.observe(&doc, |_, _, cx| cx.notify());
-        self.notes.docs.insert(
-            (section, pane, tab),
-            OpenNote {
-                doc,
-                _observe: observe,
-            },
-        );
+        self.insert_note((section, pane, tab), &folder, &rel, window, cx);
         cx.notify();
     }
 
