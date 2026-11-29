@@ -4,6 +4,7 @@
 mod applog;
 mod assets;
 mod branding;
+mod clip_io;
 mod commands;
 mod developer;
 mod docks;

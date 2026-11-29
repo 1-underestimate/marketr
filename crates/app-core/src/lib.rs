@@ -16,10 +16,13 @@
 //!   overwrite a file that changed on disk ([`FsError::Conflict`]).
 //! - [`notes`]: Markdown notes and the [`Vault`] index over them (links,
 //!   backlinks, tags, graph, search), built by [`load_vault`].
+//! - [`Clip`]: a clipped web page as a Markdown note in `clips/`, saved
+//!   with [`Workspace::save_clip`] and read back with [`Clip::from_markdown`].
 //!
 //! No GPUI or other UI dependency: the shell calls this from a background
 //! thread and renders the results.
 
+mod clips;
 mod error;
 mod name;
 pub mod notes;
@@ -30,6 +33,7 @@ mod text_file;
 mod watch;
 mod workspace;
 
+pub use clips::{CLIPS_DIR, Clip};
 pub use error::{FsError, NameError, Result};
 pub use name::{copy_name, natural_cmp, validate_name};
 pub use notes::{

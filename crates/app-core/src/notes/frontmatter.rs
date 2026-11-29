@@ -101,6 +101,24 @@ pub(crate) fn parse(inner: &str) -> Frontmatter {
     out
 }
 
+/// Every top-level `key: value` line read as one scalar, keys as written
+/// (unquoted), in order. For readers of keys the index does not use (clips
+/// read `type`, `url` and `clipped`), so they unquote values the same way.
+pub(crate) fn scalar_fields(inner: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for line in inner.split('\n').map(trim_cr) {
+        if line.is_empty() || line.starts_with([' ', '\t', '#', '-']) {
+            continue;
+        }
+        let Some(colon) = key_colon(line) else {
+            continue;
+        };
+        let key = unquote_key(line[..colon].trim());
+        out.push((key.to_owned(), scalar(line[colon + 1..].trim(), true)));
+    }
+    out
+}
+
 /// The `:` that ends a key: followed by whitespace or the end of the line,
 /// outside quotes.
 fn key_colon(line: &str) -> Option<usize> {

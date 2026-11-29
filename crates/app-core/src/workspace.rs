@@ -15,7 +15,7 @@ use crate::rules::{DirRules, RuleCache};
 use crate::watch::{WatchConfig, WatchEvent, Watcher};
 
 /// Give up generating copy names after this many attempts.
-const MAX_COPY_ATTEMPTS: u32 = 10_000;
+pub(crate) const MAX_COPY_ATTEMPTS: u32 = 10_000;
 
 /// What an entry is on disk. Symlinks (and Windows junctions) are reported as
 /// such and never followed by [`Workspace::list_dir`].

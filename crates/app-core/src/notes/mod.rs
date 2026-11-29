@@ -12,7 +12,7 @@
 //! The Markdown files on disk are the truth; the vault is a cache that can
 //! always be rebuilt. Nothing here writes to disk.
 
-mod frontmatter;
+pub(crate) mod frontmatter;
 mod load;
 mod parse;
 mod search;

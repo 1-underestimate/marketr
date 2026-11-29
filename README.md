@@ -28,14 +28,14 @@ Zed のように軽く、Obsidian 互換の Markdown メモ、ホワイトボー
 
 ## 今の状態
 
-GPUI（GPUI Kit 経由）のネイティブアプリ。殻、ファイルツリー、メモ、ブラウザ、SNS の列、メディアの表示が動く。ホワイトボードと脚本・絵コンテはまだ無い（2026-11-29、v0.3.14-beta）。
+GPUI（GPUI Kit 経由）のネイティブアプリ。殻、ファイルツリー、メモ、ブラウザ、SNS の列、メディアの表示が動く。ホワイトボードと脚本・絵コンテはまだ無い（2026-11-29、v0.3.15-beta）。
 
 | 部分 | 状態 |
 | --- | --- |
 | 殻（メニューバー、セクション、ナビゲーション、タイル分割のペイン、ドック、コマンドパレット、ステータスバー、レイアウトの保存） | 動く |
 | ファイルツリー | 動く（作成、名前の変更、複製、ごみ箱、監視） |
 | メモ（Notes） | 動く（プレビューと編集、自動保存、`[[リンク]]`、逆リンク、クイックオープン、全文検索、グラフ） |
-| ブラウザ（Browser） | 動く（Windows のみ。タブあり。Clip はクリップボードに入れるところまで） |
+| ブラウザ（Browser） | 動く（Windows のみ。タブあり。Clip は `clips/` にメモとして保存する） |
 | SNS の列（SNS Columns） | 動く（Windows のみ） |
 | 画像、動画、音声、PDF（Preview） | 動く（動画、音声、PDF は Windows のみ） |
 | Log パネル | 動く |
@@ -113,7 +113,7 @@ Browser、Notes、SNS Columns のペインは、タブの帯に複数のタブ�
 
 ### ブラウザ（Browser）
 
-- Browser のペインは本物のブラウザ（WebView2、Windows のみ）。アドレス欄に URL か検索語を入れる。タブにはページのタイトルが出る。Clip は、選んだ文章とページへのリンクを Markdown でクリップボードに入れる。ログインや Cookie は `%LOCALAPPDATA%\marktr\browser\profiles\main` に残る（`--fresh` の起動は一時フォルダの別プロファイルを使う）。`--browse <url>` で、起動時にその URL の Browser ペインを開く。
+- Browser のペインは本物のブラウザ（WebView2、Windows のみ）。アドレス欄に URL か検索語を入れる。タブにはページのタイトルが出る。Clip は、選んだ文章とページへのリンクを、開いているフォルダの `clips/` に Markdown のメモとして保存する（`clips/2026-11-29 ページのタイトル.md`。先頭の frontmatter に `type: clip`、`url`、`title`、`clipped`（現地時間）、本文に引用とリンク）。同じ名前があれば上書きせず、`… copy.md` にする。同じ内容を Markdown でクリップボードにも入れる。保存したクリップはふつうのメモなので、検索、`[[リンク]]`、グラフに出る。フォルダを開いていないときは、クリップボードに入れるだけ。http / https 以外のページは保存しない。ログインや Cookie は `%LOCALAPPDATA%\marktr\browser\profiles\main` に残る（`--fresh` の起動は一時フォルダの別プロファイルを使う）。`--browse <url>` で、起動時にその URL の Browser ペインを開く。
 
 ![Browser のペイン（--fresh --browse https://example.com/ のあと、アドレス欄に wikipedia.org と入力）](docs/screenshots/2026-11-29_shell-browser.png)
 
@@ -181,13 +181,13 @@ Browser、Notes、SNS Columns のペインは、タブの帯に複数のタブ�
 
 - アプリ名は `crates/app/src/branding.rs` の 1 か所にある。
 - 見た目（サイズ、角の丸み、隙間、色、ナビゲーションの幅、タブのグラデーション・斜線・ハイライトの強さ、ドックとパレットの大きさ）は `crates/app/src/ui.rs` の 1 か所にまとめてある。数字を変えてビルドし直すと反映される。
-- クレートは 3 つ。`crates/app` がアプリ。`crates/app-core` は GPUI を使わない基盤で、ファイルツリー、ファイルの安全な読み書き、メモのモデル（リンク、逆リンク、タグ、検索、グラフ）を持つ。`crates/web-pane` は、WebView2 を GPUI のペインに埋め込むブラウザ部品。
+- クレートは 3 つ。`crates/app` がアプリ。`crates/app-core` は GPUI を使わない基盤で、ファイルツリー、ファイルの安全な読み書き、メモのモデル（リンク、逆リンク、タグ、検索、グラフ）、クリップの保存を持つ。`crates/web-pane` は、WebView2 を GPUI のペインに埋め込むブラウザ部品。
 - 殻のコードは `crates/app/src/shell/` に分けてある（`mod.rs` が状態と並べ方、ほかは部品ごと: `chrome`、`nav_rail`、`sidebar`（ツリーのカード）、`section_row`、`tiles`、`dock_view`、`file_tree`（ファイルツリーのビュー。`mod.rs` が状態とディスクの仕事の振り分け、`render.rs` が描画）、`overlays`（パレット、About、通知。オーバーレイを開け閉めするのはここだけ）、`actions`、`saving`）。GPUI を使わない純ロジックは `panes`、`sections`、`nav`、`docks`、`commands`、`fuzzy`、`persist`、`store`、`start`、`tree_model`（ツリーの行・選択・古い結果の判定）にあり、それぞれテストがある。`tree_io` は app-core の呼び出しをまとめたもので、一時フォルダで試す。
-- あとから足した部品。`shell/` には `browser`（Browser、SNS の列、Preview の再生）、`notes`（メモのタブと編集）、`index`（メモの索引）、`graph_view`、`log_view`、`social`、`developer`、`strip_motion`（タブの出入りの動き）がある。純ロジックは `tabs`、`social`、`note_io`、`note_view`、`graph_layout`、`applog`、`developer`、`viewer` で、それぞれテストがある。
+- あとから足した部品。`shell/` には `browser`（Browser、SNS の列、Preview の再生）、`notes`（メモのタブと編集）、`index`（メモの索引）、`graph_view`、`log_view`、`social`、`developer`、`strip_motion`（タブの出入りの動き）がある。純ロジックは `tabs`、`social`、`note_io`、`note_view`、`graph_layout`、`applog`、`developer`、`viewer`、`clip_io` で、それぞれテストがある。
 
 ### まだ無いもの
 
-- ホワイトボード（Excalidraw の埋め込み）と、ボードへのクリップ。Clip は、いまはクリップボードに入れるだけで、`clips/` への保存はまだ無い。
+- ホワイトボード（Excalidraw の埋め込み）と、ボードへのクリップ。クリップの一覧の画面も無い（保存したクリップは、ファイルツリーとメモの検索から開く）。
 - 脚本・絵コンテのビュー。
 - SQLite のインデックス。いまのメモの索引はメモリ上にあり、フォルダを開くたびにファイルから作る。
 - AI、Collab、Terminal、Convert Queue のパネルの中身。
@@ -195,7 +195,7 @@ Browser、Notes、SNS Columns のペインは、タブの帯に複数のタブ�
 - メモの `[[` の補完、シンタックスハイライト、プレビューへの画像の埋め込み、タグの一覧、見出しの一覧、グラフの拡大と移動。
 - SNS の列をアカウントごとのプロファイルに分けること。手動閲覧用の固定プロキシ。mov と aac の再生。設定ファイル。
 - Mac 対応。ブラウザ、SNS の列、動画・音声・PDF の表示は、Windows の WebView2 でだけ動く。
-- 人の手でまだ確かめていないこと: 日本語入力（IME）、`Ctrl+Z`、ページの中から押すショートカット、Clip ボタン、再生ボタン、ログインした SNS の表示。
+- 人の手でまだ確かめていないこと: 日本語入力（IME）、`Ctrl+Z`、ページの中から押すショートカット、文章を選んでからの Clip とクリップボードへのコピー、再生ボタン、ログインした SNS の表示。
 
 ## Claude Code で始めるとき
 
@@ -208,4 +208,4 @@ claude
 
 ## バージョンと push
 
-リモートは `1-underestimate/marketr`（private）。push するたびに、ルートの `Cargo.toml` の `[workspace.package] version` を上げ、同じ番号のタグ（例 `v0.3.14-beta`）を付ける。push は確認なしで行う。番号はステータスバーにも出る。
+リモートは `1-underestimate/marketr`（private）。push するたびに、ルートの `Cargo.toml` の `[workspace.package] version` を上げ、同じ番号のタグ（例 `v0.3.15-beta`）を付ける。push は確認なしで行う。番号はステータスバーにも出る。

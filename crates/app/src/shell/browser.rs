@@ -71,6 +71,7 @@ pub(super) use elsewhere::Web;
 mod on_windows {
     use std::collections::{HashMap, HashSet};
     use std::path::PathBuf;
+    use std::time::{Duration, UNIX_EPOCH};
 
     use gpui_kit::base::ElementExt as _;
     use gpui_kit::component::{
@@ -91,6 +92,7 @@ mod on_windows {
     use super::super::overlays;
     use super::{PageTab, clip_markdown};
     use crate::branding::APP_ID;
+    use crate::clip_io;
     use crate::commands::Command;
     use crate::panes::PaneKind;
     use crate::persist::SavedPages;
@@ -153,6 +155,9 @@ mod on_windows {
         /// Pages from the saved layout, opened once the first frame knows
         /// the panes.
         restore: Vec<SavedPages>,
+        /// An automated or fresh run (`--fresh`): it also leaves the
+        /// user's clipboard alone.
+        scratch: bool,
     }
 
     impl Web {
@@ -176,6 +181,7 @@ mod on_windows {
                 profile_dir: base.map(|base| base.join("browser").join("profiles").join("main")),
                 next_url: None,
                 restore,
+                scratch,
             }
         }
     }
@@ -797,13 +803,7 @@ mod on_windows {
                         });
                     }
                 }
-                // Until clips have a home of their own, a clip goes to the
-                // clipboard as Markdown, ready to paste into a note.
-                BrowserEvent::Clipped(clip) => {
-                    let text = clip_markdown(&clip.title, &clip.url, &clip.selection);
-                    cx.write_to_clipboard(ClipboardItem::new_string(text));
-                    overlays::notify_info("Copied the clip as Markdown.".to_string(), window, cx);
-                }
+                BrowserEvent::Clipped(clip) => self.on_clipped(clip, window, cx),
                 BrowserEvent::ClipFailed(reason) => {
                     overlays::notify_warning(format!("Could not clip the page: {reason}"), window, cx);
                 }
@@ -821,6 +821,72 @@ mod on_windows {
                     self.log_error(format!("A browser process failed (code {code})"), cx);
                 }
                 _ => {}
+            }
+        }
+
+        /// A clip goes to the clipboard as Markdown, ready to paste (not in
+        /// a scratch run), and, with a folder open, is saved as a note in
+        /// its `clips/` folder. The disk is written off the UI thread.
+        fn on_clipped(&mut self, clip: &web_pane::Clip, window: &mut Window, cx: &mut Context<Self>) {
+            let copied = !self.web.scratch;
+            if copied {
+                let text = clip_markdown(&clip.title, &clip.url, &clip.selection);
+                cx.write_to_clipboard(ClipboardItem::new_string(text));
+            }
+            let Some(root) = self.file_tree.read(cx).folder().map(PathBuf::from) else {
+                let message = if copied {
+                    "Copied the clip as Markdown. Open a folder to save clips."
+                } else {
+                    "Open a folder to save clips."
+                };
+                overlays::notify_info(message.to_string(), window, cx);
+                return;
+            };
+            let clip = clip.clone();
+            let task = cx.background_spawn(async move {
+                let at = UNIX_EPOCH + Duration::from_millis(clip.clipped_at_ms);
+                let offset = clip_io::local_offset_minutes(at);
+                let note = clip_io::from_browser(&clip.url, &clip.title, &clip.selection, clip.clipped_at_ms, offset);
+                clip_io::save_into(&root, &note)
+            });
+            cx.spawn_in(window, async move |this, cx| {
+                let saved = task.await;
+                let _ = this.update_in(cx, |shell, window, cx| shell.clip_saved(saved, copied, window, cx));
+            })
+            .detach();
+        }
+
+        /// Says where a clip was saved, or why it was not.
+        fn clip_saved(
+            &mut self,
+            saved: Result<String, String>,
+            copied: bool,
+            window: &mut Window,
+            cx: &mut Context<Self>,
+        ) {
+            match saved {
+                Ok(path) => {
+                    self.log_info(format!("Saved a clip to {path}"), cx);
+                    // The file tree sees the new file by itself; search,
+                    // links and the graph need the index to read it.
+                    self.index.update(cx, |index, cx| index.reload_soon(cx));
+                    let message = if copied {
+                        format!("Saved the clip to {path} and copied it as Markdown.")
+                    } else {
+                        format!("Saved the clip to {path}.")
+                    };
+                    overlays::notify_info(message, window, cx);
+                }
+                // The reason is a sentence of its own.
+                Err(reason) => {
+                    self.log_warning(format!("Could not save a clip: {reason}"), cx);
+                    let message = if copied {
+                        format!("Could not save the clip: {reason} It was copied as Markdown.")
+                    } else {
+                        format!("Could not save the clip: {reason}")
+                    };
+                    overlays::notify_warning(message, window, cx);
+                }
             }
         }
 

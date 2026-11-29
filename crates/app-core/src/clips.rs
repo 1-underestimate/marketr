@@ -1,0 +1,565 @@
+//! Web clips as Markdown notes in the workspace's `clips/` folder.
+//!
+//! A clip is an ordinary note: YAML frontmatter (`type: clip`, `url`,
+//! `title`, `clipped`), a `# title` heading, the selected text as a quote
+//! and a link to the page. So it shows in the notes index, takes `[[...]]`
+//! links and opens in Obsidian. [`Clip::to_markdown`] and
+//! [`Clip::from_markdown`] are pure; [`Workspace::save_clip`] writes one.
+
+use std::fs;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use crate::error::{FsError, Result};
+use crate::name::{copy_name, name_len, validate_name};
+use crate::notes::frontmatter;
+use crate::path::RelPath;
+use crate::text_file::TextFile;
+use crate::workspace::{MAX_COPY_ATTEMPTS, Workspace};
+
+/// The folder clips are saved in, relative to the workspace root.
+pub const CLIPS_DIR: &str = "clips";
+
+/// Most characters of the title kept in a file name.
+const MAX_NAME_TITLE_CHARS: usize = 80;
+/// Most [`name_len`] units of the title in a file name: leaves room for the
+/// date, `.md` and a `copy 10000` suffix on every file system.
+const MAX_NAME_TITLE_UNITS: usize = 255 - "YYYY-MM-DD ".len() - ".md".len() - " copy 10000".len();
+
+/// Seconds from the epoch to 0000-01-01T00:00:00Z and to
+/// 9999-12-31T23:59:59Z, the range RFC 3339 can write.
+const MIN_SECS: i64 = -62_167_219_200;
+const MAX_SECS: i64 = 253_402_300_799;
+/// The largest UTC offset RFC 3339 can write (`+23:59`), in minutes.
+const MAX_OFFSET_MINUTES: i32 = 23 * 60 + 59;
+
+/// One clipped web page.
+///
+/// Build it with [`Clip::new`], which normalises the text the way it is
+/// written to disk, so a saved clip reads back equal.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Clip {
+    /// The page address; only `http` and `https` are saved.
+    pub url: String,
+    /// The page title; may be empty.
+    pub title: String,
+    /// The selected text, quoted in the note; may be empty.
+    pub selection: String,
+    /// When the clip was made. Whole seconds: that is what the file keeps.
+    pub clipped: SystemTime,
+    /// The UTC offset of the user's zone at that time, in minutes (east of
+    /// UTC is positive, 0 is UTC). The file shows local time and is named
+    /// with the local date, so a morning clip is not filed under yesterday.
+    pub offset_minutes: i32,
+}
+
+impl Clip {
+    /// A clip with normalised text: line breaks become `\n`, control
+    /// characters other than `\n` and tab go, the title is trimmed, blank
+    /// lines around the selection go (a blank selection is empty), the
+    /// offset is clamped to what RFC 3339 can write (`-23:59` to `+23:59`),
+    /// and the time is cut to whole seconds (clamped so the local time is
+    /// in the years 0000 to 9999).
+    ///
+    /// The time and the offset come from the caller, so this stays pure.
+    pub fn new(
+        url: impl Into<String>,
+        title: impl Into<String>,
+        selection: impl Into<String>,
+        clipped: SystemTime,
+        offset_minutes: i32,
+    ) -> Self {
+        let offset_minutes = offset_minutes.clamp(-MAX_OFFSET_MINUTES, MAX_OFFSET_MINUTES);
+        let shift = i64::from(offset_minutes) * 60;
+        let secs = to_secs(clipped).clamp(MIN_SECS - shift, MAX_SECS - shift);
+        Clip {
+            url: url.into().trim().to_owned(),
+            title: clean_text(&title.into()).trim().to_owned(),
+            selection: clean_selection(&selection.into()),
+            clipped: from_secs(secs).unwrap_or(clipped),
+            offset_minutes,
+        }
+    }
+
+    /// The note text: frontmatter, `# title`, the selection as a quote
+    /// (none when it is empty) and a link to the page. `\n` line endings,
+    /// one trailing newline.
+    ///
+    /// Frontmatter strings are always double-quoted, since titles hold `:`,
+    /// `#`, quotes and leading dashes that would change plain YAML.
+    pub fn to_markdown(&self) -> String {
+        let c = self.normalized();
+        let mut out = String::with_capacity(c.title.len() * 3 + c.selection.len() + 200);
+        out.push_str("---\ntype: clip\n");
+        out.push_str(&format!("url: {}\n", yaml_quote(&c.url)));
+        out.push_str(&format!("title: {}\n", yaml_quote(&c.title)));
+        out.push_str(&format!(
+            "clipped: {}\n",
+            format_rfc3339(c.clipped, c.offset_minutes)
+        ));
+        out.push_str("---\n\n");
+        let heading = one_line(&c.title);
+        let heading = if heading.is_empty() {
+            host(&c.url).unwrap_or_default().to_owned()
+        } else {
+            heading
+        };
+        if !heading.is_empty() {
+            // Escaped so a title can not add `#tags` or `[[links]]` to the note.
+            out.push_str(&format!(
+                "# {}\n\n",
+                escape(&heading, &['\\', '[', ']', '#'])
+            ));
+        }
+        if !c.selection.is_empty() {
+            for line in c.selection.split('\n') {
+                if line.is_empty() {
+                    out.push_str(">\n");
+                } else {
+                    out.push_str(&format!("> {line}\n"));
+                }
+            }
+            out.push('\n');
+        }
+        out.push_str(&link(&c.title, &c.url));
+        out.push('\n');
+        out
+    }
+
+    /// Reads a clip note back. `None` unless the frontmatter has
+    /// `type: clip`, an `http`/`https` `url` and a `clipped` time as
+    /// [`Clip::to_markdown`] writes it.
+    ///
+    /// The title is the frontmatter `title`, else (no such key) the `# `
+    /// heading at the top of the body.
+    /// The selection is the quote right after the heading, so text the
+    /// user adds further down is not taken for it.
+    pub fn from_markdown(text: &str) -> Option<Clip> {
+        let text = text.replace("\r\n", "\n");
+        let start = if text.starts_with('\u{feff}') {
+            '\u{feff}'.len_utf8()
+        } else {
+            0
+        };
+        let block = frontmatter::find(&text, start)?;
+        let fields = frontmatter::scalar_fields(&text[block.inner.clone()]);
+        let field = |key: &str| {
+            fields
+                .iter()
+                .find(|(k, _)| k == key)
+                .map(|(_, v)| v.as_str())
+        };
+        if field("type")? != "clip" {
+            return None;
+        }
+        let url = field("url")?.trim();
+        if !is_web_url(url) {
+            return None;
+        }
+        let (clipped, offset) = parse_rfc3339(field("clipped")?.trim())?;
+        let body: Vec<&str> = text[block.range.end..].split('\n').collect();
+        let mut i = 0;
+        let skip_blank = |i: &mut usize| {
+            while body.get(*i).is_some_and(|l| l.trim().is_empty()) {
+                *i += 1;
+            }
+        };
+        skip_blank(&mut i);
+        let mut heading = None;
+        if let Some(h) = body.get(i).and_then(|l| l.strip_prefix("# ")) {
+            heading = Some(unescape(h.trim()));
+            i += 1;
+            skip_blank(&mut i);
+        }
+        let mut quote = Vec::new();
+        while let Some(line) = body.get(i).and_then(|l| l.strip_prefix('>')) {
+            quote.push(line.strip_prefix(' ').unwrap_or(line));
+            i += 1;
+        }
+        // An empty `title` stays empty: the heading then shows the host.
+        let title = match field("title") {
+            Some(t) => t.to_owned(),
+            None => heading.unwrap_or_default(),
+        };
+        Some(Clip::new(url, title, quote.join("\n"), clipped, offset))
+    }
+
+    /// The file name for this clip: `YYYY-MM-DD <title>.md`, the date the
+    /// user's clock showed (the instant plus the offset). The title is
+    /// cleaned until [`validate_name`] accepts the name; when nothing is
+    /// left, the page's host is used instead.
+    pub fn file_name(&self) -> String {
+        let date = &format_rfc3339(self.clipped, self.offset_minutes)[..10];
+        let mut part = name_part(&self.title);
+        if part.is_empty() {
+            part = name_part(host(&self.url).unwrap_or_default());
+        }
+        if part.is_empty() {
+            part = "clip".to_owned();
+        }
+        let name = format!("{date} {part}.md");
+        // The date prefix rules out device names and leading dots; this
+        // only guards against a rule added to `validate_name` later.
+        if validate_name(&name).is_ok() {
+            name
+        } else {
+            format!("{date} clip.md")
+        }
+    }
+
+    fn normalized(&self) -> Clip {
+        Clip::new(
+            self.url.clone(),
+            self.title.clone(),
+            self.selection.clone(),
+            self.clipped,
+            self.offset_minutes,
+        )
+    }
+}
+
+impl Workspace {
+    /// Saves `clip` as a new note in [`CLIPS_DIR`] (created when missing)
+    /// and returns its path.
+    ///
+    /// A taken name gets the suffix [`crate::copy_name`] uses for copies
+    /// (`... copy.md`, `... copy 2.md`), as everywhere else in the tree.
+    /// The name is reserved by creating an empty file, which is then
+    /// replaced atomically with the text, so an existing file is never
+    /// overwritten and no half-written clip is ever on disk. A URL that is
+    /// not `http`/`https` is refused before anything is written.
+    pub fn save_clip(&self, clip: &Clip) -> Result<RelPath> {
+        if !is_web_url(clip.url.trim()) {
+            return Err(FsError::invalid(
+                CLIPS_DIR,
+                "only http and https pages can be clipped",
+            ));
+        }
+        let file = TextFile::new(clip.to_markdown());
+        match self.create_dir("", CLIPS_DIR) {
+            Ok(_) | Err(FsError::AlreadyExists(_)) => {}
+            Err(e) => return Err(e),
+        }
+        let base = clip.file_name();
+        let mut reserved = None;
+        for n in 0..MAX_COPY_ATTEMPTS {
+            let name = if n == 0 {
+                base.clone()
+            } else {
+                copy_name(&base, n, false)
+            };
+            match self.create_file(CLIPS_DIR, &name) {
+                Ok(rel) => {
+                    reserved = Some(rel);
+                    break;
+                }
+                Err(FsError::AlreadyExists(_)) => continue,
+                Err(e) => return Err(e),
+            }
+        }
+        let rel = reserved.ok_or_else(|| {
+            FsError::AlreadyExists(format!(
+                "{CLIPS_DIR}/{}",
+                copy_name(&base, MAX_COPY_ATTEMPTS, false)
+            ))
+        })?;
+        let empty = TextFile::new("").stamp;
+        if let Err(e) = self.write_text(&rel, &file, Some(&empty)) {
+            // Remove the placeholder, but only while it is still the empty
+            // file this call made.
+            if let Ok(Some(now)) = self.stamp(&rel)
+                && now.same_content(&empty)
+                && let Ok(abs) = self.resolve(rel.as_str())
+            {
+                let _ = fs::remove_file(abs);
+            }
+            return Err(e);
+        }
+        Ok(rel)
+    }
+}
+
+/// True for an `http://` or `https://` address with a host and without
+/// whitespace or control characters.
+fn is_web_url(url: &str) -> bool {
+    !url.chars().any(|c| c.is_whitespace() || c.is_control()) && host(url).is_some()
+}
+
+/// The host of an `http`/`https` address, without `www.`, a user name or
+/// a port. `None` for anything else.
+fn host(url: &str) -> Option<&str> {
+    let scheme = |s: &str| {
+        url.as_bytes()
+            .get(..s.len())
+            .is_some_and(|p| p.eq_ignore_ascii_case(s.as_bytes()))
+    };
+    // The prefixes are ASCII, so slicing after them is on a char boundary.
+    let rest = if scheme("https://") {
+        &url[8..]
+    } else if scheme("http://") {
+        &url[7..]
+    } else {
+        return None;
+    };
+    let authority = rest.split(['/', '?', '#']).next()?;
+    let hostport = authority.rsplit('@').next()?;
+    let host = if hostport.starts_with('[') {
+        &hostport[..=hostport.find(']')?]
+    } else {
+        hostport.split(':').next()?
+    };
+    let host = host.strip_prefix("www.").unwrap_or(host);
+    (!host.is_empty()).then_some(host)
+}
+
+/// Unified line breaks; control characters other than `\n` and tab, and
+/// bidi overrides (which can disguise text), removed.
+fn clean_text(s: &str) -> String {
+    s.replace("\r\n", "\n")
+        .replace('\r', "\n")
+        .chars()
+        .filter(|&c| (c == '\n' || c == '\t' || !c.is_control()) && !is_bidi_control(c))
+        .collect()
+}
+
+fn is_bidi_control(c: char) -> bool {
+    matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+}
+
+/// [`clean_text`] without blank lines at the start and whitespace at the
+/// end; empty if it is all whitespace. Indentation of the first line stays.
+fn clean_selection(s: &str) -> String {
+    let s = clean_text(s);
+    let end = s.trim_end().len();
+    let mut start = 0;
+    // Whole blank lines only; the last piece is not blank (trimmed above).
+    for line in s[..end].split_inclusive('\n') {
+        if !line.ends_with('\n') || !line.trim().is_empty() {
+            break;
+        }
+        start += line.len();
+    }
+    s[start..end].to_owned()
+}
+
+/// Whitespace runs (line breaks and tabs too) as one space, trimmed.
+fn one_line(s: &str) -> String {
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// A YAML double-quoted string that the frontmatter reader unquotes back.
+fn yaml_quote(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\t' => out.push_str("\\t"),
+            _ => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// `[title](url)` as the clipboard form writes it, brackets escaped; the
+/// URL stands in for an empty title. Parentheses and angle brackets in the
+/// URL are percent-encoded so they can not end the link early.
+fn link(title: &str, url: &str) -> String {
+    let title = one_line(title);
+    let label = if title.is_empty() { url } else { &title };
+    let text = escape(label, &['\\', '[', ']']);
+    let dest = url
+        .replace('(', "%28")
+        .replace(')', "%29")
+        .replace('<', "%3C")
+        .replace('>', "%3E");
+    format!("[{text}]({dest})")
+}
+
+/// `s` with a backslash before each of `chars`.
+fn escape(s: &str, chars: &[char]) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        if chars.contains(&c) {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// Markdown backslash escapes (`\` before ASCII punctuation) removed.
+fn unescape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut chars = s.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\\'
+            && let Some(&next) = chars.peek()
+            && next.is_ascii_punctuation()
+        {
+            out.push(next);
+            chars.next();
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// The title part of a file name: characters Windows forbids, control
+/// characters, and `# ^ [ ]` (they break `[[...]]` links) removed,
+/// whitespace collapsed, at most about 80 characters, no trailing dots or
+/// spaces.
+fn name_part(title: &str) -> String {
+    let kept: String = title
+        .chars()
+        .map(|c| if c.is_whitespace() { ' ' } else { c })
+        .filter(|&c| {
+            !c.is_control()
+                && !is_bidi_control(c)
+                && !matches!(
+                    c,
+                    '/' | '\\' | '<' | '>' | ':' | '"' | '|' | '?' | '*' | '#' | '^' | '[' | ']'
+                )
+        })
+        .collect();
+    let mut out = String::new();
+    let mut used = 0;
+    for (n, c) in one_line(&kept).chars().enumerate() {
+        let len = name_len(c.encode_utf8(&mut [0; 4]));
+        if n == MAX_NAME_TITLE_CHARS || used + len > MAX_NAME_TITLE_UNITS {
+            break;
+        }
+        out.push(c);
+        used += len;
+    }
+    out.trim_end_matches(['.', ' ']).to_owned()
+}
+
+/// Whole seconds since the epoch (rounded down), clamped to what RFC 3339
+/// can write.
+fn to_secs(t: SystemTime) -> i64 {
+    let secs = match t.duration_since(UNIX_EPOCH) {
+        Ok(d) => i64::try_from(d.as_secs()).unwrap_or(i64::MAX),
+        Err(e) => {
+            let d = e.duration();
+            let whole = i64::try_from(d.as_secs()).unwrap_or(i64::MAX);
+            -whole.saturating_add(i64::from(d.subsec_nanos() > 0))
+        }
+    };
+    secs.clamp(MIN_SECS, MAX_SECS)
+}
+
+/// `None` when the platform can not hold the time (Windows starts in 1601).
+fn from_secs(secs: i64) -> Option<SystemTime> {
+    if secs >= 0 {
+        UNIX_EPOCH.checked_add(Duration::from_secs(secs.unsigned_abs()))
+    } else {
+        UNIX_EPOCH.checked_sub(Duration::from_secs(secs.unsigned_abs()))
+    }
+}
+
+/// Local time with its offset, whole seconds: `2026-11-29T17:42:00+10:30`,
+/// or `2026-11-29T07:12:00Z` for offset 0.
+fn format_rfc3339(t: SystemTime, offset_minutes: i32) -> String {
+    let offset = offset_minutes.clamp(-MAX_OFFSET_MINUTES, MAX_OFFSET_MINUTES);
+    let secs = (to_secs(t) + i64::from(offset) * 60).clamp(MIN_SECS, MAX_SECS);
+    let (days, rest) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
+    let (y, m, d) = civil_from_days(days);
+    let zone = if offset == 0 {
+        "Z".to_owned()
+    } else {
+        let sign = if offset < 0 { '-' } else { '+' };
+        let abs = offset.unsigned_abs();
+        format!("{sign}{:02}:{:02}", abs / 60, abs % 60)
+    };
+    format!(
+        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}{zone}",
+        rest / 3600,
+        rest / 60 % 60,
+        rest % 60
+    )
+}
+
+/// Reads exactly the forms [`format_rfc3339`] writes: the instant and the
+/// offset in minutes. `+00:00` and `-00:00` read as offset 0.
+fn parse_rfc3339(s: &str) -> Option<(SystemTime, i32)> {
+    let b = s.as_bytes();
+    if !(b.len() == 20 || b.len() == 25)
+        || b[4] != b'-'
+        || b[7] != b'-'
+        || b[10] != b'T'
+        || b[13] != b':'
+        || b[16] != b':'
+    {
+        return None;
+    }
+    let num = |r: std::ops::Range<usize>| -> Option<i64> {
+        let part = s.get(r)?;
+        if part.bytes().all(|c| c.is_ascii_digit()) {
+            part.parse().ok()
+        } else {
+            None
+        }
+    };
+    let (y, m, d) = (num(0..4)?, num(5..7)?, num(8..10)?);
+    let (hh, mm, ss) = (num(11..13)?, num(14..16)?, num(17..19)?);
+    if !(1..=12).contains(&m) || d < 1 || d > days_in_month(y, m) || hh > 23 || mm > 59 || ss > 59 {
+        return None;
+    }
+    let offset = match (b.len(), b[19]) {
+        (20, b'Z') => 0,
+        (25, sign @ (b'+' | b'-')) if b[22] == b':' => {
+            let (oh, om) = (num(20..22)?, num(23..25)?);
+            if oh > 23 || om > 59 {
+                return None;
+            }
+            let minutes = oh * 60 + om;
+            if sign == b'-' { -minutes } else { minutes }
+        }
+        _ => return None,
+    };
+    let local = days_from_civil(y, m, d) * 86_400 + hh * 3600 + mm * 60 + ss;
+    let instant = from_secs(local - offset * 60)?;
+    Some((instant, i32::try_from(offset).ok()?))
+}
+
+fn days_in_month(y: i64, m: i64) -> i64 {
+    match m {
+        2 if (y % 4 == 0 && y % 100 != 0) || y % 400 == 0 => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    }
+}
+
+/// Year, month and day of a day count since 1970-01-01 (proleptic
+/// Gregorian; Howard Hinnant's `civil_from_days`).
+fn civil_from_days(z: i64) -> (i64, i64, i64) {
+    let z = z + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    (y, m, d)
+}
+
+/// The inverse of [`civil_from_days`].
+fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y.rem_euclid(400);
+    let mp = if m > 2 { m - 3 } else { m + 9 };
+    let doy = (153 * mp + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+#[cfg(test)]
+mod tests;
