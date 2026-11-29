@@ -29,6 +29,16 @@ enum StripTab {
     Page(PageTab),
     /// A column of an SNS Columns pane.
     Column(PageTab),
+    /// An open note of a Notes pane (or its empty tab).
+    Note(PageTab),
+}
+
+/// What a tab with an id belongs to, for what a click and a close do.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TabFamily {
+    Page,
+    Column,
+    Note,
 }
 
 /// A button's place in a tab strip, beside the tabs. A press on it neither
@@ -150,6 +160,8 @@ impl Shell {
         let content = match kind {
             PaneKind::Browser => self.browser_view(section, id),
             PaneKind::Social => self.social_columns(section, id, cx),
+            // The graph takes the note's place while it is switched on.
+            PaneKind::Notes if !self.notes_graph => self.note_view(section, id),
             _ => None,
         }
         .unwrap_or_else(|| {
@@ -157,7 +169,6 @@ impl Shell {
                 kind,
                 views::ViewState {
                     notes_graph: self.notes_graph,
-                    note: self.opened.note.as_ref(),
                     preview: self.opened.preview.as_ref(),
                 },
                 cx,
@@ -231,6 +242,9 @@ impl Shell {
             PaneKind::Social => self
                 .social_tabs()
                 .map(|columns| columns.into_iter().map(StripTab::Column).collect()),
+            PaneKind::Notes => self
+                .note_tabs(section, id, cx)
+                .map(|notes| notes.into_iter().map(StripTab::Note).collect()),
             _ => None,
         };
         let several = own_tabs.is_some();
@@ -252,7 +266,9 @@ impl Shell {
                 .child(div().flex_1())
                 .child(self.render_close_pane_button(section, id, cx)),
             PaneKind::Notes => strip
+                .when(several, |strip| strip.child(self.render_new_note_tab_button(section, id, cx)))
                 .child(div().flex_1())
+                .children(self.render_note_mode_toggle(section, id, cx))
                 .child(self.render_graph_toggle(section, id, cx)),
             _ => strip,
         }
@@ -274,6 +290,22 @@ impl Shell {
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.focus_pane(section, id, cx);
                     this.new_browser_tab(section, id, None, cx);
+                })),
+        )
+    }
+
+    /// The + after a Notes pane's tabs: an empty tab to open a note in.
+    fn render_new_note_tab_button(&self, section: u32, id: u32, cx: &mut Context<Self>) -> impl IntoElement {
+        strip_control().pl(px(ui::TAB_GAP)).child(
+            Button::new(SharedString::from(format!("new-note-tab-{section}-{id}")))
+                .ghost()
+                .xsmall()
+                .rounded(px(ui::PILL_RADIUS))
+                .icon(Icon::default().path("icons/plus.svg"))
+                .tooltip("New tab")
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.focus_pane(section, id, cx);
+                    this.new_note_tab(section, id, cx);
                 })),
         )
     }
@@ -338,6 +370,15 @@ impl Shell {
             .child(button)
     }
 
+    /// Closes what a tab with an id stands for.
+    fn close_strip_tab(&mut self, section: u32, pane: u32, tab: usize, family: TabFamily, cx: &mut Context<Self>) {
+        match family {
+            TabFamily::Page => self.close_browser_tab(section, pane, tab, cx),
+            TabFamily::Column => self.remove_column(tab, cx),
+            TabFamily::Note => self.close_note_tab(section, pane, tab, cx),
+        }
+    }
+
     /// A tab: icon, title and close button. The pane's current tab flows
     /// into its card, like the current tab in a browser; the focused pane's
     /// is lit orange, the others stay plain with muted text until the
@@ -353,10 +394,11 @@ impl Shell {
         tab: StripTab,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let (page, is_column) = match &tab {
-            StripTab::Pane => (None, false),
-            StripTab::Page(page) => (Some(page), false),
-            StripTab::Column(column) => (Some(column), true),
+        let (page, family) = match &tab {
+            StripTab::Pane => (None, TabFamily::Page),
+            StripTab::Page(page) => (Some(page), TabFamily::Page),
+            StripTab::Column(column) => (Some(column), TabFamily::Column),
+            StripTab::Note(note) => (Some(note), TabFamily::Note),
         };
         // The tab whose content the pane shows, and whether it is lit.
         let current = page.is_none_or(|page| page.active);
@@ -388,7 +430,7 @@ impl Shell {
             .xsmall()
             .rounded(px(ui::PILL_RADIUS))
             .icon(Icon::default().path("icons/x.svg"));
-        let close_button = match (page_id, is_column) {
+        let close_button = match (page_id, family) {
             // Ctrl+W closes the focused pane; this button, its own.
             (None, _) => close_button
                 .tooltip_with_action(
@@ -397,12 +439,11 @@ impl Shell {
                     None,
                 )
                 .on_click(cx.listener(move |this, _, _, cx| this.close_pane(section, id, cx))),
-            (Some(page), false) => close_button.tooltip("Close tab").on_click(cx.listener(
-                move |this, _, _, cx| this.close_browser_tab(section, id, page, cx),
-            )),
-            (Some(column), true) => close_button
-                .tooltip("Close column")
-                .on_click(cx.listener(move |this, _, _, cx| this.remove_column(column, cx))),
+            (Some(tab), family) => close_button
+                .tooltip(if family == TabFamily::Column { "Close column" } else { "Close tab" })
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.close_strip_tab(section, id, tab, family, cx);
+                })),
         };
         let close = div()
             .flex_none()
@@ -471,13 +512,11 @@ impl Shell {
             })
             .child(label)
             // A click on a page or a column shows it.
-            .when_some(page_id, |this, page| {
-                this.on_click(cx.listener(move |this, _, _, cx| {
-                    if is_column {
-                        this.select_column(page, cx);
-                    } else {
-                        this.activate_browser_tab(section, id, page, cx);
-                    }
+            .when_some(page_id, |this, tab| {
+                this.on_click(cx.listener(move |this, _, _, cx| match family {
+                    TabFamily::Page => this.activate_browser_tab(section, id, tab, cx),
+                    TabFamily::Column => this.select_column(tab, cx),
+                    TabFamily::Note => this.activate_note_tab(section, id, tab, cx),
                 }))
             })
             // Welcome is a placeholder; it has nowhere to go and nothing to
@@ -501,10 +540,9 @@ impl Shell {
                         if !event.is_middle_click() {
                             return;
                         }
-                        match (page_id, is_column) {
-                            (None, _) => this.close_pane(section, id, cx),
-                            (Some(page), false) => this.close_browser_tab(section, id, page, cx),
-                            (Some(column), true) => this.remove_column(column, cx),
+                        match page_id {
+                            None => this.close_pane(section, id, cx),
+                            Some(tab) => this.close_strip_tab(section, id, tab, family, cx),
                         }
                     },
                 ))

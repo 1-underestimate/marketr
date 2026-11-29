@@ -7,6 +7,7 @@ mod developer;
 mod docks;
 mod fuzzy;
 mod nav;
+mod note_io;
 mod panes;
 mod persist;
 mod sections;
@@ -149,7 +150,7 @@ fn main() {
                         let select = start.select.as_ref().and_then(relative);
                         shell.open_folder(folder, expand, select, window, cx);
                         if let Some(file) = start.open_file.clone() {
-                            shell.open_file(file, cx);
+                            shell.open_file(file, window, cx);
                         }
                     }
                     shell.mark_saved(cx);

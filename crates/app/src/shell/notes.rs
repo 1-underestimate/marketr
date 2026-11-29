@@ -1,0 +1,910 @@
+//! Notes panes: the open notes of each pane as tabs, and each note as an
+//! editor with a rendered preview.
+//!
+//! A note is a Markdown or text file of the open folder. The file on disk
+//! is the note: what is typed is saved a moment after typing pauses, through
+//! `crate::note_io` (one writer thread, atomic replace, never over a change
+//! made from outside). A note with unsaved text that changed on disk shows
+//! both choices instead of picking one.
+
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::time::Duration;
+
+use gpui_kit::component::{
+    ActiveTheme as _, Sizable as _,
+    button::{Button, ButtonVariants as _},
+    h_flex,
+    input::{Editor, EditorState, InputEvent},
+    text::TextView,
+    v_flex,
+};
+use gpui_kit::*;
+
+use super::Shell;
+use super::browser::PageTab;
+use super::overlays;
+use crate::note_io::{Format, LoadError, Loaded, NoteId, NoteWriter, OnDisk, Saved};
+use crate::panes::PaneKind;
+use crate::tabs::{Closed, TabSet};
+use crate::ui;
+use crate::viewer::{self, FileKind};
+
+/// Quiet time after the last keystroke before the note is written.
+const SAVE_DELAY: Duration = Duration::from_millis(800);
+/// How often an open note looks at its file for changes from outside.
+const DISK_CHECK: Duration = Duration::from_secs(2);
+/// A tab that holds no note yet.
+const EMPTY_TAB_TITLE: &str = "Notes";
+
+/// How a note shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum NoteMode {
+    /// The Markdown source, editable.
+    Edit,
+    /// The rendered note.
+    Preview,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum LoadState {
+    Loading,
+    Ready,
+    Failed(String),
+}
+
+/// What is wrong between the note and its file, if anything.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Trouble {
+    /// The file changed on disk while the note has unsaved text.
+    ChangedOnDisk,
+    /// The file is gone (deleted, moved or renamed).
+    Missing,
+}
+
+/// One open note: its file, its editor and its saving.
+pub(super) struct NoteDoc {
+    id: NoteId,
+    /// Path inside the open folder, with forward slashes.
+    rel: String,
+    name: String,
+    abs: PathBuf,
+    markdown: bool,
+    writer: Rc<NoteWriter>,
+    editor: Entity<EditorState>,
+    load: LoadState,
+    format: Format,
+    mode: NoteMode,
+    /// Counts edits; `saved` is the count the file on disk holds.
+    revision: u64,
+    saved: u64,
+    trouble: Option<Trouble>,
+    /// Why the last save failed.
+    save_error: Option<String>,
+    /// The pause before a save; a new edit replaces it.
+    save_timer: Option<Task<()>>,
+    _watch: Task<()>,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl NoteDoc {
+    fn new(
+        folder: &str,
+        rel: &str,
+        writer: Rc<NoteWriter>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let name = rel.rsplit('/').next().unwrap_or(rel).to_string();
+        let abs = std::path::Path::new(folder).join(rel);
+        let id = NoteId::next();
+        let editor = cx.new(|cx| {
+            EditorState::new(window, cx)
+                .line_number(false)
+                .soft_wrap(true)
+                .placeholder("Start writing...")
+        });
+        let subscriptions = vec![cx.subscribe_in(&editor, window, Self::on_editor_event)];
+        // Looks at the file now and then: a note without unsaved text
+        // follows a change made from outside; one with unsaved text says so.
+        let watch = cx.spawn_in(window, {
+            let (writer, abs) = (writer.clone(), abs.clone());
+            async move |this, cx| {
+                loop {
+                    cx.background_executor().timer(DISK_CHECK).await;
+                    let Ok(state) = writer.check(id, abs.clone()).await else {
+                        break;
+                    };
+                    let alive = this.update_in(cx, |doc, window, cx| doc.on_disk(state, window, cx));
+                    if alive.is_err() {
+                        break;
+                    }
+                }
+            }
+        });
+        let mut doc = Self {
+            id,
+            rel: rel.to_string(),
+            markdown: viewer::classify(&name) == FileKind::Markdown,
+            name,
+            abs,
+            writer,
+            editor,
+            load: LoadState::Loading,
+            format: Format::default(),
+            mode: NoteMode::Preview,
+            revision: 0,
+            saved: 0,
+            trouble: None,
+            save_error: None,
+            save_timer: None,
+            _watch: watch,
+            _subscriptions: subscriptions,
+        };
+        doc.reload(window, cx);
+        doc
+    }
+
+    pub(super) fn rel(&self) -> &str {
+        &self.rel
+    }
+
+    /// The tab's name: the file name, without `.md`.
+    fn title(&self) -> String {
+        match self.name.rsplit_once('.') {
+            Some((stem, _)) if self.markdown && !stem.is_empty() => stem.to_string(),
+            _ => self.name.clone(),
+        }
+    }
+
+    fn is_dirty(&self) -> bool {
+        self.saved != self.revision
+    }
+
+    pub(super) fn mode(&self) -> NoteMode {
+        self.mode
+    }
+
+    pub(super) fn toggle_mode(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.mode = match self.mode {
+            NoteMode::Edit => NoteMode::Preview,
+            NoteMode::Preview => NoteMode::Edit,
+        };
+        if self.mode == NoteMode::Edit {
+            self.editor.update(cx, |editor, cx| editor.focus(window, cx));
+        }
+        cx.notify();
+    }
+
+    /// Reads the file again and shows it, dropping unsaved text.
+    fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let answer = self.writer.load(self.id, self.abs.clone());
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(loaded) = answer.await else {
+                return;
+            };
+            let _ = this.update_in(cx, |doc, window, cx| doc.loaded(loaded, window, cx));
+        })
+        .detach();
+    }
+
+    fn loaded(&mut self, loaded: Result<Loaded, LoadError>, window: &mut Window, cx: &mut Context<Self>) {
+        match loaded {
+            Ok(loaded) => {
+                let first = self.load != LoadState::Ready;
+                // An empty note is one to write in; one with text, to read.
+                if first {
+                    self.mode = if loaded.text.trim().is_empty() {
+                        NoteMode::Edit
+                    } else {
+                        NoteMode::Preview
+                    };
+                }
+                self.format = loaded.format;
+                // Silent: no change event, so this is not an edit.
+                self.editor
+                    .update(cx, |editor, cx| editor.set_value(loaded.text, window, cx));
+                self.load = LoadState::Ready;
+                self.saved = self.revision;
+                self.trouble = None;
+                self.save_error = None;
+                self.save_timer = None;
+            }
+            Err(LoadError::TooLarge(bytes)) => {
+                self.load = LoadState::Failed(format!(
+                    "This file is {}; notes bigger than {} are not opened here.",
+                    viewer::format_size(bytes),
+                    viewer::format_size(crate::note_io::MAX_NOTE_BYTES)
+                ));
+            }
+            Err(LoadError::Failed(reason)) => {
+                self.load = LoadState::Failed(format!("Could not read the file: {reason}"));
+            }
+        }
+        cx.notify();
+    }
+
+    fn on_editor_event(
+        &mut self,
+        _: &Entity<EditorState>,
+        event: &InputEvent,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if matches!(event, InputEvent::Change) && self.load == LoadState::Ready {
+            self.revision += 1;
+            self.save_later(cx);
+            cx.notify();
+        }
+    }
+
+    /// Saves once typing has paused.
+    fn save_later(&mut self, cx: &mut Context<Self>) {
+        self.save_timer = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(SAVE_DELAY).await;
+            let _ = this.update(cx, |doc, cx| doc.save(false, cx));
+        }));
+    }
+
+    /// Queues the note's text to be written. `force` writes over a change
+    /// made from outside (the user chose to keep their text).
+    pub(super) fn save(&mut self, force: bool, cx: &mut Context<Self>) {
+        self.save_timer = None;
+        if self.load != LoadState::Ready {
+            return;
+        }
+        if !force && (!self.is_dirty() || self.trouble.is_some()) {
+            return;
+        }
+        let revision = self.revision;
+        let text = self.editor.read(cx).value().to_string();
+        let answer = self.writer.save(self.id, self.abs.clone(), text, self.format, force);
+        cx.spawn(async move |this, cx| {
+            let Ok(saved) = answer.await else {
+                return;
+            };
+            let _ = this.update(cx, |doc, cx| doc.finish_save(revision, saved, cx));
+        })
+        .detach();
+    }
+
+    fn finish_save(&mut self, revision: u64, saved: Saved, cx: &mut Context<Self>) {
+        match saved {
+            Saved::Written => {
+                self.saved = self.saved.max(revision);
+                self.trouble = None;
+                self.save_error = None;
+            }
+            Saved::Conflict => {
+                self.trouble = Some(if self.abs.is_file() {
+                    Trouble::ChangedOnDisk
+                } else {
+                    Trouble::Missing
+                });
+            }
+            Saved::Failed(reason) => self.save_error = Some(reason),
+        }
+        cx.notify();
+    }
+
+    /// The periodic look at the file.
+    fn on_disk(&mut self, state: OnDisk, window: &mut Window, cx: &mut Context<Self>) {
+        if self.load != LoadState::Ready {
+            return;
+        }
+        match state {
+            OnDisk::Same => {}
+            // Nothing of the user's is at stake: follow the file.
+            OnDisk::Changed if !self.is_dirty() => self.reload(window, cx),
+            OnDisk::Changed => {
+                if self.trouble != Some(Trouble::ChangedOnDisk) {
+                    self.trouble = Some(Trouble::ChangedOnDisk);
+                    cx.notify();
+                }
+            }
+            OnDisk::Missing => {
+                if self.trouble != Some(Trouble::Missing) {
+                    self.trouble = Some(Trouble::Missing);
+                    cx.notify();
+                }
+            }
+        }
+    }
+
+    /// The note is closing: what is unsaved is written, unless that would
+    /// go over a change made from outside.
+    fn close(&mut self, cx: &mut Context<Self>) {
+        self.save(false, cx);
+        // Queued after the save, so the save still knows the file.
+        self.writer.forget(self.id);
+    }
+
+    /// The source text with a task's `[ ]` or `[x]` replaced.
+    fn toggle_task(
+        &mut self,
+        marker: std::ops::Range<usize>,
+        checked: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mut text = self.editor.read(cx).value().to_string();
+        let valid = marker.start <= marker.end
+            && marker.end <= text.len()
+            && text.is_char_boundary(marker.start)
+            && text.is_char_boundary(marker.end);
+        if !valid {
+            return;
+        }
+        text.replace_range(marker, if checked { "[x]" } else { "[ ]" });
+        // Kept in the undo history, and counted as an edit so it is saved.
+        self.editor
+            .update(cx, |editor, cx| editor.replace_all(text, window, cx));
+        self.revision += 1;
+        self.save_later(cx);
+        cx.notify();
+    }
+
+    fn status(&self) -> &'static str {
+        match (&self.load, self.trouble, &self.save_error) {
+            (LoadState::Ready, None, Some(_)) => "Not saved",
+            (LoadState::Ready, None, None) if self.is_dirty() => "Saving...",
+            (LoadState::Ready, None, None) => "Saved",
+            _ => "",
+        }
+    }
+
+    /// The band that says the note and its file disagree, with both ways
+    /// out.
+    fn render_trouble(&self, trouble: Trouble, cx: &mut Context<Self>) -> impl IntoElement {
+        let warning = cx.theme().warning;
+        let (text, keep) = match trouble {
+            Trouble::ChangedOnDisk => (
+                "This file changed on disk while you have unsaved text.",
+                "Keep mine",
+            ),
+            Trouble::Missing => (
+                "This file was deleted, moved or renamed.",
+                "Save it here again",
+            ),
+        };
+        let reload = (trouble == Trouble::ChangedOnDisk).then(|| {
+            Button::new("note-reload")
+                .outline()
+                .xsmall()
+                .label("Load the file")
+                .on_click(cx.listener(|doc, _, window, cx| doc.reload(window, cx)))
+        });
+        h_flex()
+            .flex_none()
+            .px_3()
+            .py_1()
+            .gap_2()
+            .items_center()
+            .bg(warning.opacity(0.18))
+            .text_xs()
+            .child(div().flex_1().min_w_0().child(text))
+            .children(reload)
+            .child(
+                Button::new("note-keep")
+                    .outline()
+                    .xsmall()
+                    .label(keep)
+                    .on_click(cx.listener(|doc, _, _, cx| doc.save(true, cx))),
+            )
+    }
+
+    fn render_message(&self, text: impl Into<SharedString>, cx: &App) -> AnyElement {
+        div()
+            .size_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .p_4()
+            .text_sm()
+            .text_color(cx.theme().muted_foreground)
+            .child(text.into())
+            .into_any_element()
+    }
+
+    fn render_preview(&self, cx: &mut Context<Self>) -> AnyElement {
+        let text = self.editor.read(cx).value();
+        if text.trim().is_empty() {
+            return self.render_message("This note is empty. Press Ctrl+E to write.", cx);
+        }
+        let content = if self.markdown {
+            let doc = cx.entity().downgrade();
+            // The id carries the path, so another note starts with fresh
+            // scroll and selection state.
+            TextView::markdown(SharedString::from(format!("note-preview-{}", self.rel)), text)
+                .selectable(true)
+                .on_task_toggle(move |event, window, cx| {
+                    let (marker, checked) = (event.marker_range(), event.checked());
+                    let _ = doc.update(cx, |doc, cx| doc.toggle_task(marker, checked, window, cx));
+                })
+                .into_any_element()
+        } else {
+            let mut lines = v_flex().w_full().text_sm();
+            for line in text.lines() {
+                // An empty line still takes a line's height.
+                lines = lines.child(div().min_h(px(20.)).child(line.to_string()));
+            }
+            lines.into_any_element()
+        };
+        div()
+            .id(SharedString::from(format!("note-scroll-{}", self.rel)))
+            .size_full()
+            .overflow_y_scroll()
+            .child(
+                div()
+                    .w_full()
+                    .max_w(px(ui::NOTE_MAX_WIDTH))
+                    .mx_auto()
+                    .px(px(ui::NOTE_PADDING_X))
+                    .py(px(ui::NOTE_PADDING_Y))
+                    .child(content),
+            )
+            .into_any_element()
+    }
+
+    fn render_editor(&self, cx: &mut Context<Self>) -> AnyElement {
+        let font = cx.theme().font_family.clone();
+        div()
+            .size_full()
+            .child(
+                div()
+                    .size_full()
+                    .max_w(px(ui::NOTE_MAX_WIDTH))
+                    .mx_auto()
+                    .px(px(ui::NOTE_PADDING_X - ui::NOTE_EDITOR_INSET))
+                    .child(
+                        Editor::new(&self.editor)
+                            .appearance(false)
+                            .bordered(false)
+                            .h(relative(1.))
+                            // Prose, not code: the text font, a little larger.
+                            .font_family(font)
+                            .text_size(px(ui::NOTE_TEXT_SIZE)),
+                    ),
+            )
+            .into_any_element()
+    }
+}
+
+impl Render for NoteDoc {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let muted = cx.theme().muted_foreground;
+        let danger = cx.theme().danger;
+        let body = match &self.load {
+            LoadState::Loading => self.render_message("Loading...", cx),
+            LoadState::Failed(reason) => self.render_message(reason.clone(), cx),
+            LoadState::Ready => match self.mode {
+                NoteMode::Edit => self.render_editor(cx),
+                NoteMode::Preview => self.render_preview(cx),
+            },
+        };
+        let trouble = self.trouble.map(|trouble| self.render_trouble(trouble, cx).into_any_element());
+        let error = self.save_error.clone().map(|reason| {
+            div()
+                .flex_none()
+                .px_3()
+                .py_1()
+                .text_xs()
+                .text_color(danger)
+                .child(format!("Could not save: {reason}. Your text is kept here; it is tried again on the next edit."))
+        });
+        v_flex()
+            .size_full()
+            // Where the note is and whether it is saved: one quiet line.
+            .child(
+                h_flex()
+                    .flex_none()
+                    .h(px(ui::NOTE_HEADER_HEIGHT))
+                    .px_3()
+                    .gap_2()
+                    .items_center()
+                    .text_xs()
+                    .text_color(muted)
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .child(self.rel.clone()),
+                    )
+                    .child(div().flex_none().child(self.status())),
+            )
+            .children(trouble)
+            .children(error)
+            .child(div().flex_1().min_h_0().child(body))
+    }
+}
+
+struct OpenNote {
+    doc: Entity<NoteDoc>,
+    /// Redraws the shell when the note changes (its tab shows unsaved text).
+    _observe: Subscription,
+}
+
+/// The open notes of every Notes pane.
+pub(super) struct Notes {
+    writer: Rc<NoteWriter>,
+    /// The tabs of each Notes pane, by (section id, pane id).
+    tabs: HashMap<(u32, u32), TabSet>,
+    /// The tabs that hold a note, by (section id, pane id, tab id).
+    docs: HashMap<(u32, u32, usize), OpenNote>,
+}
+
+impl Notes {
+    pub(super) fn new() -> Self {
+        Self {
+            writer: Rc::new(NoteWriter::spawn()),
+            tabs: HashMap::new(),
+            docs: HashMap::new(),
+        }
+    }
+}
+
+impl Shell {
+    /// Keeps the tabs in step with the panes: every Notes pane has tabs,
+    /// from one empty tab on, and a note whose pane or tab is gone is saved
+    /// and closed. Called at the start of a frame.
+    pub(super) fn sync_notes(&mut self, cx: &mut Context<Self>) {
+        let panes: HashSet<(u32, u32)> = self
+            .sections
+            .items()
+            .iter()
+            .flat_map(|section| {
+                let id = section.id;
+                section
+                    .panes
+                    .leaf_ids()
+                    .into_iter()
+                    .filter(|pane| section.panes.kind_of(*pane) == Some(PaneKind::Notes))
+                    .map(move |pane| (id, pane))
+            })
+            .collect();
+        self.notes.tabs.retain(|key, _| panes.contains(key));
+        for key in &panes {
+            self.notes.tabs.entry(*key).or_default();
+        }
+        let gone: Vec<(u32, u32, usize)> = self
+            .notes
+            .docs
+            .keys()
+            .filter(|key| {
+                !self
+                    .notes
+                    .tabs
+                    .get(&(key.0, key.1))
+                    .is_some_and(|tabs| tabs.contains(key.2))
+            })
+            .copied()
+            .collect();
+        for key in gone {
+            if let Some(open) = self.notes.docs.remove(&key) {
+                open.doc.update(cx, |doc, cx| doc.close(cx));
+            }
+        }
+    }
+
+    /// Before quitting: every note's unsaved text is written, and the
+    /// writer is waited for.
+    pub(super) fn flush_notes(&mut self, cx: &mut Context<Self>) {
+        for open in self.notes.docs.values() {
+            open.doc.update(cx, |doc, cx| doc.save(false, cx));
+        }
+        if !self.notes.writer.flush() {
+            eprintln!("the note writer did not finish before quitting");
+        }
+    }
+
+    /// The tabs of a Notes pane, left to right, for its strip.
+    pub(super) fn note_tabs(&self, section: u32, pane: u32, cx: &App) -> Option<Vec<PageTab>> {
+        let tabs = self.notes.tabs.get(&(section, pane))?;
+        let pages = tabs
+            .ids()
+            .iter()
+            .map(|id| {
+                let title = match self.notes.docs.get(&(section, pane, *id)) {
+                    Some(open) => {
+                        let doc = open.doc.read(cx);
+                        // A dot while there is text the file does not hold.
+                        if doc.is_dirty() {
+                            format!("\u{25CF} {}", doc.title())
+                        } else {
+                            doc.title()
+                        }
+                    }
+                    None => EMPTY_TAB_TITLE.to_string(),
+                };
+                PageTab {
+                    id: *id,
+                    title: title.into(),
+                    active: *id == tabs.active(),
+                }
+            })
+            .collect();
+        Some(pages)
+    }
+
+    /// The note a Notes pane shows (its showing tab), as its body. `None`
+    /// for an empty tab.
+    pub(super) fn note_view(&self, section: u32, pane: u32) -> Option<AnyElement> {
+        let doc = self.showing_note(section, pane)?;
+        Some(doc.into_any_element())
+    }
+
+    fn showing_note(&self, section: u32, pane: u32) -> Option<Entity<NoteDoc>> {
+        let tab = self.notes.tabs.get(&(section, pane))?.active();
+        Some(self.notes.docs.get(&(section, pane, tab))?.doc.clone())
+    }
+
+    /// The note of the focused pane, if that is a Notes pane showing one.
+    fn focused_note(&self) -> Option<Entity<NoteDoc>> {
+        let active = self.sections.active();
+        self.showing_note(active.id, active.panes.focused())
+    }
+
+    /// The mode of the note a pane shows, for its strip's switch.
+    pub(super) fn note_mode(&self, section: u32, pane: u32, cx: &App) -> Option<NoteMode> {
+        Some(self.showing_note(section, pane)?.read(cx).mode())
+    }
+
+    pub(super) fn toggle_note_mode_in(
+        &mut self,
+        section: u32,
+        pane: u32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(doc) = self.showing_note(section, pane) {
+            doc.update(cx, |doc, cx| doc.toggle_mode(window, cx));
+            cx.notify();
+        }
+    }
+
+    /// Ctrl+E: the focused note between its source and its preview.
+    pub fn toggle_note_mode(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let active = self.sections.active();
+        let (section, pane) = (active.id, active.panes.focused());
+        self.toggle_note_mode_in(section, pane, window, cx);
+    }
+
+    /// Ctrl+S: the focused note is written now.
+    pub fn save_note(&mut self, cx: &mut Context<Self>) {
+        if let Some(doc) = self.focused_note() {
+            doc.update(cx, |doc, cx| doc.save(false, cx));
+        }
+    }
+
+    /// The Notes pane a note opens in: the focused pane if it is one, else
+    /// the section's first, else a new one.
+    fn notes_pane(&mut self, cx: &mut Context<Self>) -> (u32, u32) {
+        let find = |shell: &Self| {
+            let active = shell.sections.active();
+            let focused = active.panes.focused();
+            let is_notes = |pane: &u32| active.panes.kind_of(*pane) == Some(PaneKind::Notes);
+            is_notes(&focused)
+                .then_some(focused)
+                .or_else(|| active.panes.leaf_ids().into_iter().find(is_notes))
+        };
+        let pane = match find(self) {
+            Some(pane) => pane,
+            None => {
+                self.open(PaneKind::Notes, cx);
+                find(self).unwrap_or_else(|| self.sections.active().panes.focused())
+            }
+        };
+        let active = self.sections.active_mut();
+        active.panes.focus(pane);
+        (active.id, pane)
+    }
+
+    /// Shows the note at `rel` (inside the open folder) in a Notes pane:
+    /// its tab if it is open there, else the pane's empty tab, else a new
+    /// tab.
+    pub fn open_note(&mut self, rel: String, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(folder) = self.file_tree.read(cx).folder().map(str::to_string) else {
+            return;
+        };
+        let (section, pane) = self.notes_pane(cx);
+        let tabs = self.notes.tabs.entry((section, pane)).or_default();
+        let open_already = tabs.ids().iter().copied().find(|tab| {
+            self.notes
+                .docs
+                .get(&(section, pane, *tab))
+                .is_some_and(|open| open.doc.read(cx).rel() == rel)
+        });
+        if let Some(tab) = open_already {
+            tabs.activate(tab);
+            cx.notify();
+            return;
+        }
+        let showing = tabs.active();
+        let tab = if self.notes.docs.contains_key(&(section, pane, showing)) {
+            // A pane full of tabs shows the note in place of the showing one.
+            tabs.add().unwrap_or(showing)
+        } else {
+            showing
+        };
+        if let Some(replaced) = self.notes.docs.remove(&(section, pane, tab)) {
+            replaced.doc.update(cx, |doc, cx| doc.close(cx));
+        }
+        let writer = self.notes.writer.clone();
+        let doc = cx.new(|cx| NoteDoc::new(&folder, &rel, writer, window, cx));
+        let observe = cx.observe(&doc, |_, _, cx| cx.notify());
+        self.notes.docs.insert(
+            (section, pane, tab),
+            OpenNote {
+                doc,
+                _observe: observe,
+            },
+        );
+        cx.notify();
+    }
+
+    /// Ctrl+N: a new, empty note beside the focused one (or in the folder's
+    /// root), open and ready to write in.
+    pub fn new_note(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(folder) = self.file_tree.read(cx).folder().map(str::to_string) else {
+            overlays::notify_info("Open a folder first.".to_string(), window, cx);
+            return;
+        };
+        let beside = self
+            .focused_note()
+            .and_then(|doc| doc.read(cx).rel().rsplit_once('/').map(|(dir, _)| dir.to_string()));
+        let dir = match &beside {
+            Some(dir) => std::path::Path::new(&folder).join(dir),
+            None => PathBuf::from(&folder),
+        };
+        // The first free name; `create_new` never replaces a file.
+        let created = (0..1000).find_map(|n| {
+            let name = if n == 0 {
+                "Untitled.md".to_string()
+            } else {
+                format!("Untitled {n}.md")
+            };
+            match std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(dir.join(&name))
+            {
+                Ok(_) => Some(Ok(name)),
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => None,
+                Err(error) => Some(Err(error)),
+            }
+        });
+        match created {
+            Some(Ok(name)) => {
+                let rel = match &beside {
+                    Some(dir) => format!("{dir}/{name}"),
+                    None => name,
+                };
+                self.open_note(rel, window, cx);
+            }
+            Some(Err(error)) => {
+                overlays::notify_error(format!("Could not create a note: {}", error.kind()), window, cx);
+            }
+            None => {}
+        }
+    }
+
+    /// The + of a Notes pane's strip: an empty tab, showing.
+    pub(super) fn new_note_tab(&mut self, section: u32, pane: u32, cx: &mut Context<Self>) {
+        if let Some(tabs) = self.notes.tabs.get_mut(&(section, pane)) {
+            if tabs.add().is_some() {
+                cx.notify();
+            }
+        }
+    }
+
+    pub(super) fn activate_note_tab(&mut self, section: u32, pane: u32, tab: usize, cx: &mut Context<Self>) {
+        if let Some(tabs) = self.notes.tabs.get_mut(&(section, pane)) {
+            if tabs.active() != tab && tabs.activate(tab) {
+                cx.notify();
+            }
+        }
+    }
+
+    /// Closes a tab; its note is saved first. Closing the only tab closes
+    /// the pane.
+    pub(super) fn close_note_tab(&mut self, section: u32, pane: u32, tab: usize, cx: &mut Context<Self>) {
+        let closed = self
+            .notes
+            .tabs
+            .get_mut(&(section, pane))
+            .map_or(Closed::Unknown, |tabs| tabs.close(tab));
+        match closed {
+            Closed::Tab => {
+                if let Some(open) = self.notes.docs.remove(&(section, pane, tab)) {
+                    open.doc.update(cx, |doc, cx| doc.close(cx));
+                }
+                cx.notify();
+            }
+            // The pane goes; `sync_notes` saves and closes its note.
+            Closed::Last => self.close_pane(section, pane, cx),
+            Closed::Unknown => {}
+        }
+    }
+
+    /// Ctrl+W in a Notes pane with several tabs closes the showing tab.
+    /// False when the focused pane has no tab to close.
+    pub(super) fn close_focused_note_tab(&mut self, cx: &mut Context<Self>) -> bool {
+        let active = self.sections.active();
+        let (section, pane) = (active.id, active.panes.focused());
+        match self.notes.tabs.get(&(section, pane)) {
+            Some(tabs) if tabs.len() > 1 => {
+                let tab = tabs.active();
+                self.close_note_tab(section, pane, tab, cx);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Two panes swapped what they show: their notes go with it.
+    pub(super) fn swap_notes(&mut self, section: u32, a: u32, b: u32) {
+        let other = |pane: u32| if pane == a { b } else { a };
+        let keys: Vec<(u32, u32, usize)> = self
+            .notes
+            .docs
+            .keys()
+            .filter(|key| key.0 == section && (key.1 == a || key.1 == b))
+            .copied()
+            .collect();
+        let moved: Vec<_> = keys
+            .into_iter()
+            .filter_map(|key| Some((key, self.notes.docs.remove(&key)?)))
+            .collect();
+        for ((_, pane, tab), open) in moved {
+            self.notes.docs.insert((section, other(pane), tab), open);
+        }
+        let first = self.notes.tabs.remove(&(section, a));
+        let second = self.notes.tabs.remove(&(section, b));
+        if let Some(tabs) = first {
+            self.notes.tabs.insert((section, b), tabs);
+        }
+        if let Some(tabs) = second {
+            self.notes.tabs.insert((section, a), tabs);
+        }
+    }
+
+    /// The switch between a note's source and its preview, in the strip.
+    pub(super) fn render_note_mode_toggle(
+        &self,
+        section: u32,
+        pane: u32,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let mode = self.note_mode(section, pane, cx)?;
+        // Shows what a press switches to.
+        let (icon, tip) = match mode {
+            NoteMode::Edit => ("icons/book-open.svg", "Show preview (Ctrl+E)"),
+            NoteMode::Preview => ("icons/pencil.svg", "Edit (Ctrl+E)"),
+        };
+        Some(
+            div()
+                .flex_none()
+                .h_full()
+                .flex()
+                .items_center()
+                // The strip's press focuses the pane; the button only toggles.
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .child(
+                    Button::new(SharedString::from(format!("note-mode-{section}-{pane}")))
+                        .ghost()
+                        .xsmall()
+                        .icon(gpui_kit::component::Icon::default().path(icon))
+                        .tooltip(tip)
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.focus_pane(section, pane, cx);
+                            this.toggle_note_mode_in(section, pane, window, cx);
+                        })),
+                )
+                .into_any_element(),
+        )
+    }
+}

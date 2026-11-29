@@ -8,7 +8,6 @@ use gpui_kit::component::{
     ActiveTheme as _, Icon, Sizable as _,
     button::Button,
     h_flex,
-    text::TextView,
     v_flex,
 };
 use gpui_kit::*;
@@ -17,15 +16,13 @@ use crate::branding::APP_NAME;
 use crate::docks::{PanelSketch, PanelSpec};
 use crate::panes::PaneKind;
 use crate::ui;
-use crate::viewer::{self, Content, FileKind, OpenedFile};
+use crate::viewer::{self, FileKind, OpenedFile};
 
 /// What the panes show beyond their kind.
 #[derive(Clone, Copy)]
 pub struct ViewState<'a> {
     /// Whether Notes panes show the graph instead of the note.
     pub notes_graph: bool,
-    /// The text file Notes panes show.
-    pub note: Option<&'a OpenedFile>,
     /// The other file Preview panes show.
     pub preview: Option<&'a OpenedFile>,
 }
@@ -200,100 +197,42 @@ fn note_line(text: impl Into<SharedString>, cx: &App) -> Div {
         .child(text.into())
 }
 
-/// The note fills the pane; the graph takes its place while it is switched
-/// on from the pane's tab strip. A text file opened in the tree is the note;
-/// until one is opened the pane sketches the editor.
+/// A Notes pane with no note open: what to do next. The graph takes its
+/// place while it is switched on from the pane's tab strip. An open note
+/// is drawn by the shell (`shell/notes.rs`), not here.
 fn notes(state: ViewState, cx: &App) -> AnyElement {
-    let file = state.note;
-    let head = match file {
-        Some(file) => file_heading(file, cx),
-        None => heading(
-            "Notes",
-            "Open a Markdown or text file from the tree; the graph is a switch away",
-            cx,
-        ),
-    };
-    let body = if state.notes_graph {
-        slot("Graph view", cx).flex_1().w_full().into_any_element()
-    } else if let Some(file) = file {
-        note_body(file, cx)
-    } else {
-        let mut lines = v_flex().gap_2().w_full();
-        for _ in 0..9 {
-            lines = lines.child(text_line(cx));
-        }
-        v_flex()
-            .flex_1()
-            .w_full()
+    if state.notes_graph {
+        return page()
+            .child(heading("Graph", "How the notes link to each other", cx))
+            .child(slot("Graph view", cx).flex_1().w_full())
+            .into_any_element();
+    }
+    let muted = cx.theme().muted_foreground;
+    let hint = |keys: &'static str, text: &'static str| {
+        h_flex()
             .gap_3()
-            .p_3()
-            .rounded(px(12.))
-            .border_1()
-            .border_color(cx.theme().border)
+            .items_center()
             .child(
                 div()
-                    .text_sm()
-                    .font_weight(FontWeight::MEDIUM)
-                    .child("Markdown editor"),
+                    .w(px(96.))
+                    .flex_none()
+                    .text_xs()
+                    .text_color(muted)
+                    .child(keys),
             )
-            .child(lines)
-            .into_any_element()
+            .child(div().text_sm().child(text))
     };
-    page().child(head).child(body).into_any_element()
-}
-
-/// The opened text file: Markdown rendered, other text as written.
-fn note_body(file: &OpenedFile, cx: &App) -> AnyElement {
-    let text = match &file.content {
-        Content::Text(text) => text,
-        Content::Loading => return note_line("Loading…", cx).into_any_element(),
-        Content::TooLarge(bytes) => {
-            return note_line(
-                format!(
-                    "This file is {}; text bigger than {} is not opened here.",
-                    viewer::format_size(*bytes),
-                    viewer::format_size(viewer::MAX_TEXT_BYTES)
-                ),
-                cx,
-            )
-            .into_any_element();
-        }
-        Content::Failed(reason) => {
-            return note_line(format!("Could not read the file: {reason}"), cx).into_any_element();
-        }
-        Content::None => return note_line("Nothing to show.", cx).into_any_element(),
-    };
-    if text.trim().is_empty() {
-        return note_line("This file is empty.", cx).into_any_element();
-    }
-    // The id carries the path, so another file starts with fresh scroll
-    // and selection state.
-    let content = if file.kind == FileKind::Markdown {
-        TextView::markdown(
-            SharedString::from(format!("note-{}", file.rel)),
-            SharedString::from(text.clone()),
+    page()
+        .child(heading("Notes", "No note is open in this tab", cx))
+        .child(
+            v_flex()
+                .gap_2()
+                .pt_2()
+                .child(hint("Click a file", "Open a Markdown or text file from the file tree"))
+                .child(hint("Ctrl+N", "Create a note"))
+                .child(hint("Ctrl+E", "Switch a note between editing and its preview"))
+                .child(hint("Ctrl+G", "Show the graph")),
         )
-        .selectable(true)
-        .into_any_element()
-    } else {
-        let mut lines = v_flex().w_full().text_sm();
-        for line in text.lines() {
-            // An empty line still takes a line's height.
-            lines = lines.child(div().min_h(px(20.)).child(line.to_string()));
-        }
-        lines.into_any_element()
-    };
-    div()
-        .id(SharedString::from(format!("note-scroll-{}", file.rel)))
-        .flex_1()
-        .min_h_0()
-        .w_full()
-        .p_3()
-        .rounded(px(12.))
-        .border_1()
-        .border_color(cx.theme().border)
-        .overflow_y_scroll()
-        .child(content)
         .into_any_element()
 }
 

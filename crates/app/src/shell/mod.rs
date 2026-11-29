@@ -18,6 +18,7 @@ mod developer;
 mod dock_view;
 mod file_tree;
 mod nav_rail;
+mod notes;
 mod overlays;
 mod saving;
 mod section_row;
@@ -72,6 +73,8 @@ pub struct Shell {
     sections_fill: bool,
     /// The bottom and right docks; the same in every section.
     docks: Docks,
+    /// The open notes of Notes panes.
+    notes: notes::Notes,
     /// The embedded browsers of Browser and SNS Columns panes.
     web: browser::Web,
     /// The SNS columns: which sites, in what order; saved.
@@ -143,9 +146,9 @@ impl Shell {
         let mut subscriptions = vec![cx.subscribe_in(
             &file_tree,
             window,
-            |shell, _, event: &FileTreeEvent, _, cx| {
+            |shell, _, event: &FileTreeEvent, window, cx| {
                 match event {
-                    FileTreeEvent::OpenFile(path) => shell.open_file(path.to_string(), cx),
+                    FileTreeEvent::OpenFile(path) => shell.open_file(path.to_string(), window, cx),
                     FileTreeEvent::FolderChanged => {
                         // The tree also reports the folder it has just
                         // finished listing; a file opened from that same
@@ -163,9 +166,16 @@ impl Shell {
         if saver.is_some() {
             subscriptions.extend(saving::watch(window, cx));
         }
+        // Whatever the run saves of its layout, notes are the user's files:
+        // unsaved text is written before the app goes.
+        subscriptions.push(cx.on_app_quit(|shell, cx| {
+            shell.flush_notes(cx);
+            async {}
+        }));
 
         let web = browser::Web::new(scratch_profile, cx);
         let mut shell = Self {
+            notes: notes::Notes::new(),
             web,
             social,
             social_selected: None,
@@ -228,16 +238,19 @@ impl Shell {
         cx.notify();
     }
 
-    /// Shows the file at `rel` in the open folder: text in a Notes pane,
-    /// anything else in a Preview pane. A pane of that kind in the active
-    /// section is reused; otherwise one opens.
-    pub fn open_file(&mut self, rel: String, cx: &mut Context<Self>) {
+    /// Shows the file at `rel` in the open folder: text as a note in a
+    /// Notes pane, anything else in a Preview pane. A pane of that kind in
+    /// the active section is reused; otherwise one opens.
+    pub fn open_file(&mut self, rel: String, window: &mut Window, cx: &mut Context<Self>) {
         let Some(folder) = self.file_tree.read(cx).folder().map(str::to_string) else {
             return;
         };
         let file = OpenedFile::new(&folder, &rel);
         let (path, kind) = (file.abs.clone(), file.kind);
-        self.opened_file = Some(rel);
+        self.opened_file = Some(rel.clone());
+        if kind.is_text() {
+            return self.open_note(rel, window, cx);
+        }
         self.opened.set(file);
 
         let target = kind.pane();
@@ -274,7 +287,7 @@ impl Shell {
     /// Closes the focused pane; a Browser pane with several tabs loses its
     /// showing tab first.
     pub fn close_focused(&mut self, cx: &mut Context<Self>) {
-        if self.close_focused_tab(cx) {
+        if self.close_focused_tab(cx) || self.close_focused_note_tab(cx) {
             return;
         }
         let panes = &mut self.sections.active_mut().panes;
@@ -453,6 +466,7 @@ impl Shell {
         let active = self.sections.active_mut();
         if active.id == section && active.panes.swap(drag.pane, pane) {
             self.swap_browsers(section, drag.pane, pane);
+            self.swap_notes(section, drag.pane, pane);
             cx.notify();
         }
     }
@@ -483,6 +497,7 @@ impl Shell {
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_split_states(cx);
+        self.sync_notes(cx);
         self.sync_browsers(window, cx);
         // Every change notifies, so each one passes here; split and file
         // tree sizes from the last frame's layout are in by now.

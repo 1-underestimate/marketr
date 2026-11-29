@@ -31,6 +31,12 @@ pub enum Command {
     ToggleNavigation,
     /// Swaps Notes panes between the editor and the graph.
     ToggleNotesGraph,
+    /// A new, empty note, open and ready to write in.
+    NewNote,
+    /// The focused note between its Markdown source and its preview.
+    ToggleNoteMode,
+    /// Writes the focused note now (it is also saved by itself).
+    SaveNote,
     /// Switches the section chips between stretched and compact.
     ToggleSectionFill,
     ToggleDock(DockSide),
@@ -97,6 +103,9 @@ impl Command {
             Command::ToggleFileTree,
             Command::ToggleNavigation,
             Command::ToggleNotesGraph,
+            Command::NewNote,
+            Command::ToggleNoteMode,
+            Command::SaveNote,
             Command::ToggleSectionFill,
         ]);
         all.extend(DockSide::ALL.map(Command::ToggleDock));
@@ -151,6 +160,9 @@ impl Command {
             Command::ToggleFileTree => "view.toggle-file-tree".into(),
             Command::ToggleNavigation => "view.toggle-navigation".into(),
             Command::ToggleNotesGraph => "notes.toggle-graph".into(),
+            Command::NewNote => "notes.new".into(),
+            Command::ToggleNoteMode => "notes.toggle-preview".into(),
+            Command::SaveNote => "notes.save".into(),
             Command::ToggleSectionFill => "view.toggle-section-fill".into(),
             Command::ToggleDock(side) => format!("dock.toggle.{}", side.id()),
             Command::ShowPanel(panel) => format!("dock.show.{panel}"),
@@ -185,6 +197,7 @@ impl Command {
             | Command::ToggleNotesGraph
             | Command::ToggleSectionFill => "View",
             Command::CommandPalette => "View",
+            Command::NewNote | Command::ToggleNoteMode | Command::SaveNote => "Notes",
             Command::ClosePane => "Pane",
             Command::NewBrowserTab => "Browser",
             Command::AddColumn(_) => "Social",
@@ -222,6 +235,9 @@ impl Command {
             Command::ToggleNavigation if labels.nav_expanded => "Collapse Navigation".into(),
             Command::ToggleNavigation => "Expand Navigation".into(),
             Command::ToggleNotesGraph => "Toggle Graph View".into(),
+            Command::NewNote => "New Note".into(),
+            Command::ToggleNoteMode => "Toggle Edit or Preview".into(),
+            Command::SaveNote => "Save Note".into(),
             Command::ToggleSectionFill => "Stretch or Compact Sections".into(),
             Command::ToggleDock(side) => format!("Toggle {}", side.title()),
             Command::ShowPanel(id) => match docks::panel(id) {
@@ -276,6 +292,9 @@ impl Command {
             Command::NewBrowserTab => Some("ctrl-t"),
             Command::ToggleFileTree => Some("ctrl-b"),
             Command::ToggleNotesGraph => Some("ctrl-g"),
+            Command::NewNote => Some("ctrl-n"),
+            Command::ToggleNoteMode => Some("ctrl-e"),
+            Command::SaveNote => Some("ctrl-s"),
             Command::ToggleDock(DockSide::Bottom) => Some("ctrl-j"),
             Command::ToggleDock(DockSide::Right) => Some("ctrl-alt-b"),
             Command::NextSection => Some("ctrl-tab"),
@@ -324,6 +343,9 @@ impl Command {
             Command::ToggleFileTree => "icons/folder-tree.svg",
             Command::ToggleNavigation => "icons/panel-left-open.svg",
             Command::ToggleNotesGraph => "icons/waypoints.svg",
+            Command::NewNote => "icons/file-pen.svg",
+            Command::ToggleNoteMode => "icons/book-open.svg",
+            Command::SaveNote => "icons/save.svg",
             Command::ToggleSectionFill => "icons/stretch-horizontal.svg",
             Command::ToggleDock(side) => side.icon_path(),
             Command::ShowPanel(id) => docks::panel(id).map_or("icons/layers.svg", |p| p.icon),
@@ -402,6 +424,7 @@ pub fn menus() -> Vec<MenuSpec> {
         c(ToggleFileTree),
         c(ToggleNavigation),
         c(ToggleNotesGraph),
+        c(ToggleNoteMode),
         c(ToggleSectionFill),
         c(ToggleDock(DockSide::Bottom)),
         c(ToggleDock(DockSide::Right)),
@@ -429,6 +452,9 @@ pub fn menus() -> Vec<MenuSpec> {
             "File",
             vec![
                 c(OpenFolder),
+                Separator,
+                c(NewNote),
+                c(SaveNote),
                 Separator,
                 c(NewFile),
                 c(NewFolder),
@@ -489,6 +515,9 @@ mod tests {
         assert_eq!(Command::ShowPanel("ai").id(), "dock.show.ai");
         assert_eq!(Command::AddColumn("x").id(), "social.add-column.x");
         assert_eq!(Command::NewBrowserTab.id(), "browser.new-tab");
+        assert_eq!(Command::NewNote.id(), "notes.new");
+        assert_eq!(Command::ToggleNoteMode.key(), Some("ctrl-e"));
+        assert_eq!(Command::SaveNote.key(), Some("ctrl-s"));
         for command in Command::all() {
             assert_eq!(Command::from_id(&command.id()), Some(command));
         }

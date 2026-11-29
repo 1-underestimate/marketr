@@ -41,6 +41,17 @@ pub const STATUS_MARK_PADDING_X: f32 = 6.;
 /// Narrowest an SNS column gets: about a phone's width, so each site
 /// keeps its phone layout. Columns that do not fit are a tab away.
 pub const SOCIAL_COLUMN_MIN_WIDTH: f32 = 340.;
+/// Widest a note's text gets: a readable line however wide the pane is.
+pub const NOTE_MAX_WIDTH: f32 = 820.;
+/// Space left and right of a note's text, and above and below its preview.
+pub const NOTE_PADDING_X: f32 = 28.;
+pub const NOTE_PADDING_Y: f32 = 18.;
+/// The editor's own padding, taken off so source and preview line up.
+pub const NOTE_EDITOR_INSET: f32 = 28.;
+/// Size of a note's source text.
+pub const NOTE_TEXT_SIZE: f32 = 15.;
+/// Height of the line above a note with its path and whether it is saved.
+pub const NOTE_HEADER_HEIGHT: f32 = 26.;
 /// Height of a column's header in the SNS Columns pane.
 pub const SOCIAL_HEADER_HEIGHT: f32 = 30.;
 pub const SOCIAL_HEADER_PADDING_X: f32 = 10.;
