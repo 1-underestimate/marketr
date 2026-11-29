@@ -44,6 +44,7 @@
 - 開発中は、リポジトリ直下の `Dummy-project/` をワークスペースとして開いた前提で作業と確認をする。ユーザーが動画や写真を入れてある。中身は Git に入れない（`.gitignore` 済み）。
 - アプリ名は仮称（Marktr）で、後で変える。表示名と識別子（productName、bundle identifier、ウィンドウタイトルなど）は設定の 1 か所から読み、コードや UI に直書きしない。
 - SNS 連携が必要になったら Typefully / Postiz / Buffer、画像・動画は Remotion / ffmpeg に任せる。
+- 玄人向けの強い機能は Developer mode（既定で OFF）の中に足す。ON にするときに、起きうること（規約違反や凍結の恐れなど）を画面で説明する。外部ツール（例: `xsh`）は同梱せず、ユーザーが自分で入れたものを呼ぶ。Developer mode の中でも禁止事項は生きている。外す範囲はユーザーが決める。
 - AI パネルは Zed の AI と同じ考え方で作る。ユーザーが自分の API キーを入れ、OpenAI 互換の API（OpenRouter など、ローカルの Ollama も含む）か Claude Code を選ぶ。キーは OS の資格情報ストアに置く。開発側ではキーを追加せず、実際の API も呼ばない（テストは偽のプロバイダーで行う）。
 
 ## 検証
