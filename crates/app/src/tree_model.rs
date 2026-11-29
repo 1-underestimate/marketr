@@ -776,6 +776,7 @@ pub fn error_text(error: &FsError) -> String {
         FsError::InvalidOperation { path, reason } => {
             format!("{}: {reason}.", quoted(path))
         }
+        FsError::Conflict(path) => format!("{} changed on disk.", quoted(path)),
         FsError::Io { path, source } => match source.kind() {
             io::ErrorKind::PermissionDenied => {
                 format!("No permission for {}.", quoted(path))

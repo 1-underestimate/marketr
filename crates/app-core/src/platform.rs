@@ -217,6 +217,62 @@ pub(crate) fn rename_noreplace(from: &Path, to: &Path) -> io::Result<()> {
     }
 }
 
+/// Replaces `to` with the file `from` in one step (same folder): readers
+/// see the old or the new file, never a partial one.
+///
+/// Windows: `MoveFileExW` with `MOVEFILE_REPLACE_EXISTING` and
+/// `MOVEFILE_WRITE_THROUGH` (returns once the rename is on disk). Virus
+/// scanners and indexers briefly open new files without sharing access, so
+/// "access denied" and sharing violations are retried for about 150ms.
+#[cfg(windows)]
+pub(crate) fn replace_file(from: &Path, to: &Path) -> io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use std::time::Duration;
+    use windows_sys::Win32::Storage::FileSystem::{
+        MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH, MoveFileExW,
+    };
+    // ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION.
+    const TRANSIENT: [i32; 3] = [5, 32, 33];
+    const RETRIES: u64 = 5;
+
+    let wide = |p: &Path| -> Vec<u16> { p.as_os_str().encode_wide().chain(Some(0)).collect() };
+    let (from_w, to_w) = (wide(from), wide(to));
+    let mut attempt = 0;
+    loop {
+        // SAFETY: both buffers are NUL-terminated UTF-16 and outlive the call.
+        let ok = unsafe {
+            MoveFileExW(
+                from_w.as_ptr(),
+                to_w.as_ptr(),
+                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+            )
+        };
+        if ok != 0 {
+            return Ok(());
+        }
+        let err = io::Error::last_os_error();
+        let transient = err.raw_os_error().is_some_and(|c| TRANSIENT.contains(&c));
+        if !transient || attempt == RETRIES {
+            return Err(err);
+        }
+        attempt += 1;
+        std::thread::sleep(Duration::from_millis(10 * attempt));
+    }
+}
+
+/// `rename` replaces atomically; the folder is synced so the new name is
+/// on disk too (best effort: not every file system supports it).
+#[cfg(not(windows))]
+pub(crate) fn replace_file(from: &Path, to: &Path) -> io::Result<()> {
+    fs::rename(from, to)?;
+    if let Some(dir) = to.parent()
+        && let Ok(dir) = fs::File::open(dir)
+    {
+        let _ = dir.sync_all();
+    }
+    Ok(())
+}
+
 /// Check-then-rename. A case-only rename of the same file is allowed (it
 /// "exists" on case-insensitive file systems such as APFS).
 #[cfg(not(windows))]

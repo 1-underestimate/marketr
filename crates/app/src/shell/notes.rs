@@ -25,7 +25,7 @@ use gpui_kit::*;
 use super::Shell;
 use super::browser::PageTab;
 use super::overlays;
-use crate::note_io::{Format, LoadError, Loaded, NoteId, NoteWriter, OnDisk, Saved};
+use crate::note_io::{Format, LoadError, Loaded, NoteId, NotePath, NoteWriter, OnDisk, Saved};
 use crate::panes::PaneKind;
 use crate::persist::SavedNotes;
 use crate::tabs::{Closed, TabSet};
@@ -79,6 +79,8 @@ impl EventEmitter<NoteEvent> for NoteDoc {}
 /// One open note: its file, its editor and its saving.
 pub(super) struct NoteDoc {
     id: NoteId,
+    /// The open folder the note belongs to.
+    root: PathBuf,
     /// Path inside the open folder, with forward slashes.
     rel: String,
     name: String,
@@ -127,7 +129,7 @@ impl NoteDoc {
                 loop {
                     cx.background_executor().timer(DISK_CHECK).await;
                     // Where the note is now: it may have been renamed.
-                    let Ok(path) = this.update(cx, |doc, _| doc.abs.clone()) else {
+                    let Ok(path) = this.update(cx, |doc, _| doc.place()) else {
                         break;
                     };
                     let Ok(state) = writer.check(id, path).await else {
@@ -142,6 +144,7 @@ impl NoteDoc {
         });
         let mut doc = Self {
             id,
+            root: PathBuf::from(folder),
             rel: rel.to_string(),
             markdown: viewer::classify(&name) == FileKind::Markdown,
             name,
@@ -165,6 +168,11 @@ impl NoteDoc {
 
     pub(super) fn rel(&self) -> &str {
         &self.rel
+    }
+
+    /// Where the note's file is, for the writer.
+    fn place(&self) -> NotePath {
+        NotePath::new(self.root.clone(), self.rel.clone())
     }
 
     /// The tab's name: the file name, without `.md`.
@@ -196,7 +204,7 @@ impl NoteDoc {
 
     /// Reads the file again and shows it, dropping unsaved text.
     fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let answer = self.writer.load(self.id, self.abs.clone());
+        let answer = self.writer.load(self.id, self.place());
         cx.spawn_in(window, async move |this, cx| {
             let Ok(loaded) = answer.await else {
                 return;
@@ -235,9 +243,8 @@ impl NoteDoc {
                     viewer::format_size(crate::note_io::MAX_NOTE_BYTES)
                 ));
             }
-            Err(LoadError::Failed(reason)) => {
-                self.load = LoadState::Failed(format!("Could not read the file: {reason}"));
-            }
+            // The reason is a sentence of its own (missing, not UTF-8...).
+            Err(LoadError::Failed(reason)) => self.load = LoadState::Failed(reason),
         }
         cx.notify();
     }
@@ -276,7 +283,7 @@ impl NoteDoc {
         }
         let revision = self.revision;
         let text = self.editor.read(cx).value().to_string();
-        let answer = self.writer.save(self.id, self.abs.clone(), text, self.format, force);
+        let answer = self.writer.save(self.id, self.place(), text, self.format, force);
         cx.spawn(async move |this, cx| {
             let Ok(saved) = answer.await else {
                 return;
@@ -343,11 +350,12 @@ impl NoteDoc {
     /// The note's file is at `rel` now (renamed or moved in the file
     /// tree): the note follows it and goes on saving there.
     fn relocate(&mut self, folder: &str, rel: &str, cx: &mut Context<Self>) {
+        self.root = PathBuf::from(folder);
         self.rel = rel.to_string();
         self.name = rel.rsplit('/').next().unwrap_or(rel).to_string();
         self.abs = std::path::Path::new(folder).join(rel);
         self.markdown = viewer::classify(&self.name) == FileKind::Markdown;
-        self.writer.adopt(self.id, self.abs.clone());
+        self.writer.adopt(self.id, self.place());
         self.trouble = None;
         if self.is_dirty() {
             self.save_later(cx);
@@ -541,7 +549,7 @@ impl Render for NoteDoc {
                 .py_1()
                 .text_xs()
                 .text_color(danger)
-                .child(format!("Could not save: {reason}. Your text is kept here; it is tried again on the next edit."))
+                .child(format!("Could not save. {reason} Your text is kept here; it is tried again on the next edit."))
         });
         v_flex()
             .size_full()

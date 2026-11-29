@@ -1,6 +1,6 @@
 [package]
 name = "app-core"
-description = "UI-independent workspace backend: lazy file tree listing, watching and confined file operations."
+description = "UI-independent workspace backend: lazy file tree listing, watching, confined file operations, safe text saves and the notes index."
 version.workspace = true
 edition.workspace = true
 publish.workspace = true

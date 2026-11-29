@@ -68,6 +68,11 @@ pub enum FsError {
     /// moving a folder into itself, ...).
     #[error("{reason}: {path}")]
     InvalidOperation { path: String, reason: &'static str },
+    /// The file changed on disk (or was deleted, or replaced by a folder)
+    /// since it was read; nothing was written. See
+    /// [`crate::Workspace::write_text`].
+    #[error("changed on disk since it was read: {0}")]
+    Conflict(String),
     /// Any other I/O failure.
     #[error("I/O error at {path}: {source}")]
     Io {

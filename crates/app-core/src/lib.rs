@@ -11,22 +11,35 @@
 //!   (a failed folder copy only removes what it created itself).
 //! - [`plain_path`] turns the verbatim Windows paths of [`Workspace::root`]
 //!   and [`Workspace::resolve`] into the form other programs accept.
+//! - [`Workspace::read_text`] and [`Workspace::write_text`] read and save
+//!   text files with their line endings and BOM, atomically, refusing to
+//!   overwrite a file that changed on disk ([`FsError::Conflict`]).
+//! - [`notes`]: Markdown notes and the [`Vault`] index over them (links,
+//!   backlinks, tags, graph, search), built by [`load_vault`].
 //!
 //! No GPUI or other UI dependency: the shell calls this from a background
 //! thread and renders the results.
 
 mod error;
 mod name;
+pub mod notes;
 mod path;
 mod platform;
 mod rules;
+mod text_file;
 mod watch;
 mod workspace;
 
 pub use error::{FsError, NameError, Result};
 pub use name::{copy_name, natural_cmp, validate_name};
+pub use notes::{
+    Backlink, Graph, GraphNode, Heading, Link, LinkKind, LoadControl, NodeKind, Note, ParsedNote,
+    Resolved, ResolvedLink, SearchHit, Snippet, SuggestField, Suggestion, Vault, load_vault,
+    load_vault_with, parse as parse_note,
+};
 pub use path::RelPath;
 pub use platform::plain_path;
+pub use text_file::{FileStamp, LineEnding, TextFile};
 pub use watch::{Changes, WatchConfig, WatchEvent, Watcher};
 pub use workspace::{Entry, EntryKind, Workspace};
 
@@ -38,6 +51,8 @@ mod tests {
     fn workspace_is_shareable_across_threads() {
         fn assert_send_sync<T: Send + Sync>() {}
         assert_send_sync::<Workspace>();
+        assert_send_sync::<Vault>();
+        assert_send_sync::<LoadControl>();
         fn assert_send<T: Send>() {}
         assert_send::<Watcher>();
     }

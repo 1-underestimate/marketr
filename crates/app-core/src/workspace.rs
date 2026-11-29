@@ -385,7 +385,7 @@ impl Workspace {
 
     /// Lexical `.git` check (cheap, and gives the right error for paths
     /// that do not exist). The resolved paths are checked again.
-    fn guard_git(&self, rel: &RelPath) -> Result<()> {
+    pub(crate) fn guard_git(&self, rel: &RelPath) -> Result<()> {
         if rel.touches_git() {
             Err(git_error(rel))
         } else {
@@ -443,7 +443,7 @@ impl Workspace {
     }
 
     /// Like [`Self::dir_abs`], and the path must be a folder.
-    fn existing_dir(&self, rel: &RelPath) -> Result<PathBuf> {
+    pub(crate) fn existing_dir(&self, rel: &RelPath) -> Result<PathBuf> {
         let abs = self.dir_abs(rel)?;
         let meta = fs::metadata(&abs).map_err(|e| FsError::from_io(rel.label(), e))?;
         if !meta.is_dir() {
@@ -452,7 +452,7 @@ impl Workspace {
         Ok(abs)
     }
 
-    fn disk_name(&self, abs: &Path, meta: &Metadata, rel: &RelPath) -> Result<String> {
+    pub(crate) fn disk_name(&self, abs: &Path, meta: &Metadata, rel: &RelPath) -> Result<String> {
         let name = platform::disk_name(abs, meta).map_err(|e| FsError::from_io(rel.label(), e))?;
         Ok(name
             .into_string()
@@ -492,11 +492,11 @@ impl Workspace {
     }
 }
 
-fn git_error(rel: &RelPath) -> FsError {
+pub(crate) fn git_error(rel: &RelPath) -> FsError {
     FsError::invalid(rel.label(), "not allowed inside .git")
 }
 
-fn check_name(name: &str) -> Result<()> {
+pub(crate) fn check_name(name: &str) -> Result<()> {
     validate_name(name).map_err(|reason| FsError::InvalidName {
         name: name.to_owned(),
         reason,
