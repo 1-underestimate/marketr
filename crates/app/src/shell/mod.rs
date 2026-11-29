@@ -46,7 +46,7 @@ use crate::persist::{Layout, SavedState, SavedWindow};
 use crate::sections::Sections;
 use crate::store::Saver;
 use crate::ui;
-use crate::viewer::{self, OpenedFile};
+use crate::viewer::{self, Opened, OpenedFile};
 use dock_view::DockDrag;
 use file_tree::{FileTree, FileTreeEvent, Origin};
 use overlays::Palette;
@@ -82,9 +82,9 @@ pub struct Shell {
     /// The file last opened in the tree, relative to its folder; shown in
     /// the status bar until there are viewers.
     opened_file: Option<String>,
-    /// That file with what its pane shows: text content for a Notes pane,
-    /// the file itself for a Preview pane.
-    opened: Option<OpenedFile>,
+    /// The files the panes show: a note for Notes panes and another file
+    /// for Preview panes.
+    opened: Opened,
     /// Where the window is, as last reported; saved with the layout.
     window_bounds: Option<SavedWindow>,
     /// Writes the layout; `None` with `--fresh`.
@@ -130,13 +130,9 @@ impl Shell {
                         // finished listing; a file opened from that same
                         // folder stays.
                         let folder = shell.file_tree.read(cx).folder().map(str::to_string);
-                        let kept = match (&shell.opened, folder) {
-                            (Some(opened), Some(folder)) => opened.abs.starts_with(&folder),
-                            _ => false,
-                        };
-                        if !kept {
+                        shell.opened.retain_under(folder.as_deref());
+                        if shell.opened == Opened::default() {
                             shell.opened_file = None;
-                            shell.opened = None;
                         }
                     }
                 }
@@ -161,7 +157,7 @@ impl Shell {
             app_menu_bar,
             file_tree,
             opened_file: None,
-            opened: None,
+            opened: Opened::default(),
             window_bounds: saving::read_window_bounds(window),
             saver,
             last_saved: None,
@@ -211,7 +207,7 @@ impl Shell {
         let file = OpenedFile::new(&folder, &rel);
         let (path, kind) = (file.abs.clone(), file.kind);
         self.opened_file = Some(rel);
-        self.opened = Some(file);
+        self.opened.set(file);
 
         let target = kind.pane();
         let panes = &mut self.sections.active_mut().panes;
@@ -236,9 +232,7 @@ impl Shell {
         cx.spawn(async move |this, cx| {
             let (size, content) = task.await;
             let _ = this.update(cx, |shell, cx| {
-                if let Some(opened) = shell.opened.as_mut().filter(|opened| opened.abs == path) {
-                    opened.size = size;
-                    opened.content = content;
+                if shell.opened.loaded(&path, size, content) {
                     cx.notify();
                 }
             });

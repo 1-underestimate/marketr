@@ -123,6 +123,56 @@ impl OpenedFile {
     }
 }
 
+/// The files the panes show: the last text file in Notes panes and the last
+/// other file in Preview panes. Opening one kind leaves the other in place.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Opened {
+    pub note: Option<OpenedFile>,
+    pub preview: Option<OpenedFile>,
+}
+
+impl Opened {
+    /// Shows `file` in the pane its kind opens in.
+    pub fn set(&mut self, file: OpenedFile) {
+        if file.kind.is_text() {
+            self.note = Some(file);
+        } else {
+            self.preview = Some(file);
+        }
+    }
+
+    /// Stores what was read for the file at `path`. False when that file is
+    /// no longer shown, so a late result changes nothing.
+    pub fn loaded(&mut self, path: &Path, size: Option<u64>, content: Content) -> bool {
+        let shown = [&mut self.note, &mut self.preview]
+            .into_iter()
+            .flatten()
+            .find(|file| file.abs == path);
+        match shown {
+            Some(file) => {
+                file.size = size;
+                file.content = content;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Drops the files that are not inside `folder` (all of them when no
+    /// folder is open).
+    pub fn retain_under(&mut self, folder: Option<&str>) {
+        for slot in [&mut self.note, &mut self.preview] {
+            let kept = match (slot.as_ref(), folder) {
+                (Some(file), Some(folder)) => file.abs.starts_with(folder),
+                _ => false,
+            };
+            if !kept {
+                *slot = None;
+            }
+        }
+    }
+}
+
 /// Reads what a pane needs: the size, and for text kinds the content.
 /// Touches the disk, so it runs on the background executor.
 pub fn load(path: &Path, kind: FileKind) -> (Option<u64>, Content) {
@@ -211,6 +261,54 @@ mod tests {
         let image = OpenedFile::new("C:/work", "cover.png");
         assert_eq!(image.name, "cover.png");
         assert_eq!(image.content, Content::None);
+    }
+
+    #[test]
+    fn a_note_and_a_preview_are_shown_side_by_side() {
+        let mut opened = Opened::default();
+        opened.set(OpenedFile::new("C:/work", "idea.md"));
+        opened.set(OpenedFile::new("C:/work", "cover.png"));
+        // The image did not take the note's place.
+        assert_eq!(opened.note.as_ref().unwrap().name, "idea.md");
+        assert_eq!(opened.preview.as_ref().unwrap().name, "cover.png");
+
+        // Another note replaces the note only.
+        opened.set(OpenedFile::new("C:/work", "plan.txt"));
+        assert_eq!(opened.note.as_ref().unwrap().name, "plan.txt");
+        assert_eq!(opened.preview.as_ref().unwrap().name, "cover.png");
+    }
+
+    #[test]
+    fn a_late_result_for_a_replaced_file_is_dropped() {
+        let mut opened = Opened::default();
+        let first = OpenedFile::new("C:/work", "idea.md");
+        let first_path = first.abs.clone();
+        opened.set(first);
+        opened.set(OpenedFile::new("C:/work", "plan.md"));
+        assert!(!opened.loaded(&first_path, Some(3), Content::Text("old".into())));
+        assert_eq!(opened.note.as_ref().unwrap().content, Content::Loading);
+
+        let path = opened.note.as_ref().unwrap().abs.clone();
+        assert!(opened.loaded(&path, Some(3), Content::Text("new".into())));
+        assert_eq!(
+            opened.note.as_ref().unwrap().content,
+            Content::Text("new".into())
+        );
+    }
+
+    #[test]
+    fn files_outside_the_open_folder_are_dropped() {
+        let mut opened = Opened::default();
+        opened.set(OpenedFile::new("C:/work", "idea.md"));
+        opened.set(OpenedFile::new("C:/work", "cover.png"));
+        opened.retain_under(Some("C:/work"));
+        assert!(opened.note.is_some() && opened.preview.is_some());
+        opened.retain_under(Some("C:/other"));
+        assert_eq!(opened, Opened::default());
+
+        opened.set(OpenedFile::new("C:/work", "idea.md"));
+        opened.retain_under(None);
+        assert_eq!(opened, Opened::default());
     }
 
     #[test]

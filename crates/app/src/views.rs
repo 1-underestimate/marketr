@@ -24,8 +24,10 @@ use crate::viewer::{self, Content, FileKind, OpenedFile};
 pub struct ViewState<'a> {
     /// Whether Notes panes show the graph instead of the note.
     pub notes_graph: bool,
-    /// The file last opened in the tree.
-    pub opened: Option<&'a OpenedFile>,
+    /// The text file Notes panes show.
+    pub note: Option<&'a OpenedFile>,
+    /// The other file Preview panes show.
+    pub preview: Option<&'a OpenedFile>,
 }
 
 pub fn render(kind: PaneKind, state: ViewState, cx: &App) -> AnyElement {
@@ -40,7 +42,7 @@ pub fn render(kind: PaneKind, state: ViewState, cx: &App) -> AnyElement {
         PaneKind::Calendar => calendar(cx),
         PaneKind::PostEditor => post_editor(cx),
         PaneKind::Converter => converter(cx),
-        PaneKind::Preview => preview(state.opened, cx),
+        PaneKind::Preview => preview(state.preview, cx),
     }
 }
 
@@ -202,7 +204,7 @@ fn note_line(text: impl Into<SharedString>, cx: &App) -> Div {
 /// on from the pane's tab strip. A text file opened in the tree is the note;
 /// until one is opened the pane sketches the editor.
 fn notes(state: ViewState, cx: &App) -> AnyElement {
-    let file = state.opened.filter(|file| file.kind.is_text());
+    let file = state.note;
     let head = match file {
         Some(file) => file_heading(file, cx),
         None => heading(
@@ -298,7 +300,7 @@ fn note_body(file: &OpenedFile, cx: &App) -> AnyElement {
 /// The file opened in the tree when it is not text: an image is drawn; for
 /// anything else the pane names it and offers the default app.
 fn preview(opened: Option<&OpenedFile>, cx: &App) -> AnyElement {
-    let Some(file) = opened.filter(|file| !file.kind.is_text()) else {
+    let Some(file) = opened else {
         return page()
             .child(heading(
                 "Preview",

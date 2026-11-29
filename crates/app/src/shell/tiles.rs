@@ -132,7 +132,8 @@ impl Shell {
                 kind,
                 views::ViewState {
                     notes_graph: self.notes_graph,
-                    opened: self.opened.as_ref(),
+                    note: self.opened.note.as_ref(),
+                    preview: self.opened.preview.as_ref(),
                 },
                 cx,
             ));
