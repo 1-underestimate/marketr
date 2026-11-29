@@ -106,6 +106,10 @@ pub struct BrowserOptions {
     pub answer_timeout: Duration,
     /// Painted under the page so a resize never shows a dark band.
     pub page_background: (u8, u8, u8),
+    /// Whether the view draws its own toolbar. A host that draws its own
+    /// controls for the page (a narrow column) turns it off; the loading
+    /// line and the notices stay.
+    pub show_toolbar: bool,
 }
 
 impl BrowserOptions {
@@ -121,6 +125,7 @@ impl BrowserOptions {
             create_timeout: Duration::from_secs(30),
             answer_timeout: Duration::from_secs(60),
             page_background: (255, 255, 255),
+            show_toolbar: true,
         }
     }
 }
@@ -1287,7 +1292,7 @@ impl Render for BrowserView {
             .on_action(cx.listener(|v, _: &StopLoading, _, cx| v.stop(cx)))
             .on_action(cx.listener(|v, _: &ClipPage, _, cx| v.clip(cx)))
             .child(painted)
-            .child(self.render_toolbar(cx))
+            .children(self.options.show_toolbar.then(|| self.render_toolbar(cx).into_any_element()))
             .child(self.render_progress(cx))
             .children(notice)
             .child(

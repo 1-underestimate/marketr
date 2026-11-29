@@ -17,6 +17,7 @@ use serde_json::{Map, Value};
 use crate::docks::{DockSide, Docks};
 use crate::panes::{MAX_PANES, Node, PaneKind, PaneTree, SplitAxis};
 use crate::sections::{MAX_SECTIONS, Section, Sections};
+use crate::social::Columns;
 use crate::ui;
 
 /// Raised when the file's shape changes in a way older readers would
@@ -65,6 +66,8 @@ pub struct SavedState {
     pub window: Option<SavedWindow>,
     /// The folder the file tree opens; the file tree stage fills it in.
     pub workspace_folder: Option<String>,
+    /// Site ids of the SNS columns, left to right.
+    pub social_columns: Vec<String>,
     pub sections: Vec<SavedSection>,
 }
 
@@ -161,6 +164,8 @@ pub struct Layout {
     pub docks: Docks,
     pub window: Option<SavedWindow>,
     pub workspace_folder: Option<String>,
+    /// The SNS columns: which sites, in what order.
+    pub social: Columns,
 }
 
 impl Default for Layout {
@@ -176,6 +181,7 @@ impl Default for Layout {
             docks: Docks::new(),
             window: None,
             workspace_folder: None,
+            social: Columns::default(),
         }
     }
 }
@@ -196,6 +202,7 @@ impl Layout {
             docks: &self.docks,
             window: self.window,
             workspace_folder: self.workspace_folder.as_deref(),
+            social: &self.social,
         })
     }
 }
@@ -214,6 +221,7 @@ pub struct LayoutView<'a> {
     pub docks: &'a Docks,
     pub window: Option<SavedWindow>,
     pub workspace_folder: Option<&'a str>,
+    pub social: &'a Columns,
 }
 
 /// The layout as it is saved. Sizes are rounded so that a value that only
@@ -259,6 +267,12 @@ pub fn capture(view: &LayoutView) -> SavedState {
             ..window
         }),
         workspace_folder: view.workspace_folder.map(str::to_string),
+        social_columns: view
+            .social
+            .site_ids()
+            .into_iter()
+            .map(str::to_string)
+            .collect(),
         sections,
     }
 }
@@ -369,6 +383,15 @@ pub fn parse(text: &str) -> Restored {
             None
         }
     };
+    // Missing: a first start, with the default columns. An empty list is
+    // the user's own choice and stays empty. Unknown sites are skipped.
+    match root.get("social_columns") {
+        None => {}
+        Some(Value::Array(ids)) => {
+            layout.social = Columns::from_site_ids(ids.iter().filter_map(Value::as_str));
+        }
+        Some(_) => issues.push(Issue::BadPart("social_columns")),
+    }
     Restored { layout, issues }
 }
 
@@ -781,7 +804,23 @@ mod tests {
             height: 1000.,
         });
         layout.workspace_folder = Some("C:/Users/me/vault".to_string());
+        layout.social = Columns::from_site_ids(["x", "threads", "x"]);
         layout
+    }
+
+    #[test]
+    fn the_sns_columns_load_back_and_bad_ones_are_repaired() {
+        // Missing: the default columns. Empty: the user closed them all.
+        assert_eq!(parse("{\"version\":1}").layout.social, Columns::default());
+        let empty = parse("{\"version\":1,\"social_columns\":[]}");
+        assert!(empty.layout.social.items().is_empty());
+        assert_eq!(empty.issues, vec![]);
+        // Unknown sites and entries that are not text are skipped.
+        let mixed = parse("{\"version\":1,\"social_columns\":[\"tiktok\",\"gone\",7,\"x\"]}");
+        assert_eq!(mixed.layout.social.site_ids(), ["tiktok", "x"]);
+        let bad = parse("{\"version\":1,\"social_columns\":\"x\"}");
+        assert_eq!(bad.layout.social, Columns::default());
+        assert_eq!(bad.issues, vec![Issue::BadPart("social_columns")]);
     }
 
     #[test]

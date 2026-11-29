@@ -93,6 +93,8 @@ impl Shell {
         match command {
             Command::Open(kind) => self.open(kind, cx),
             Command::ClosePane => self.close_focused(cx),
+            Command::NewBrowserTab => self.new_tab_in_focused(cx),
+            Command::AddColumn(site) => self.add_column(site, window, cx),
             Command::ToggleFileTree => self.toggle_file_tree(cx),
             Command::ToggleNavigation => self.toggle_nav(cx),
             Command::ToggleNotesGraph => self.toggle_notes_graph(cx),

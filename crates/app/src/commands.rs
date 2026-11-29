@@ -11,6 +11,7 @@ use crate::branding::APP_NAME;
 use crate::docks::{self, DockSide};
 use crate::panes::PaneKind;
 use crate::sections::MAX_SECTIONS;
+use crate::social;
 
 /// Key context of the file tree: its keys (F2, Delete) only act there.
 pub const FILE_TREE_CONTEXT: &str = "FileTree";
@@ -19,7 +20,13 @@ pub const FILE_TREE_CONTEXT: &str = "FileTree";
 pub enum Command {
     /// Opens a view in the focused pane's place (see `PaneTree::open_in`).
     Open(PaneKind),
+    /// Closes the focused pane; in a Browser pane with several tabs, the
+    /// showing tab first, as in a browser.
     ClosePane,
+    /// A new tab in the focused Browser pane; elsewhere, a Browser pane.
+    NewBrowserTab,
+    /// Adds a column for the site with this id to the SNS columns.
+    AddColumn(&'static str),
     ToggleFileTree,
     ToggleNavigation,
     /// Swaps Notes panes between the editor and the graph.
@@ -86,6 +93,7 @@ impl Command {
         let mut all: Vec<Command> = PaneKind::OPENABLE.into_iter().map(Command::Open).collect();
         all.extend([
             Command::ClosePane,
+            Command::NewBrowserTab,
             Command::ToggleFileTree,
             Command::ToggleNavigation,
             Command::ToggleNotesGraph,
@@ -104,6 +112,7 @@ impl Command {
             Command::CloseSection,
         ]);
         all.extend((0..MAX_SECTIONS).map(Command::SwitchToSection));
+        all.extend(social::SITES.iter().map(|site| Command::AddColumn(site.id)));
         all.extend(FILE_COMMANDS);
         all.extend([
             Command::CommandPalette,
@@ -137,6 +146,8 @@ impl Command {
         match self {
             Command::Open(kind) => format!("view.open.{}", kind.id()),
             Command::ClosePane => "pane.close".into(),
+            Command::NewBrowserTab => "browser.new-tab".into(),
+            Command::AddColumn(site) => format!("social.add-column.{site}"),
             Command::ToggleFileTree => "view.toggle-file-tree".into(),
             Command::ToggleNavigation => "view.toggle-navigation".into(),
             Command::ToggleNotesGraph => "notes.toggle-graph".into(),
@@ -175,6 +186,8 @@ impl Command {
             | Command::ToggleSectionFill => "View",
             Command::CommandPalette => "View",
             Command::ClosePane => "Pane",
+            Command::NewBrowserTab => "Browser",
+            Command::AddColumn(_) => "Social",
             Command::ToggleDock(_) | Command::ShowPanel(_) => "Dock",
             Command::NextSection
             | Command::PreviousSection
@@ -200,6 +213,11 @@ impl Command {
         match self {
             Command::Open(kind) => format!("Open {}", kind.title()),
             Command::ClosePane => "Close Pane".into(),
+            Command::NewBrowserTab => "New Tab".into(),
+            Command::AddColumn(id) => match social::site(id) {
+                Some(site) => format!("Add {} Column", site.name),
+                None => format!("Add {id} Column"),
+            },
             Command::ToggleFileTree => "Toggle File Tree".into(),
             Command::ToggleNavigation if labels.nav_expanded => "Collapse Navigation".into(),
             Command::ToggleNavigation => "Expand Navigation".into(),
@@ -255,6 +273,7 @@ impl Command {
                 .position(|openable| *openable == kind)
                 .and_then(|index| OPEN_KEYS.get(index).copied()),
             Command::ClosePane => Some("ctrl-w"),
+            Command::NewBrowserTab => Some("ctrl-t"),
             Command::ToggleFileTree => Some("ctrl-b"),
             Command::ToggleNotesGraph => Some("ctrl-g"),
             Command::ToggleDock(DockSide::Bottom) => Some("ctrl-j"),
@@ -275,6 +294,7 @@ impl Command {
             | Command::CollapseAllFolders => None,
             Command::ToggleNavigation
             | Command::ToggleSectionFill
+            | Command::AddColumn(_)
             | Command::ShowPanel(_)
             | Command::NewSection
             | Command::CloseSection
@@ -299,6 +319,8 @@ impl Command {
         match self {
             Command::Open(kind) => kind.icon_path(),
             Command::ClosePane => "icons/square-x.svg",
+            Command::NewBrowserTab => "icons/plus.svg",
+            Command::AddColumn(_) => "icons/columns-3.svg",
             Command::ToggleFileTree => "icons/folder-tree.svg",
             Command::ToggleNavigation => "icons/panel-left-open.svg",
             Command::ToggleNotesGraph => "icons/waypoints.svg",
@@ -394,6 +416,14 @@ pub fn menus() -> Vec<MenuSpec> {
         Separator,
         c(CommandPalette),
     ]);
+    let mut browser = vec![
+        c(Open(PaneKind::Browser)),
+        c(NewBrowserTab),
+        Separator,
+        c(Open(PaneKind::Social)),
+    ];
+    browser.extend(social::SITES.iter().map(|site| c(AddColumn(site.id))));
+    browser.extend([Separator, c(Open(PaneKind::Analytics))]);
     vec![
         menu(
             "File",
@@ -415,14 +445,7 @@ pub fn menus() -> Vec<MenuSpec> {
             vec![c(Open(PaneKind::PostEditor)), c(Open(PaneKind::Calendar))],
         ),
         menu("Board", vec![c(Open(PaneKind::Storyboard))]),
-        menu(
-            "Browser",
-            vec![
-                c(Open(PaneKind::Browser)),
-                c(Open(PaneKind::Social)),
-                c(Open(PaneKind::Analytics)),
-            ],
-        ),
+        menu("Browser", browser),
         menu(
             "Window",
             vec![
@@ -464,6 +487,8 @@ mod tests {
         );
         assert_eq!(Command::SwitchToSection(0).id(), "section.switch.1");
         assert_eq!(Command::ShowPanel("ai").id(), "dock.show.ai");
+        assert_eq!(Command::AddColumn("x").id(), "social.add-column.x");
+        assert_eq!(Command::NewBrowserTab.id(), "browser.new-tab");
         for command in Command::all() {
             assert_eq!(Command::from_id(&command.id()), Some(command));
         }
@@ -619,6 +644,11 @@ mod tests {
             "Show Convert Queue"
         );
         assert_eq!(Command::About.title(labels), format!("About {APP_NAME}"));
+        assert_eq!(Command::AddColumn("tiktok").title(labels), "Add TikTok Column");
+        assert_eq!(Command::NewBrowserTab.key(), Some("ctrl-t"));
+        for site in social::SITES {
+            assert!(Command::all().contains(&Command::AddColumn(site.id)));
+        }
         assert_eq!(
             Command::ToggleDock(DockSide::Bottom).palette_label(labels),
             "Dock: Toggle Bottom Dock"

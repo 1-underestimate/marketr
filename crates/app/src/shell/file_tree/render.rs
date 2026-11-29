@@ -78,6 +78,7 @@ impl FileTree {
                     .child(title),
             )
             .children(buttons)
+            .child(self.hide_button(cx))
     }
 
     fn header_button(&self, command: Command, cx: &mut Context<Self>) -> Button {
@@ -102,6 +103,29 @@ impl FileTree {
                 None,
             )
             .on_click(cx.listener(move |this, _, window, cx| this.run(command, window, cx)))
+    }
+
+    /// Hides the tree, at the right end of its header. The tree comes back
+    /// with Files in the rail or Ctrl+B. It is the shell's command, so it
+    /// is dispatched, not run here.
+    fn hide_button(&self, cx: &mut Context<Self>) -> Button {
+        let command = Command::ToggleFileTree;
+        let muted = cx.theme().muted_foreground;
+        Button::new("tree-hide")
+            .ghost()
+            .xsmall()
+            .text_color(muted)
+            .w(px(ui::TREE_HEADER_BUTTON_SIZE))
+            .h(px(ui::TREE_HEADER_BUTTON_SIZE))
+            .rounded(px(ui::ROW_RADIUS))
+            .child(
+                Icon::default()
+                    .path("icons/panel-left-close.svg")
+                    .w(px(ui::TREE_HEADER_ICON_SIZE))
+                    .h(px(ui::TREE_HEADER_ICON_SIZE)),
+            )
+            .tooltip_with_action("Hide File Tree", actions::action(command).as_ref(), None)
+            .on_click(move |_, window, cx| window.dispatch_action(actions::action(command), cx))
     }
 
     fn render_body(&mut self, cx: &mut Context<Self>) -> AnyElement {

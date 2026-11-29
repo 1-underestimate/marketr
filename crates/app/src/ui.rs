@@ -39,8 +39,16 @@ pub const STATUS_GAP: f32 = 6.;
 /// Padding left and right of a text mark in the status bar ("DEV").
 pub const STATUS_MARK_PADDING_X: f32 = 6.;
 /// Narrowest an SNS column gets: about a phone's width, so each site
-/// keeps its phone layout. Columns that do not fit are not shown.
+/// keeps its phone layout. Columns that do not fit are a tab away.
 pub const SOCIAL_COLUMN_MIN_WIDTH: f32 = 340.;
+/// Height of a column's header in the SNS Columns pane.
+pub const SOCIAL_HEADER_HEIGHT: f32 = 30.;
+pub const SOCIAL_HEADER_PADDING_X: f32 = 10.;
+/// Gap between a column header's buttons.
+pub const SOCIAL_HEADER_GAP: f32 = 2.;
+/// Narrowest a page or column tab gets in a strip with several tabs, so
+/// each stays big enough to click.
+pub const PAGE_TAB_MIN_WIDTH: f32 = 64.;
 /// Corner radius of an external tool's card in the Developer panel.
 pub const TOOL_CARD_RADIUS: f32 = 12.;
 /// Width of a box that asks before something risky.

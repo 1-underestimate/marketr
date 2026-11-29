@@ -119,6 +119,7 @@ impl Shell {
             docks: &self.docks,
             window: self.window_bounds,
             workspace_folder: tree.folder(),
+            social: &self.social,
         })
     }
 

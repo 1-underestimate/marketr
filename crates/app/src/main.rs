@@ -11,8 +11,10 @@ mod panes;
 mod persist;
 mod sections;
 mod shell;
+mod social;
 mod start;
 mod store;
+mod tabs;
 mod tree_io;
 mod tree_model;
 mod ui;
@@ -58,6 +60,10 @@ fn main() {
             file.path().display()
         );
     }
+    // Only the normal run uses the user's browser profile (cookies and
+    // logins). A run that does not save, or saves to a file of its own, is
+    // a test: it gets a scratch profile. Two processes cannot share one.
+    let scratch_profile = start.fresh || start.state_file.is_some();
     let saver = state_file.map(Saver::spawn);
     // Saved absolute, so it means the same folder from any working folder.
     let folder = start.folder.as_ref().map(|folder| {
@@ -106,7 +112,7 @@ fn main() {
             }
 
             let (window, shell) = gpui_kit::open_window(options, cx, |window, cx| {
-                let shell = cx.new(|cx| Shell::new(window, layout, saver, cx));
+                let shell = cx.new(|cx| Shell::new(window, layout, saver, scratch_profile, cx));
                 shell.update(cx, |shell, cx| {
                     // These flags override the loaded layout for this run
                     // only: they are not saved unless something else changes.

@@ -5,6 +5,7 @@ use gpui_kit::component::{
     ActiveTheme as _, Icon, Sizable as _,
     button::{Button, ButtonVariants as _},
     h_flex,
+    menu::DropdownMenu as _,
     resizable::{h_resizable, resizable_panel, v_resizable},
     v_flex,
 };
@@ -13,10 +14,33 @@ use gpui_kit::*;
 
 use super::Shell;
 use super::actions;
-use crate::commands::Command;
+use super::browser::PageTab;
+use crate::commands::{Command, Labels};
 use crate::panes::{Node, PaneKind, SplitAxis};
+use crate::social;
 use crate::ui;
 use crate::views;
+
+/// What a tab in a pane's strip stands for.
+enum StripTab {
+    /// The pane itself: the one tab of most panes.
+    Pane,
+    /// A page of a Browser pane.
+    Page(PageTab),
+    /// A column of an SNS Columns pane.
+    Column(PageTab),
+}
+
+/// A button's place in a tab strip, beside the tabs. A press on it neither
+/// starts a drag nor focuses the pane first.
+fn strip_control() -> Div {
+    div()
+        .flex_none()
+        .h_full()
+        .flex()
+        .items_center()
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+}
 
 /// What the cursor carries while a pane's tab is dragged.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -188,6 +212,9 @@ impl Shell {
             .into_any_element()
     }
 
+    /// The strip on top of a pane's card. Most panes have the one tab, the
+    /// pane itself. A Browser pane has a tab per page and an SNS Columns
+    /// pane a tab per column, like a browser's tab strip.
     fn render_tab_strip(
         &self,
         section: u32,
@@ -197,19 +224,98 @@ impl Shell {
         scale: f32,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        h_flex()
+        let own_tabs: Option<Vec<StripTab>> = match kind {
+            PaneKind::Browser => self
+                .browser_tabs(section, id, cx)
+                .map(|pages| pages.into_iter().map(StripTab::Page).collect()),
+            PaneKind::Social => self
+                .social_tabs()
+                .map(|columns| columns.into_iter().map(StripTab::Column).collect()),
+            _ => None,
+        };
+        let several = own_tabs.is_some();
+        let mut strip = h_flex()
             .flex_none()
             .h(px(ui::TAB_STRIP_HEIGHT))
             .px(px(ui::TAB_STRIP_PADDING_X))
             .items_end()
             .rounded_t(ui::card_inner_radius())
-            .bg(ui::strip(cx))
-            .child(self.render_tab(section, id, kind, focused, scale, cx))
-            .when(kind == PaneKind::Notes, |strip| {
-                strip
-                    .child(div().flex_1())
-                    .child(self.render_graph_toggle(section, id, cx))
-            })
+            .bg(ui::strip(cx));
+        for tab in own_tabs.unwrap_or_else(|| vec![StripTab::Pane]) {
+            strip = strip.child(self.render_tab(section, id, kind, focused, scale, tab, cx));
+        }
+        match kind {
+            PaneKind::Browser if several => strip.child(self.render_new_tab_button(section, id, cx)),
+            // Its tabs close columns, so the pane has a button of its own.
+            PaneKind::Social if several => strip
+                .child(self.render_add_column_button(section, id))
+                .child(div().flex_1())
+                .child(self.render_close_pane_button(section, id, cx)),
+            PaneKind::Notes => strip
+                .child(div().flex_1())
+                .child(self.render_graph_toggle(section, id, cx)),
+            _ => strip,
+        }
+    }
+
+    /// The + after a Browser pane's tabs.
+    fn render_new_tab_button(&self, section: u32, id: u32, cx: &mut Context<Self>) -> impl IntoElement {
+        strip_control().pl(px(ui::TAB_GAP)).child(
+            Button::new(SharedString::from(format!("new-tab-{section}-{id}")))
+                .ghost()
+                .xsmall()
+                .rounded(px(ui::PILL_RADIUS))
+                .icon(Icon::default().path("icons/plus.svg"))
+                .tooltip_with_action(
+                    "New tab",
+                    actions::action(Command::NewBrowserTab).as_ref(),
+                    None,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.focus_pane(section, id, cx);
+                    this.new_browser_tab(section, id, None, cx);
+                })),
+        )
+    }
+
+    /// The + after an SNS Columns pane's tabs: a menu of the sites a
+    /// column can show, from the registry.
+    fn render_add_column_button(&self, section: u32, id: u32) -> impl IntoElement {
+        strip_control().pl(px(ui::TAB_GAP)).child(
+            Button::new(SharedString::from(format!("add-column-{section}-{id}")))
+                .ghost()
+                .xsmall()
+                .rounded(px(ui::PILL_RADIUS))
+                .icon(Icon::default().path("icons/plus.svg"))
+                .dropdown_menu(|menu, _, _| {
+                    social::SITES.iter().fold(menu, |menu, site| {
+                        let command = Command::AddColumn(site.id);
+                        menu.menu_with_icon(
+                            command.title(Labels::default()),
+                            Icon::default().path(command.icon_path()),
+                            actions::action(command),
+                        )
+                    })
+                }),
+        )
+    }
+
+    /// Closes the pane, at the right end of a strip whose tabs close
+    /// something else.
+    fn render_close_pane_button(&self, section: u32, id: u32, cx: &mut Context<Self>) -> impl IntoElement {
+        strip_control().child(
+            Button::new(SharedString::from(format!("close-pane-{section}-{id}")))
+                .ghost()
+                .xsmall()
+                .rounded(px(ui::PILL_RADIUS))
+                .icon(Icon::default().path("icons/x.svg"))
+                .tooltip_with_action(
+                    "Close pane",
+                    actions::action(Command::ClosePane).as_ref(),
+                    None,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| this.close_pane(section, id, cx))),
+        )
     }
 
     /// The Notes pane's switch between the editor and the graph.
@@ -232,10 +338,11 @@ impl Shell {
             .child(button)
     }
 
-    /// The pane's tab: icon, title and close button. Every pane's tab flows
+    /// A tab: icon, title and close button. The pane's current tab flows
     /// into its card, like the current tab in a browser; the focused pane's
     /// is lit orange, the others stay plain with muted text until the
-    /// pointer is on them.
+    /// pointer is on them. A page or column that is not showing is a tab
+    /// without a card behind it; a click shows it.
     fn render_tab(
         &self,
         section: u32,
@@ -243,30 +350,60 @@ impl Shell {
         kind: PaneKind,
         focused: bool,
         scale: f32,
+        tab: StripTab,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let (page, is_column) = match &tab {
+            StripTab::Pane => (None, false),
+            StripTab::Page(page) => (Some(page), false),
+            StripTab::Column(column) => (Some(column), true),
+        };
+        // The tab whose content the pane shows, and whether it is lit.
+        let current = page.is_none_or(|page| page.active);
+        let lit = focused && current;
+        let page_id = page.map(|page| page.id);
+        let title: SharedString = page.map_or_else(|| kind.title().into(), |page| page.title.clone());
+
         let theme = cx.theme();
         let card = ui::card(cx);
-        let group = SharedString::from(format!("tab-{section}-{id}"));
-        let (fg, finish) = if focused {
+        let group = SharedString::from(match page_id {
+            Some(page) => format!("tab-{section}-{id}-{page}"),
+            None => format!("tab-{section}-{id}"),
+        });
+        let (fg, finish) = if lit {
             (theme.foreground, ui::TabFinish::focused(cx))
         } else {
             (theme.muted_foreground, ui::TabFinish::plain())
         };
         let hover_fg = theme.foreground;
         let primary = theme.primary;
-        // A browser's tab names its page, like a browser's own tab.
-        let title: SharedString = match kind {
-            PaneKind::Browser => self.browser_title(section, id, cx),
-            _ => None,
-        }
-        .map_or_else(|| kind.title().into(), SharedString::from);
-        let close_opacity = if focused {
+        let close_opacity = if lit {
             ui::CLOSE_FOCUSED_OPACITY
         } else {
             ui::CLOSE_IDLE_OPACITY
         };
 
+        let close_button = Button::new(SharedString::from(format!("close-{group}")))
+            .ghost()
+            .xsmall()
+            .rounded(px(ui::PILL_RADIUS))
+            .icon(Icon::default().path("icons/x.svg"));
+        let close_button = match (page_id, is_column) {
+            // Ctrl+W closes the focused pane; this button, its own.
+            (None, _) => close_button
+                .tooltip_with_action(
+                    "Close pane",
+                    actions::action(Command::ClosePane).as_ref(),
+                    None,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| this.close_pane(section, id, cx))),
+            (Some(page), false) => close_button.tooltip("Close tab").on_click(cx.listener(
+                move |this, _, _, cx| this.close_browser_tab(section, id, page, cx),
+            )),
+            (Some(column), true) => close_button
+                .tooltip("Close column")
+                .on_click(cx.listener(move |this, _, _, cx| this.remove_column(column, cx))),
+        };
         let close = div()
             .flex_none()
             .opacity(close_opacity)
@@ -276,20 +413,7 @@ impl Shell {
             // A press on the close button neither starts a drag nor focuses
             // the pane first.
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(
-                Button::new(SharedString::from(format!("close-{section}-{id}")))
-                    .ghost()
-                    .xsmall()
-                    .rounded(px(ui::PILL_RADIUS))
-                    .icon(Icon::default().path("icons/x.svg"))
-                    // Ctrl+W closes the focused pane; this button, its own.
-                    .tooltip_with_action(
-                        "Close pane",
-                        actions::action(Command::ClosePane).as_ref(),
-                        None,
-                    )
-                    .on_click(cx.listener(move |this, _, _, cx| this.close_pane(section, id, cx))),
-            );
+            .child(close_button);
 
         let label = h_flex()
             .min_w_0()
@@ -303,9 +427,9 @@ impl Shell {
                     .path(kind.icon_path())
                     .small()
                     .flex_none()
-                    // Unfocused, it takes the tab's text colour and
-                    // brightens with it under the pointer.
-                    .when(focused, |icon| icon.text_color(primary)),
+                    // Unlit, it takes the tab's text colour and brightens
+                    // with it under the pointer.
+                    .when(lit, |icon| icon.text_color(primary)),
             )
             .child(
                 div()
@@ -314,7 +438,7 @@ impl Shell {
                     .overflow_hidden()
                     .whitespace_nowrap()
                     .text_ellipsis()
-                    .when(focused, |this| this.font_weight(FontWeight::MEDIUM))
+                    .when(lit, |this| this.font_weight(FontWeight::MEDIUM))
                     .child(title),
             )
             .child(close);
@@ -325,29 +449,41 @@ impl Shell {
             .relative()
             .flex()
             // Shrinks with a narrow pane: the title ellipsizes and the close
-            // button stays in view.
+            // button stays in view. Among several, each keeps room to click.
             .flex_shrink_1()
-            .min_w_0()
+            .min_w(px(if page_id.is_some() { ui::PAGE_TAB_MIN_WIDTH } else { 0. }))
             .max_w(px(ui::TAB_MAX_WIDTH))
             .h(px(ui::TAB_HEIGHT))
             .rounded_t(px(ui::TAB_RADIUS))
             .text_size(px(ui::TAB_TEXT_SIZE))
             .text_color(fg)
-            .bg(card)
-            .children(ui::current_tab_layers(
-                card,
-                ui::TAB_RADIUS,
-                ui::TAB_FOOT,
-                finish,
-                scale,
-            ))
-            .when(!focused, |this| {
+            .when(current, |this| {
+                this.bg(card).children(ui::current_tab_layers(
+                    card,
+                    ui::TAB_RADIUS,
+                    ui::TAB_FOOT,
+                    finish,
+                    scale,
+                ))
+            })
+            .when(!lit, |this| {
                 this.hover(move |style| style.text_color(hover_fg))
             })
             .child(label)
+            // A click on a page or a column shows it.
+            .when_some(page_id, |this, page| {
+                this.on_click(cx.listener(move |this, _, _, cx| {
+                    if is_column {
+                        this.select_column(page, cx);
+                    } else {
+                        this.activate_browser_tab(section, id, page, cx);
+                    }
+                }))
+            })
             // Welcome is a placeholder; it has nowhere to go and nothing to
             // close.
             .when(kind != PaneKind::Welcome, |this| {
+                // Any of a pane's tabs carries the pane.
                 this.on_drag(
                     DraggedTab {
                         section,
@@ -356,14 +492,19 @@ impl Shell {
                     },
                     |drag, _, _, cx| cx.new(|_| TabPreview { kind: drag.kind }),
                 )
-                // A middle click closes this pane, like its close button.
-                // GPUI drags and the card's focus only follow the left
-                // button, so neither happens first, and the pane is found
-                // by its id, not by focus.
+                // A middle click closes what the tab stands for, like its
+                // close button. GPUI drags and the card's focus only follow
+                // the left button, so neither happens first, and the pane
+                // is found by its id, not by focus.
                 .on_aux_click(cx.listener(
                     move |this, event: &ClickEvent, _, cx| {
-                        if event.is_middle_click() {
-                            this.close_pane(section, id, cx);
+                        if !event.is_middle_click() {
+                            return;
+                        }
+                        match (page_id, is_column) {
+                            (None, _) => this.close_pane(section, id, cx),
+                            (Some(page), false) => this.close_browser_tab(section, id, page, cx),
+                            (Some(column), true) => this.remove_column(column, cx),
                         }
                     },
                 ))

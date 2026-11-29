@@ -22,6 +22,7 @@ mod overlays;
 mod saving;
 mod section_row;
 mod sidebar;
+mod social;
 mod tiles;
 
 use std::collections::{HashMap, HashSet};
@@ -46,6 +47,7 @@ use crate::nav::Nav;
 use crate::panes::{PaneKind, Space};
 use crate::persist::{Layout, SavedState, SavedWindow};
 use crate::sections::Sections;
+use crate::social::Columns;
 use crate::store::Saver;
 use crate::ui;
 use crate::viewer::{self, Opened, OpenedFile};
@@ -70,8 +72,14 @@ pub struct Shell {
     sections_fill: bool,
     /// The bottom and right docks; the same in every section.
     docks: Docks,
-    /// The embedded browsers of Browser panes.
+    /// The embedded browsers of Browser and SNS Columns panes.
     web: browser::Web,
+    /// The SNS columns: which sites, in what order; saved.
+    social: Columns,
+    /// The column the SNS Columns panes show first; `None` is the first.
+    social_selected: Option<usize>,
+    /// How many columns fit in each SNS Columns pane, as last measured.
+    social_room: HashMap<(u32, u32), usize>,
     /// Whether Developer mode is on; saved.
     developer_mode: bool,
     /// Where each external tool was found; `None` until they are looked up.
@@ -106,10 +114,13 @@ pub struct Shell {
 
 impl Shell {
     /// A shell showing `layout`. With a `saver`, every change is saved.
+    /// `scratch_profile`: the browsers keep their cookies and logins in a
+    /// temporary folder instead of the user's.
     pub fn new(
         window: &mut Window,
         layout: Layout,
         saver: Option<Saver>,
+        scratch_profile: bool,
         cx: &mut Context<Self>,
     ) -> Self {
         let Layout {
@@ -122,6 +133,7 @@ impl Shell {
             docks,
             window: _,
             workspace_folder,
+            social,
         } = layout;
         let nav = Nav::new(nav_expanded);
         let app_menu_bar = AppMenuBar::new(cx);
@@ -152,11 +164,12 @@ impl Shell {
             subscriptions.extend(saving::watch(window, cx));
         }
 
-        // Runs that do not save (`--fresh`) keep their browser profile
-        // apart too, away from the user's cookies and logins.
-        let web = browser::Web::new(saver.is_none(), cx);
+        let web = browser::Web::new(scratch_profile, cx);
         let mut shell = Self {
             web,
+            social,
+            social_selected: None,
+            social_room: HashMap::new(),
             pane_area: ui::initial_pane_area(nav_expanded),
             notes_graph: false,
             sections_fill: ui::SECTION_TABS_FILL,
@@ -258,7 +271,12 @@ impl Shell {
         .detach();
     }
 
+    /// Closes the focused pane; a Browser pane with several tabs loses its
+    /// showing tab first.
     pub fn close_focused(&mut self, cx: &mut Context<Self>) {
+        if self.close_focused_tab(cx) {
+            return;
+        }
         let panes = &mut self.sections.active_mut().panes;
         let focused = panes.focused();
         panes.close(focused);

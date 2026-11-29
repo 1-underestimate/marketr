@@ -1,14 +1,25 @@
-//! Browser panes: every Browser pane holds a real embedded browser (the
-//! `web-pane` crate, WebView2), and every SNS Columns pane holds one per
-//! site, side by side. Windows only for now; elsewhere the panes keep their
-//! placeholders.
+//! Browser panes: every Browser pane holds real embedded browsers (the
+//! `web-pane` crate, WebView2), one per tab, and every SNS Columns pane
+//! holds one per column, side by side. Windows only for now; elsewhere the
+//! panes keep their placeholders.
 //!
 //! A web page is a native child window, so it draws over everything GPUI
 //! draws. Two things follow. The window root renders the layer's tracker,
 //! which hides pages a frame did not paint (another section, a closed
-//! pane). And while a dialog, a menu or a notification shows, the pages are
-//! swapped for pictures of themselves (`guard_pages`), or they would cover
-//! it.
+//! pane, a tab that is not showing). And while a dialog, a menu or a
+//! notification shows, the pages are swapped for pictures of themselves
+//! (`guard_pages`), or they would cover it.
+
+use gpui_kit::SharedString;
+
+/// One page of a Browser pane, or one column of an SNS Columns pane, for
+/// its tab in the pane's strip.
+pub(super) struct PageTab {
+    pub id: usize,
+    pub title: SharedString,
+    /// Whether it is the page the pane shows (the selected column).
+    pub active: bool,
+}
 
 /// A clip as Markdown for the clipboard: the selected text as a quote, then
 /// a link to the page. Pure, tested without a window.
@@ -39,36 +50,42 @@ mod on_windows {
     use std::collections::{HashMap, HashSet};
     use std::path::PathBuf;
 
-    use gpui_kit::component::{ActiveTheme as _, WindowExt as _, h_flex};
+    use gpui_kit::base::ElementExt as _;
+    use gpui_kit::component::{
+        ActiveTheme as _, Disableable as _, Icon, Sizable as _, WindowExt as _,
+        button::{Button, ButtonVariants as _},
+        h_flex, v_flex,
+    };
     use gpui_kit::prelude::FluentBuilder as _;
     use gpui_kit::*;
     use web_pane::{
-        BrowserEvent, BrowserOptions, BrowserView, ColorScheme, OverlayKind, OverlayToken,
-        Profile, ReservedShortcut, WebLayer,
+        BrowserEvent, BrowserOptions, BrowserView, ColorScheme, NewWindowAction, OverlayKind,
+        OverlayToken, Profile, ReservedShortcut, WebLayer,
     };
 
     use super::super::Shell;
     use super::super::actions::RunCommand;
     use super::super::overlays;
-    use super::clip_markdown;
+    use super::{PageTab, clip_markdown};
     use crate::branding::APP_ID;
     use crate::commands::Command;
     use crate::panes::PaneKind;
+    use crate::social::{self, Column, Move};
+    use crate::tabs::{Closed, TabSet};
     use crate::ui;
 
     /// The name the toolbar shows for the one profile there is so far.
     const PROFILE_NAME: &str = "Main";
-    /// Where a new Browser pane starts.
+    /// Where a new Browser tab starts.
     const HOME_PAGE: &str = "https://www.google.com/";
-    /// The sites of an SNS Columns pane, left to right. Each is the real
-    /// site in its own browser: the user signs in and acts by hand.
-    const SOCIAL_SITES: [&str; 3] = [
-        "https://www.instagram.com/",
-        "https://x.com/",
-        "https://www.tiktok.com/",
-    ];
+    /// A tab's name until its page has a title.
+    const NEW_TAB_TITLE: &str = "New Tab";
     /// Key context of gpui-kit's popup menus (menu bar, context menus).
     const POPUP_MENU_CONTEXT: &str = "PopupMenu";
+
+    /// A view's place: section id, pane id, and the tab id (Browser pane)
+    /// or column id (SNS Columns pane).
+    type Key = (u32, u32, usize);
 
     struct BrowserPane {
         view: Entity<BrowserView>,
@@ -78,9 +95,11 @@ mod on_windows {
     /// The window's web views and what guards overlays against them.
     pub struct Web {
         layer: WebLayer,
-        /// The views by (section id, pane id, slot): slot 0 of a Browser
-        /// pane, one slot per site of an SNS Columns pane.
-        panes: HashMap<(u32, u32, usize), BrowserPane>,
+        panes: HashMap<Key, BrowserPane>,
+        /// The tabs of each Browser pane, by (section id, pane id).
+        tabs: HashMap<(u32, u32), TabSet>,
+        /// The address a page starts at, until its browser opens.
+        start_urls: HashMap<Key, String>,
         /// Held while native UI shows over the panes: pages are pictures.
         guard: Option<OverlayToken>,
         /// The profile's data folder; `None` when the system names no place
@@ -103,6 +122,8 @@ mod on_windows {
             Self {
                 layer: WebLayer::new(),
                 panes: HashMap::new(),
+                tabs: HashMap::new(),
+                start_urls: HashMap::new(),
                 guard: None,
                 profile_dir: base.map(|base| base.join("browser").join("profiles").join("main")),
                 next_url: None,
@@ -152,49 +173,126 @@ mod on_windows {
             Some(self.web.layer.tracker().into_any_element())
         }
 
-        /// The browser of a pane, to draw as its body.
+        /// The page a Browser pane shows (its showing tab), as its body.
         pub(in super::super) fn browser_view(&self, section: u32, pane: u32) -> Option<AnyElement> {
-            let pane = self.web.panes.get(&(section, pane, 0))?;
+            let tab = self.web.tabs.get(&(section, pane))?.active();
+            let pane = self.web.panes.get(&(section, pane, tab))?;
             Some(pane.view.clone().into_any_element())
         }
 
-        /// The sites of an SNS Columns pane side by side, each in its own
-        /// browser. As many columns show as fit at their minimum width; the
-        /// rest wrap out of sight, and a page that is not drawn is hidden
-        /// and then suspended by the layer, so only what shows runs.
-        pub(in super::super) fn social_columns(&self, section: u32, pane: u32, cx: &App) -> Option<AnyElement> {
-            let border = cx.theme().border;
-            let columns: Vec<AnyElement> = (0..SOCIAL_SITES.len())
-                .filter_map(|slot| self.web.panes.get(&(section, pane, slot)))
-                .enumerate()
-                .map(|(index, column)| {
-                    div()
-                        .flex_1()
-                        .min_w(px(ui::SOCIAL_COLUMN_MIN_WIDTH))
-                        .h_full()
-                        .when(index > 0, |column| column.border_l_1().border_color(border))
-                        .child(column.view.clone())
-                        .into_any_element()
+        /// The pages of a Browser pane, left to right, for its tab strip.
+        pub(in super::super) fn browser_tabs(&self, section: u32, pane: u32, cx: &App) -> Option<Vec<PageTab>> {
+            let tabs = self.web.tabs.get(&(section, pane))?;
+            let pages = tabs
+                .ids()
+                .iter()
+                .map(|id| {
+                    let title = self
+                        .web
+                        .panes
+                        .get(&(section, pane, *id))
+                        .map(|page| page.view.read(cx).title().trim().to_string())
+                        .filter(|title| !title.is_empty());
+                    PageTab {
+                        id: *id,
+                        title: title.map_or_else(|| NEW_TAB_TITLE.into(), SharedString::from),
+                        active: *id == tabs.active(),
+                    }
                 })
                 .collect();
-            if columns.is_empty() {
-                return None;
-            }
-            Some(
-                h_flex()
-                    .size_full()
-                    .flex_wrap()
-                    .items_start()
-                    .overflow_hidden()
-                    .children(columns)
-                    .into_any_element(),
-            )
+            Some(pages)
         }
 
-        /// The page title of a pane's browser, for its tab.
-        pub(in super::super) fn browser_title(&self, section: u32, pane: u32, cx: &App) -> Option<String> {
-            let title = self.web.panes.get(&(section, pane, 0))?.view.read(cx).title();
-            (!title.trim().is_empty()).then(|| title.trim().to_string())
+        /// Opens a tab in a Browser pane, at `url` or at home, and shows it.
+        /// False when the pane is not a Browser pane or holds as many tabs
+        /// as it can.
+        pub(in super::super) fn new_browser_tab(
+            &mut self,
+            section: u32,
+            pane: u32,
+            url: Option<String>,
+            cx: &mut Context<Self>,
+        ) -> bool {
+            let Some(id) = self
+                .web
+                .tabs
+                .get_mut(&(section, pane))
+                .and_then(TabSet::add)
+            else {
+                return false;
+            };
+            if let Some(url) = url {
+                self.web.start_urls.insert((section, pane, id), url);
+            }
+            cx.notify();
+            true
+        }
+
+        pub(in super::super) fn activate_browser_tab(
+            &mut self,
+            section: u32,
+            pane: u32,
+            tab: usize,
+            cx: &mut Context<Self>,
+        ) {
+            if let Some(tabs) = self.web.tabs.get_mut(&(section, pane)) {
+                if tabs.active() != tab && tabs.activate(tab) {
+                    cx.notify();
+                }
+            }
+        }
+
+        /// Closes a tab and its page. Closing the only tab closes the pane.
+        pub(in super::super) fn close_browser_tab(
+            &mut self,
+            section: u32,
+            pane: u32,
+            tab: usize,
+            cx: &mut Context<Self>,
+        ) {
+            let closed = self
+                .web
+                .tabs
+                .get_mut(&(section, pane))
+                .map_or(Closed::Unknown, |tabs| tabs.close(tab));
+            match closed {
+                Closed::Tab => {
+                    // Dropping the view closes its page.
+                    self.web.panes.remove(&(section, pane, tab));
+                    self.web.start_urls.remove(&(section, pane, tab));
+                    cx.notify();
+                }
+                Closed::Last => self.close_pane(section, pane, cx),
+                Closed::Unknown => {}
+            }
+        }
+
+        /// Ctrl+W in a Browser pane with several tabs closes the showing
+        /// tab, as in a browser. False when the focused pane has no tab to
+        /// close, so the pane itself closes.
+        pub(in super::super) fn close_focused_tab(&mut self, cx: &mut Context<Self>) -> bool {
+            let active = self.sections.active();
+            let (section, pane) = (active.id, active.panes.focused());
+            match self.web.tabs.get(&(section, pane)) {
+                Some(tabs) if tabs.len() > 1 => {
+                    let tab = tabs.active();
+                    self.close_browser_tab(section, pane, tab, cx);
+                    true
+                }
+                _ => false,
+            }
+        }
+
+        /// Ctrl+T: a new tab in the focused Browser pane; from any other
+        /// pane, a Browser pane.
+        pub fn new_tab_in_focused(&mut self, cx: &mut Context<Self>) {
+            let active = self.sections.active();
+            let (section, pane) = (active.id, active.panes.focused());
+            if active.panes.kind_of(pane) == Some(PaneKind::Browser) {
+                self.new_browser_tab(section, pane, None, cx);
+            } else {
+                self.open(PaneKind::Browser, cx);
+            }
         }
 
         /// Opens a Browser pane at `url`.
@@ -205,67 +303,100 @@ mod on_windows {
 
         /// Two panes swapped what they show: their browsers go with it.
         pub(in super::super) fn swap_browsers(&mut self, section: u32, a: u32, b: u32) {
-            let keys: Vec<(u32, u32, usize)> = self
-                .web
-                .panes
-                .keys()
-                .filter(|key| key.0 == section && (key.1 == a || key.1 == b))
-                .copied()
-                .collect();
+            let other = |pane: u32| if pane == a { b } else { a };
+            let touched = |key: &Key| key.0 == section && (key.1 == a || key.1 == b);
+
+            let keys: Vec<Key> = self.web.panes.keys().filter(|key| touched(key)).copied().collect();
             let moved: Vec<_> = keys
                 .into_iter()
                 .filter_map(|key| Some((key, self.web.panes.remove(&key)?)))
                 .collect();
             for ((_, pane, slot), view) in moved {
-                let target = if pane == a { b } else { a };
-                self.web.panes.insert((section, target, slot), view);
+                self.web.panes.insert((section, other(pane), slot), view);
+            }
+
+            let keys: Vec<Key> = self.web.start_urls.keys().filter(|key| touched(key)).copied().collect();
+            let moved: Vec<_> = keys
+                .into_iter()
+                .filter_map(|key| Some((key, self.web.start_urls.remove(&key)?)))
+                .collect();
+            for ((_, pane, slot), url) in moved {
+                self.web.start_urls.insert((section, other(pane), slot), url);
+            }
+
+            let first = self.web.tabs.remove(&(section, a));
+            let second = self.web.tabs.remove(&(section, b));
+            if let Some(tabs) = first {
+                self.web.tabs.insert((section, b), tabs);
+            }
+            if let Some(tabs) = second {
+                self.web.tabs.insert((section, a), tabs);
             }
         }
 
-        /// Keeps the browsers in step with the panes: one per Browser pane
-        /// and one per site of an SNS Columns pane. Closes those whose pane
-        /// is gone, opens those of the active section that are missing (a
-        /// pane of another section opens its browsers when first shown),
-        /// and keeps the overlay guard in step. Called at the start of a
-        /// frame.
+        /// Keeps the browsers in step with the panes: one per tab of a
+        /// Browser pane and one per column of an SNS Columns pane. Closes
+        /// those whose pane, tab or column is gone, opens those of the
+        /// active section that are missing (a pane of another section opens
+        /// its browsers when first shown), and keeps the overlay guard in
+        /// step. Called at the start of a frame.
         pub(in super::super) fn sync_browsers(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-            let browser_panes = |section: &crate::sections::Section| {
-                let id = section.id;
-                section
-                    .panes
-                    .leaf_ids()
-                    .into_iter()
-                    .flat_map(|pane| {
-                        let slots = match section.panes.kind_of(pane) {
-                            Some(PaneKind::Browser) => 1,
-                            Some(PaneKind::Social) => SOCIAL_SITES.len(),
-                            _ => 0,
-                        };
-                        (0..slots).map(move |slot| (id, pane, slot))
-                    })
-                    .collect::<Vec<_>>()
-            };
-            let live: HashSet<(u32, u32, usize)> = self
+            // Every Browser pane has its tabs, from one tab on.
+            let browser_panes: HashSet<(u32, u32)> = self
                 .sections
                 .items()
                 .iter()
-                .flat_map(browser_panes)
+                .flat_map(|section| {
+                    let id = section.id;
+                    section
+                        .panes
+                        .leaf_ids()
+                        .into_iter()
+                        .filter(|pane| section.panes.kind_of(*pane) == Some(PaneKind::Browser))
+                        .map(move |pane| (id, pane))
+                })
+                .collect();
+            self.web.tabs.retain(|key, _| browser_panes.contains(key));
+            for key in &browser_panes {
+                self.web.tabs.entry(*key).or_default();
+            }
+
+            // Each view's place, with the fixed site of a column.
+            let places = |section: &crate::sections::Section| -> Vec<(Key, Option<&'static str>)> {
+                let id = section.id;
+                let mut places = Vec::new();
+                for pane in section.panes.leaf_ids() {
+                    match section.panes.kind_of(pane) {
+                        Some(PaneKind::Browser) => {
+                            if let Some(tabs) = self.web.tabs.get(&(id, pane)) {
+                                places.extend(tabs.ids().iter().map(|tab| ((id, pane, *tab), None)));
+                            }
+                        }
+                        Some(PaneKind::Social) => places.extend(
+                            self.social
+                                .items()
+                                .iter()
+                                .map(|column| ((id, pane, column.id), Some(column.site.url))),
+                        ),
+                        _ => {}
+                    }
+                }
+                places
+            };
+            let live: HashSet<Key> = self
+                .sections
+                .items()
+                .iter()
+                .flat_map(|section| places(section))
+                .map(|(key, _)| key)
+                .collect();
+            let missing: Vec<(Key, Option<&'static str>)> = places(self.sections.active())
+                .into_iter()
+                .filter(|(key, _)| !self.web.panes.contains_key(key))
                 .collect();
             // Dropping a view closes its page.
             self.web.panes.retain(|key, _| live.contains(key));
-
-            let active = self.sections.active();
-            let missing: Vec<((u32, u32, usize), Option<&'static str>)> = browser_panes(active)
-                .into_iter()
-                .filter(|key| !self.web.panes.contains_key(key))
-                .map(|key| {
-                    let site = match active.panes.kind_of(key.1) {
-                        Some(PaneKind::Social) => SOCIAL_SITES.get(key.2).copied(),
-                        _ => None,
-                    };
-                    (key, site)
-                })
-                .collect();
+            self.web.start_urls.retain(|key, _| live.contains(key));
             for (key, site) in missing {
                 self.open_browser(key, site, window, cx);
             }
@@ -282,10 +413,11 @@ mod on_windows {
         }
 
         /// Opens the browser for `key`. `site`: the fixed address of an SNS
-        /// column; a Browser pane starts at the address asked for, or home.
+        /// column. A Browser tab starts at the address it was opened for,
+        /// or at home.
         fn open_browser(
             &mut self,
-            key: (u32, u32, usize),
+            key: Key,
             site: Option<&'static str>,
             window: &mut Window,
             cx: &mut Context<Self>,
@@ -297,14 +429,22 @@ mod on_windows {
             options.settings.home_page = HOME_PAGE.into();
             // The app is dark; pages that follow the preference match it.
             options.settings.color_scheme = ColorScheme::Dark;
-            options.start_url = match site {
+            match site {
                 Some(site) => {
-                    // A column's home is its site.
+                    // A column is its site: that is its home, its header is
+                    // the shell's, and a link to a new window stays in it.
                     options.settings.home_page = site.into();
-                    Some(site.to_string())
+                    options.start_url = Some(site.to_string());
+                    options.show_toolbar = false;
                 }
-                None => self.web.next_url.take(),
-            };
+                None => {
+                    let asked = self.web.start_urls.remove(&key);
+                    // The address a pane was opened for is its first tab's.
+                    options.start_url = asked.or_else(|| self.web.next_url.take());
+                    // A link to a new window opens a tab beside this one.
+                    options.new_window = NewWindowAction::HostOpens;
+                }
+            }
             options.reserved = reserved_shortcuts();
             options.card_radius = ui::CARD_RADIUS;
             options.card_border = ui::CARD_BORDER;
@@ -351,8 +491,29 @@ mod on_windows {
                         self.focus_pane(section, pane, cx);
                     }
                 }
-                // The tab shows the page title.
-                BrowserEvent::TitleChanged(_) => cx.notify(),
+                // Tabs name their pages, and a column's buttons follow its
+                // history and loading.
+                BrowserEvent::TitleChanged(_)
+                | BrowserEvent::UrlChanged(_)
+                | BrowserEvent::LoadingStarted(_)
+                | BrowserEvent::LoadingFinished { .. } => cx.notify(),
+                // A link asked for a new window: a new tab beside its page.
+                // In a pane that is full of tabs it opens in place.
+                BrowserEvent::NewWindowRequested {
+                    url,
+                    action: NewWindowAction::HostOpens,
+                    ..
+                } => {
+                    let opened = self
+                        .pane_of(view)
+                        .is_some_and(|(section, pane)| self.new_browser_tab(section, pane, Some(url.clone()), cx));
+                    if !opened {
+                        let url = url.clone();
+                        view.update(cx, |view, cx| {
+                            let _ = view.load_url(&url, cx);
+                        });
+                    }
+                }
                 // Until clips have a home of their own, a clip goes to the
                 // clipboard as Markdown, ready to paste into a note.
                 BrowserEvent::Clipped(clip) => {
@@ -383,6 +544,179 @@ mod on_windows {
                 (_, token) => self.web.guard = token,
             }
         }
+
+        // ------------------------------------------------------ SNS columns
+
+        /// The columns as tabs for the pane's strip: every column, with the
+        /// selected one marked. A column that does not fit beside the
+        /// others is one click away.
+        pub(in super::super) fn social_tabs(&self) -> Option<Vec<PageTab>> {
+            let selected = self.selected_column();
+            let tabs = self
+                .social
+                .items()
+                .iter()
+                .map(|column| PageTab {
+                    id: column.id,
+                    title: column.site.name.into(),
+                    active: Some(column.id) == selected,
+                })
+                .collect();
+            Some(tabs)
+        }
+
+        /// The columns of an SNS Columns pane side by side, each the real
+        /// site in its own browser under a header. As many show as fit at
+        /// their minimum width, starting from the selected one; a page that
+        /// is not drawn is hidden and then suspended by the layer, so only
+        /// what shows runs. `None` until the browsers exist.
+        pub(in super::super) fn social_columns(
+            &self,
+            section: u32,
+            pane: u32,
+            cx: &mut Context<Self>,
+        ) -> Option<AnyElement> {
+            let columns = self.social.items();
+            if columns.is_empty() {
+                let muted = cx.theme().muted_foreground;
+                return Some(
+                    div()
+                        .size_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .text_sm()
+                        .text_color(muted)
+                        .child("No columns. Add one with the + in this pane's tab strip.")
+                        .into_any_element(),
+                );
+            }
+            let border = cx.theme().border;
+            let count = columns.len();
+            // Room for one until the pane has been measured.
+            let fit = self.social_room.get(&(section, pane)).copied().unwrap_or(1);
+            let selected = self
+                .selected_column()
+                .and_then(|id| self.social.position(id))
+                .unwrap_or(0);
+            let shell = cx.entity().downgrade();
+            let mut row = h_flex()
+                .size_full()
+                .overflow_hidden()
+                // Measured rather than computed: splits and docks resize it.
+                .on_prepaint(move |bounds, _, cx| {
+                    let width = f32::from(bounds.size.width);
+                    let room = (width / ui::SOCIAL_COLUMN_MIN_WIDTH).floor().max(1.) as usize;
+                    let shell = shell.clone();
+                    // After the frame: this one is being drawn.
+                    cx.defer(move |cx| {
+                        let _ = shell.update(cx, |shell, cx| {
+                            if shell.social_room.insert((section, pane), room) != Some(room) {
+                                cx.notify();
+                            }
+                        });
+                    });
+                });
+            let mut shown = 0;
+            for index in social::window(count, selected, fit) {
+                let column = columns[index];
+                let Some(page) = self.web.panes.get(&(section, pane, column.id)) else {
+                    continue;
+                };
+                let view = page.view.clone();
+                let header = self.render_column_header(column, index, count, &view, cx);
+                row = row.child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .h_full()
+                        .border_color(border)
+                        .when(shown > 0, |column| column.border_l_1())
+                        .child(header)
+                        .child(div().flex_1().min_h_0().child(view)),
+                );
+                shown += 1;
+            }
+            (shown > 0).then(|| row.into_any_element())
+        }
+
+        /// A column's header: the site's name, then history, reload and
+        /// home for its page, and moving the column. No tooltips: they
+        /// would open under the page.
+        fn render_column_header(
+            &self,
+            column: Column,
+            index: usize,
+            count: usize,
+            view: &Entity<BrowserView>,
+            cx: &mut Context<Self>,
+        ) -> impl IntoElement {
+            let (can_go_back, loading) = {
+                let page = view.read(cx);
+                (page.can_go_back(), page.is_loading())
+            };
+            let id = column.id;
+            let button = |name: &str, icon: &'static str| {
+                Button::new(SharedString::from(format!("column-{name}-{id}")))
+                    .ghost()
+                    .xsmall()
+                    .rounded(px(ui::PILL_RADIUS))
+                    .icon(Icon::default().path(icon))
+            };
+            let back = {
+                let view = view.clone();
+                button("back", "icons/arrow-left.svg")
+                    .disabled(!can_go_back)
+                    .on_click(move |_, _, cx| view.update(cx, |page, cx| page.back(cx)))
+            };
+            let reload = {
+                let view = view.clone();
+                let icon = if loading { "icons/x.svg" } else { "icons/rotate-cw.svg" };
+                button("reload", icon).on_click(move |_, _, cx| {
+                    view.update(cx, |page, cx| {
+                        if page.is_loading() {
+                            page.stop(cx);
+                        } else {
+                            page.reload(cx);
+                        }
+                    });
+                })
+            };
+            let home = {
+                let view = view.clone();
+                button("home", "icons/house.svg")
+                    .on_click(move |_, _, cx| view.update(cx, |page, cx| page.go_home(cx)))
+            };
+            let left = button("left", "icons/chevrons-left.svg")
+                .disabled(index == 0)
+                .on_click(cx.listener(move |this, _, _, cx| this.move_column(id, Move::Left, cx)));
+            let right = button("right", "icons/chevrons-right.svg")
+                .disabled(index + 1 >= count)
+                .on_click(cx.listener(move |this, _, _, cx| this.move_column(id, Move::Right, cx)));
+            h_flex()
+                .flex_none()
+                .h(px(ui::SOCIAL_HEADER_HEIGHT))
+                .px(px(ui::SOCIAL_HEADER_PADDING_X))
+                .gap(px(ui::SOCIAL_HEADER_GAP))
+                .items_center()
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_ellipsis()
+                        .text_sm()
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(column.site.name),
+                )
+                .child(back)
+                .child(reload)
+                .child(home)
+                .child(div().w(px(ui::SOCIAL_HEADER_GAP * 3.)).flex_none())
+                .child(left)
+                .child(right)
+        }
     }
 }
 
@@ -391,6 +725,7 @@ mod elsewhere {
     use gpui_kit::*;
 
     use super::super::Shell;
+    use super::PageTab;
     use crate::panes::PaneKind;
 
     /// No embedded browser on this platform yet.
@@ -411,12 +746,45 @@ mod elsewhere {
             None
         }
 
-        pub(in super::super) fn social_columns(&self, _section: u32, _pane: u32, _cx: &App) -> Option<AnyElement> {
+        pub(in super::super) fn browser_tabs(&self, _section: u32, _pane: u32, _cx: &App) -> Option<Vec<PageTab>> {
             None
         }
 
-        pub(in super::super) fn browser_title(&self, _section: u32, _pane: u32, _cx: &App) -> Option<String> {
-            None
+        pub(in super::super) fn new_browser_tab(
+            &mut self,
+            _section: u32,
+            _pane: u32,
+            _url: Option<String>,
+            _cx: &mut Context<Self>,
+        ) -> bool {
+            false
+        }
+
+        pub(in super::super) fn activate_browser_tab(
+            &mut self,
+            _section: u32,
+            _pane: u32,
+            _tab: usize,
+            _cx: &mut Context<Self>,
+        ) {
+        }
+
+        pub(in super::super) fn close_browser_tab(
+            &mut self,
+            section: u32,
+            pane: u32,
+            _tab: usize,
+            cx: &mut Context<Self>,
+        ) {
+            self.close_pane(section, pane, cx);
+        }
+
+        pub(in super::super) fn close_focused_tab(&mut self, _cx: &mut Context<Self>) -> bool {
+            false
+        }
+
+        pub fn new_tab_in_focused(&mut self, cx: &mut Context<Self>) {
+            self.open(PaneKind::Browser, cx);
         }
 
         pub fn browse(&mut self, _url: String, cx: &mut Context<Self>) {
@@ -426,6 +794,19 @@ mod elsewhere {
         pub(in super::super) fn swap_browsers(&mut self, _section: u32, _a: u32, _b: u32) {}
 
         pub(in super::super) fn sync_browsers(&mut self, _window: &mut Window, _cx: &mut Context<Self>) {}
+
+        pub(in super::super) fn social_tabs(&self) -> Option<Vec<PageTab>> {
+            None
+        }
+
+        pub(in super::super) fn social_columns(
+            &self,
+            _section: u32,
+            _pane: u32,
+            _cx: &mut Context<Self>,
+        ) -> Option<AnyElement> {
+            None
+        }
     }
 }
 

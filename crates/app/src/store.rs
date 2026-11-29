@@ -460,6 +460,7 @@ mod tests {
                 height: 820.,
             }),
             workspace_folder: Some("D:/vault"),
+            social: &layout.social,
         };
         let saved = capture(&view);
         assert_eq!(saved.version, SCHEMA_VERSION);
