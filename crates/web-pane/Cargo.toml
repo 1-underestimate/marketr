@@ -20,16 +20,20 @@ log = "0.4.35"
 thiserror = "2.0.21"
 
 [target.'cfg(windows)'.dependencies]
-# The wry fork gpui-webview 0.11 builds on (Apache-2.0 OR MIT). Driven directly so
-# this crate is the only owner of the web view's window region.
+# The wry fork gpui-webview 0.11 builds on (Apache-2.0 OR MIT). Driven directly
+# (not through gpui-webview) so this crate alone owns the web view's window
+# region, its visibility and its creation.
 wry = { package = "lb-wry", version = "0.53.3" }
 # WebView2 APIs wry does not wrap (MIT), and Win32 (MIT OR Apache-2.0).
 webview2-com = "0.38.2"
+# Hands the window's HWND to wry inside an async task (MIT OR Apache-2.0 OR Zlib).
+raw-window-handle = "0.6.2"
 windows = { version = "0.61.3", features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
     "Win32_System_Com",
     "Win32_System_Com_StructuredStorage",
+    "Win32_Storage_FileSystem",
     "Win32_System_Memory",
     "Win32_UI_HiDpi",
     "Win32_UI_Input_KeyboardAndMouse",
