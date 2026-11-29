@@ -689,7 +689,7 @@ mod tests {
 
     #[test]
     fn titles_follow_state_and_name_sections() {
-        let names = vec!["Story".to_string(), "Contents".to_string()];
+        let names = vec!["Social".to_string(), "Story".to_string()];
         let labels = Labels {
             nav_expanded: false,
             section_names: &names,
@@ -705,7 +705,7 @@ mod tests {
         );
         assert_eq!(
             Command::SwitchToSection(1).title(labels),
-            "Switch to Contents"
+            "Switch to Story"
         );
         assert_eq!(
             Command::SwitchToSection(5).title(labels),
@@ -713,7 +713,7 @@ mod tests {
         );
         assert_eq!(
             Command::SwitchToSection(0).palette_label(labels),
-            "Section: Switch to Story"
+            "Section: Switch to Social"
         );
         assert_eq!(
             Command::ShowPanel("convert-queue").title(labels),

@@ -1057,7 +1057,7 @@ mod tests {
             .iter()
             .map(|s| s.name.as_str())
             .collect();
-        assert_eq!(names, ["Contents", "Social", "Research", "Launch"]);
+        assert_eq!(names, ["Story", "Contents", "Research", "Launch"]);
         assert_eq!(
             kinds(&back.sections.items()[3]),
             [PaneKind::Browser, PaneKind::Social]
@@ -1115,9 +1115,9 @@ mod tests {
         let text = to_json(&Layout::default().capture());
         let value: Value = serde_json::from_str(&text).unwrap();
         assert_eq!(value["version"], 1);
-        assert_eq!(value["sections"][0]["name"], "Story");
+        assert_eq!(value["sections"][0]["name"], "Social");
         assert_eq!(value["sections"][0]["panes"]["split"], "horizontal");
-        assert_eq!(value["sections"][0]["panes"]["first"]["view"], "storyboard");
+        assert_eq!(value["sections"][0]["panes"]["first"]["view"], "social");
         assert_eq!(value["docks"]["right"]["panel"], "ai");
         assert_eq!(value["window"], Value::Null);
     }
@@ -1200,13 +1200,13 @@ mod tests {
 
         // An extreme live ratio is saved inside the loadable range.
         let mut layout = Layout::default();
-        let story = layout.sections.items()[0].id;
+        let social = layout.sections.items()[0].id;
         let split = layout.sections.items()[0].panes.split_ids()[0];
-        layout.ratios.insert((story, split), 0.001);
+        layout.ratios.insert((social, split), 0.001);
         let (_, restored) = round_trip(&layout);
         assert_eq!(restored.issues, vec![]);
         assert_eq!(
-            restored.layout.ratios.get(&(story, split)),
+            restored.layout.ratios.get(&(social, split)),
             Some(&MIN_RATIO)
         );
     }
@@ -1221,8 +1221,29 @@ mod tests {
         let restored = parse(&value.to_string());
         assert_eq!(restored.issues, vec![Issue::OutOfRange("active_section")]);
         assert_eq!(restored.layout.sections.active_index(), 0);
-        let contents = &restored.layout.sections.items()[1];
-        assert_eq!(contents.panes.focused(), contents.panes.leaf_ids()[0]);
+        let story = &restored.layout.sections.items()[1];
+        assert_eq!(story.panes.focused(), story.panes.leaf_ids()[0]);
+    }
+
+    #[test]
+    fn a_reordered_layout_loads_back_in_its_order() {
+        let mut layout = Layout::default();
+        layout.sections.switch_to(1); // Story
+        // Research onto Social, then Story onto Contents.
+        assert!(layout.sections.move_section(4, 1));
+        assert!(layout.sections.move_section(2, 3));
+        let ids = |sections: &Sections| -> Vec<u32> {
+            sections.items().iter().map(|s| s.id).collect()
+        };
+        assert_eq!(ids(&layout.sections), [4, 1, 3, 2]);
+
+        let (saved, restored) = round_trip(&layout);
+        assert_eq!(restored.issues, vec![]);
+        assert_eq!(restored.layout.capture(), saved);
+        let back = &restored.layout.sections;
+        assert_eq!(ids(back), [4, 1, 3, 2]);
+        assert_eq!(back.active().name, "Story");
+        assert_eq!(back.active_index(), 3);
     }
 
     #[test]

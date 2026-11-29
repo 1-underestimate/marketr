@@ -1,5 +1,6 @@
 //! The section row: one filled chip per section above the pane cards, and a
-//! "+" to add one. Pane tabs dropped on a chip move to that section.
+//! "+" to add one. Pane tabs dropped on a chip move to that section; a chip
+//! dropped on another chip takes its place.
 
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _,
@@ -27,6 +28,66 @@ struct SectionTab {
     active: bool,
     /// Whether a tab dropped here would find room.
     accepts_tabs: bool,
+}
+
+/// What the cursor carries while a section chip is dragged. Its own type,
+/// so only chips answer it and a pane's tab drop is left alone.
+struct DraggedSection {
+    section: u32,
+    number: usize,
+    name: SharedString,
+}
+
+/// The chip under the cursor while a section is dragged: the current
+/// section's look (a press switches to the chip before the drag starts),
+/// see-through like a dragged pane tab.
+struct SectionPreview {
+    number: usize,
+    name: SharedString,
+}
+
+impl Render for SectionPreview {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        h_flex()
+            .h(px(ui::SECTION_TAB_HEIGHT))
+            .max_w(px(ui::SECTION_TAB_MAX_WIDTH))
+            .pl(ui::section_tab_padding_left())
+            .pr(px(ui::SECTION_TAB_PADDING_RIGHT))
+            .gap(px(ui::SECTION_TAB_LABEL_GAP))
+            .items_center()
+            .rounded(px(ui::PILL_RADIUS))
+            .bg(theme.primary)
+            .text_color(theme.primary_foreground)
+            .text_sm()
+            .font_weight(FontWeight::SEMIBOLD)
+            .opacity(ui::PREVIEW_OPACITY)
+            .child(section_badge(self.number, theme.primary_foreground, theme.primary))
+            .child(
+                div()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .child(self.name.clone()),
+            )
+    }
+}
+
+/// The round number badge at the start of a chip.
+fn section_badge(number: usize, bg: Hsla, fg: Hsla) -> Div {
+    div()
+        .flex_none()
+        .size(px(ui::SECTION_BADGE_SIZE))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_full()
+        .bg(bg)
+        .text_color(fg)
+        .text_xs()
+        .font_weight(FontWeight::BOLD)
+        .child(number.to_string())
 }
 
 impl Shell {
@@ -127,22 +188,15 @@ impl Shell {
             theme.foreground,
         );
         let tip = SharedString::from(name.clone());
+        let dragged = DraggedSection {
+            section,
+            number,
+            name: tip.clone(),
+        };
 
-        let badge = div()
-            .flex_none()
-            .size(px(ui::SECTION_BADGE_SIZE))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded_full()
-            .bg(badge_bg)
-            .text_color(badge_fg)
-            .text_xs()
-            .font_weight(FontWeight::BOLD)
-            .when(!active, |this| {
-                this.group_hover(group.clone(), move |style| style.text_color(hover_fg))
-            })
-            .child(number.to_string());
+        let badge = section_badge(number, badge_bg, badge_fg).when(!active, |this| {
+            this.group_hover(group.clone(), move |style| style.text_color(hover_fg))
+        });
 
         let label = h_flex()
             .min_w_0()
@@ -227,6 +281,31 @@ impl Shell {
             )
             .on_drop(cx.listener(move |this, drag: &DraggedTab, _, cx| {
                 this.drop_on_section(drag, section, cx)
+            }))
+            // Any chip can be dragged, the Welcome-only or last one too; it
+            // has a place to go once there is another chip.
+            .on_drag(dragged, |drag, _, _, cx| {
+                cx.new(|_| SectionPreview {
+                    number: drag.number,
+                    name: drag.name.clone(),
+                })
+            })
+            // Another chip dropped here takes this place, lit as a strip
+            // tab is for a reorder. Text in the foreground colour, so it
+            // reads on the fill whatever the chip's own colours.
+            .drag_over::<DraggedSection>(move |style, drag, _, cx| {
+                if drag.section != section {
+                    style
+                        .bg(cx.theme().drop_target)
+                        .text_color(cx.theme().foreground)
+                } else {
+                    style
+                }
+            })
+            .on_drop(cx.listener(move |this, drag: &DraggedSection, _, cx| {
+                if this.sections.move_section(drag.section, section) {
+                    cx.notify();
+                }
             }))
     }
 }
