@@ -5,7 +5,9 @@
 //! Scenarios: basic | nav | profiles | overlay | hide | settings | hold, and
 //! the review checks downloads | modal | menu | close | lifecycle | certerr |
 //! sitezoom, and media (a view locked to a folder of test media) with
-//! mediablock (its leak script six times in a row).
+//! mediablock (its leak script six times in a row), and the browser
+//! extension checks extensions | extapis | extreal (the last one loads the
+//! archives a person put in `target/ext-test/dl`).
 //! Each one drives itself on timers, logs timestamped observations to
 //! `crates/web-pane/out/<scenario>/run.log`, captures its own window to
 //! `docs/screenshots/2026-11-29_browser-<scenario>.png` and exits. `hold`
@@ -115,6 +117,8 @@ mod app {
         let limit = match cfg.scenario.as_str() {
             "hold" => cfg.hold_s + 60,
             "media" => 240,
+            "extupdate" => 540,
+            "extensions" | "extapis" | "extreal" | "extdiag" | "extdnr" | "extmv2" | "extstore" => 300,
             _ => 150,
         };
         std::thread::spawn(move || {
@@ -608,7 +612,12 @@ mod app {
         let (tx, rx) = futures::channel::oneshot::channel();
         let sent = this
             .read_with(cx, |d, _| {
-                let path = d.cfg.shots.join(format!("{SHOT_PREFIX}{label}.png"));
+                // Extension captures are named 2026-11-29_ext-<step>.png.
+                let name = match label.starts_with("ext-") {
+                    true => format!("2026-11-29_{label}.png"),
+                    false => format!("{SHOT_PREFIX}{label}.png"),
+                };
+                let path = d.cfg.shots.join(name);
                 slog!("shot label={label} minimized={}", support::is_minimized(d.top));
                 d.capture.send(CaptureRequest { path, done: tx }).is_ok()
             })
@@ -653,6 +662,14 @@ mod app {
             "sitezoom" => checks::sitezoom(this, cx).await,
             "media" => checks::media(this, cx).await,
             "mediablock" => checks::mediablock(this, cx).await,
+            "extensions" => ext::extensions(this, cx).await,
+            "extapis" => ext::extapis(this, cx).await,
+            "extreal" => ext::extreal(this, cx).await,
+            "extdiag" => ext::extdiag(this, cx).await,
+            "extdnr" => ext::extdnr(this, cx).await,
+            "extmv2" => ext::extmv2(this, cx).await,
+            "extupdate" => ext::extupdate(this, cx).await,
+            "extstore" => ext::extstore(this, cx).await,
             other => slog!("unknown scenario {other}"),
         }
     }
@@ -1655,7 +1672,7 @@ mod app {
 
         // ---------------------------------------------------------- media
 
-        const MEDIA_HOST: &str = "media.example";
+        pub(super) const MEDIA_HOST: &str = "media.example";
 
         /// The folder the locked view shows, and a folder next to it that it
         /// must never reach.
@@ -1675,7 +1692,7 @@ mod app {
             embed: e ? e.type : null }; })()";
 
         /// Run a script in the page through the test hook; its JSON result.
-        async fn script(this: &This, cx: &mut Cx, pane: usize, js: &str) -> String {
+        pub(super) async fn script(this: &This, cx: &mut Cx, pane: usize, js: &str) -> String {
             let Some(rx) = read_view(this, cx, pane, |v| v.run_script_for_test(js)).flatten() else {
                 return "ERR no page".into();
             };
@@ -1711,7 +1728,7 @@ mod app {
 
         /// The refusals, blocked requests, windows and downloads of `pane`
         /// since `from`.
-        fn guarded(this: &This, cx: &mut Cx, pane: usize, from: usize) -> Vec<String> {
+        pub(super) fn guarded(this: &This, cx: &mut Cx, pane: usize, from: usize) -> Vec<String> {
             this.read_with(cx, |d, _| {
                 d.events
                     .borrow()
@@ -1739,7 +1756,7 @@ mod app {
         /// Memory of the browser processes that use `folder` (one profile),
         /// read with PowerShell (Get-CimInstance for the command line,
         /// Get-Process for the sizes).
-        fn memory_report(folder: &std::path::Path) -> Vec<String> {
+        pub(super) fn memory_report(folder: &std::path::Path) -> Vec<String> {
             let ps = "$d=$env:WP_DIR; \
                 $p=@(Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe'\" | \
                 Where-Object { $_.CommandLine -and $_.CommandLine.Contains($d) }); \
@@ -2168,6 +2185,1188 @@ mod app {
             }
             log_windows(this, cx, "end of media");
             stall_report(this, cx, "the media scenario");
+        }
+    }
+
+    // ------------------------------------------------------------------ extensions
+
+    /// Browser extensions: the minimal test extension (`extensions`), the
+    /// extension APIs and the proxy (`extapis`), and real extensions from
+    /// `target/ext-test/dl` (`extreal`).
+    mod ext {
+        use std::path::{Path, PathBuf};
+
+        use futures::future::{Either, LocalBoxFuture, select};
+        use web_pane::{InstalledExtension, UnpackLimits};
+
+        use super::checks::{MEDIA_HOST, guarded, media_dirs, memory_report, script};
+        use super::*;
+
+        const OTHER_ID: &str = "pppppppppppppppppppppppppppppppp";
+
+        fn crate_dir() -> PathBuf {
+            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        }
+
+        /// A fresh, writable copy of the test extension under the run's
+        /// out folder, with an update_url on the test server.
+        fn minimal_copy(c: &Config, name: &str) -> PathBuf {
+            let to = c.out.join("ext").join(name);
+            let _ = std::fs::remove_dir_all(&to);
+            if let Err(e) = support::copy_dir(&crate_dir().join("examples").join("support").join("ext-minimal"), &to) {
+                slog!("could not copy the test extension: {e}");
+            }
+            let manifest = to.join("manifest.json");
+            if let Ok(text) = std::fs::read_to_string(&manifest) {
+                let update = format!("{{\n  \"update_url\": \"http://127.0.0.1:{}/update.xml\",", c.port);
+                let _ = std::fs::write(&manifest, text.replacen('{', &update, 1));
+            }
+            to
+        }
+
+        /// Await a future a view hands out (extension calls), at most 20 s.
+        async fn call<T>(
+            this: &This,
+            cx: &mut Cx,
+            pane: usize,
+            f: impl FnOnce(&BrowserView) -> LocalBoxFuture<'static, T>,
+        ) -> Option<T> {
+            let fut = read_view(this, cx, pane, f)?;
+            let timer = cx.background_executor().timer(Duration::from_secs(20));
+            match select(fut, Box::pin(timer)).await {
+                Either::Left((v, _)) => Some(v),
+                Either::Right(_) => {
+                    slog!("extension call: no answer within 20 s");
+                    None
+                }
+            }
+        }
+
+        async fn list(this: &This, cx: &mut Cx, pane: usize, label: &str) {
+            let r = call(this, cx, pane, |v| v.extensions()).await;
+            slog!("LIST {label}: {r:?}");
+        }
+
+        /// A JSON string from ExecuteScript, decoded once.
+        fn unjson(raw: &str) -> String {
+            serde_json::from_str::<String>(raw).unwrap_or_else(|_| raw.to_string())
+        }
+
+        /// What the test extension left on a page.
+        async fn page_state(this: &This, cx: &mut Cx, pane: usize) -> String {
+            unjson(
+                &script(
+                    this,
+                    cx,
+                    pane,
+                    "JSON.stringify({ url: location.href, title: document.title, ext: document.documentElement.dataset.wpExt || null, \
+                     pages: document.documentElement.dataset.wpExtPages || null, mark: !!document.getElementById('wp-ext-mark'), \
+                     reply: document.documentElement.dataset.wpExtReply || null, scripted: document.documentElement.dataset.wpScripted || null, \
+                     blockedScriptRan: !!window.__blockedScriptRan, \
+                     markText: (document.getElementById('wp-ext-mark') || {}).textContent || null })",
+                )
+                .await,
+            )
+        }
+
+        /// Run one probe of the extension page in `pane` and wait for it.
+        async fn wp_run(this: &This, cx: &mut Cx, pane: usize, name: &str, arg: &str) -> String {
+            let started = script(this, cx, pane, &format!("wpRun({name:?}, {arg})")).await;
+            if !started.contains("started") {
+                return format!("not started: {started}");
+            }
+            let t0 = Instant::now();
+            loop {
+                let v = unjson(&script(this, cx, pane, &format!("JSON.stringify(window.__wp[{name:?}])")).await);
+                if v != "\"running\"" || t0.elapsed() > Duration::from_secs(15) {
+                    return v;
+                }
+                sleep(cx, 150).await;
+            }
+        }
+
+        /// Wait until an extension page's own checks are done; its results.
+        async fn page_ready(this: &This, cx: &mut Cx, pane: usize) -> String {
+            let t0 = Instant::now();
+            loop {
+                let v = unjson(&script(this, cx, pane, "JSON.stringify(window.__wp || null)").await);
+                if v.contains("\"ready\":true") || t0.elapsed() > Duration::from_secs(8) {
+                    return v;
+                }
+                sleep(cx, 200).await;
+            }
+        }
+
+        fn ext_hits(from: usize) -> Vec<String> {
+            support::hits().into_iter().skip(from).filter(|h| h.starts_with("/ext-") || h.starts_with("/update")).collect()
+        }
+
+        fn proxy_hits(from: usize) -> Vec<String> {
+            support::proxy_hits().into_iter().skip(from).collect()
+        }
+
+        /// The msedgewebview2 processes of one data folder: "pid type".
+        fn browser_processes(folder: &Path) -> Vec<String> {
+            let ps = "$d=$env:WP_DIR; @(Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe'\" | \
+                Where-Object { $_.CommandLine -and $_.CommandLine.Contains($d) }) | ForEach-Object { \
+                $t = if ($_.CommandLine -match '--type=([a-z-]+)') { $matches[1] } else { 'browser' }; \
+                $w = (Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue).MainWindowTitle; \
+                '{0} {1} window={2}' -f $_.ProcessId, $t, $w }";
+            match std::process::Command::new("powershell")
+                .args(["-NoProfile", "-NonInteractive", "-Command", ps])
+                .env("WP_DIR", folder)
+                .output()
+            {
+                Ok(out) => String::from_utf8_lossy(&out.stdout).lines().filter(|l| !l.trim().is_empty()).map(str::to_string).collect(),
+                Err(e) => vec![format!("powershell did not start: {e}")],
+            }
+        }
+
+        /// Close the panes of a profile, forget the folder and wait until
+        /// its browser processes are gone: the next view starts it again.
+        async fn restart(this: &This, cx: &mut Cx, panes: &[usize], dir: &Path) {
+            let _ = this.update(cx, |d, cx| {
+                for &p in panes {
+                    d.drop_pane(p, cx);
+                }
+            });
+            let t0 = Instant::now();
+            loop {
+                let n = this.update(cx, |_, cx| web_pane::profile_views(dir, cx)).unwrap_or(0);
+                if n == 0 || t0.elapsed() > Duration::from_secs(5) {
+                    break;
+                }
+                sleep(cx, 50).await;
+            }
+            let released = this.update(cx, |_, cx| web_pane::release_profile(dir, cx)).unwrap_or(false);
+            let t1 = Instant::now();
+            let mut left = browser_processes(dir);
+            while !left.is_empty() && t1.elapsed() < Duration::from_secs(20) {
+                sleep(cx, 400).await;
+                left = browser_processes(dir);
+            }
+            slog!(
+                "RESTART released={released}; browser processes of the folder gone after {} ms; left: {left:?}",
+                t1.elapsed().as_millis()
+            );
+        }
+
+        async fn open_page(this: &This, cx: &mut Cx, pane: usize, url: &str) -> bool {
+            let m = mark(this, cx);
+            on_view(this, cx, pane, |v, _, cx| v.navigate(url, cx));
+            let ok = loaded(this, cx, pane, m, 20_000).await;
+            sleep(cx, 1000).await;
+            ok
+        }
+
+        fn write_text(path: &Path, text: &str) {
+            if let Some(parent) = path.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            let _ = std::fs::write(path, text);
+        }
+
+        // ---------------------------------------------------------- the minimal extension
+
+        pub async fn extensions(this: &This, cx: &mut Cx) {
+            let c = cfg(this, cx);
+            let root = c.out.join("ext");
+            let _ = std::fs::remove_dir_all(&root);
+            let folder = minimal_copy(&c, "minimal");
+            // Folders WebView2 must not take.
+            write_text(&root.join("no-manifest").join("a.js"), "1");
+            write_text(&root.join("bad-json").join("manifest.json"), "{ \"manifest_version\": 3, ");
+            write_text(
+                &root.join("mv2").join("manifest.json"),
+                r#"{"manifest_version": 2, "name": "MV2 test", "version": "1.0", "content_scripts": [{"matches": ["<all_urls>"], "js": ["c.js"]}]}"#,
+            );
+            write_text(&root.join("mv2").join("c.js"), "document.documentElement.dataset.wpMv2 = 'ran';");
+            let _ = support::copy_dir(&folder, &root.join("_reserved"));
+            let _ = support::copy_dir(&folder, &root.join("underscore-metadata"));
+            write_text(&root.join("underscore-metadata").join("_metadata").join("verified_contents.json"), "[]");
+            let _ = support::copy_dir(&folder, &root.join("underscore-file"));
+            write_text(&root.join("underscore-file").join("_foo.js"), "1");
+
+            let profile = c.profile("Ext").with_extensions(true);
+            let dir = profile.data_dir.clone();
+            let mut o = BrowserOptions::new(profile.clone());
+            o.start_url = Some(c.local("/start"));
+            let t0 = Instant::now();
+            stall_report(this, cx, "startup");
+            let a = add(this, cx, "Ext A (browsing)", o, 0);
+            if !created(this, cx, a).await {
+                log_view(this, cx, a, "creation failed");
+                return;
+            }
+            slog!("E1 a view on a profile with extensions on was created in {} ms", t0.elapsed().as_millis());
+            stall_report(this, cx, "creating the view");
+            loaded(this, cx, a, 0, 10_000).await;
+            slog!("E1 processes of the profile: {:?}", browser_processes(&dir));
+            list(this, cx, a, "before adding").await;
+
+            // What the crate refuses before WebView2 is asked.
+            for (label, path) in [
+                ("relative", PathBuf::from("ext/minimal")),
+                ("missing", root.join("missing")),
+                ("no manifest", root.join("no-manifest")),
+                ("bad json", root.join("bad-json")),
+                ("mv2", root.join("mv2")),
+                ("reserved name", root.join("_reserved")),
+            ] {
+                let r = call(this, cx, a, |v| v.add_extension(&path)).await;
+                slog!("E2 add_extension {label}: {:?}", r.map(|r| r.map(|e| e.info)));
+            }
+            // What WebView2 itself answers for the same folders.
+            for (label, path) in [
+                ("no manifest", root.join("no-manifest")),
+                ("bad json", root.join("bad-json")),
+                ("reserved name", root.join("_reserved")),
+                ("_metadata inside", root.join("underscore-metadata")),
+                ("_foo.js inside", root.join("underscore-file")),
+                ("mv2", root.join("mv2")),
+            ] {
+                let r = call(this, cx, a, |v| v.add_extension_unchecked_for_test(&path)).await;
+                slog!("E2 WebView2 AddBrowserExtension {label} (no manifest check): {r:?}");
+                if let Some(Ok(info)) = r {
+                    if label == "mv2" {
+                        open_page(this, cx, a, &c.local("/start")).await;
+                        let ran = script(this, cx, a, "document.documentElement.dataset.wpMv2 || null").await;
+                        slog!("E2 mv2 content script on a page: {ran}");
+                    }
+                    let removed = call(this, cx, a, |v| v.remove_extension(&info.id)).await;
+                    slog!("E2 removed {label}: {removed:?}");
+                }
+            }
+
+            // The real one.
+            stall_report(this, cx, "before adding");
+            let t = Instant::now();
+            let added = call(this, cx, a, |v| v.add_extension(&folder)).await;
+            slog!("E2 add_extension minimal after {} ms: {added:?}", t.elapsed().as_millis());
+            stall_report(this, cx, "add_extension");
+            let Some(Ok(installed)) = added else { return };
+            let id = installed.info.id.clone();
+            slog!("E2 warnings to show: {:?}", installed.manifest.warnings().iter().map(|w| w.to_string()).collect::<Vec<_>>());
+            list(this, cx, a, "after adding").await;
+            slog!("E1 processes of the profile after adding: {:?}", browser_processes(&dir));
+
+            // Content script, storage through the worker, and the blocking rule.
+            let hits0 = support::hits().len();
+            open_page(this, cx, a, &c.local("/ext-page")).await;
+            slog!("E2 content script page: {}", page_state(this, cx, a).await);
+            slog!("E2 test server got: {:?}", ext_hits(hits0));
+            shot(this, cx, "ext-content").await;
+            script(this, cx, a, "window.postMessage({ wpExt: { cmd: 'ping' } }, '*'); 'posted'").await;
+            sleep(cx, 700).await;
+            slog!("E2 page -> content script -> worker: {}", page_state(this, cx, a).await);
+
+            // E3: the popup in a view of its own, asked for before creation.
+            let b = add(this, cx, "Ext B (popup)", BrowserOptions::new(profile.clone()), 0);
+            let popup = installed.manifest.popup.clone().unwrap_or_default();
+            let opened = on_view(this, cx, b, |v, _, cx| v.open_extension_page(&id, &popup, cx));
+            slog!("E3 open_extension_page popup before creation: {opened:?}");
+            created(this, cx, b).await;
+            loaded(this, cx, b, 0, 10_000).await;
+            slog!("E3 popup page results: {}", page_ready(this, cx, b).await);
+            log_view(this, cx, b, "popup view");
+            slog!("E3 popup view scope={:?}", read_view(this, cx, b, |v| v.extension_scope()));
+            shot(this, cx, "ext-popup").await;
+
+            // Extension pages stay out of other views; other extensions and
+            // edge:// stay out of the popup's view.
+            let own_options = format!("chrome-extension://{id}/options.html");
+            let m = mark(this, cx);
+            let r = on_view(this, cx, a, |v, _, cx| v.load_url(&own_options, cx));
+            slog!("E3 normal view load_url {own_options}: {r:?}");
+            script(this, cx, a, &format!("location.href = {own_options:?}; 'moved'")).await;
+            let ev = wait_event(this, cx, a, m, 4_000, "page script to an extension page", |e| {
+                matches!(e, BrowserEvent::NavigationRefused { .. } | BrowserEvent::UrlChanged(_))
+            })
+            .await;
+            slog!("E3 normal view, page script to {own_options}: {ev:?}");
+            for url in [format!("chrome-extension://{OTHER_ID}/popup.html"), "edge://extensions".into(), "chrome://extensions".into()] {
+                let r = on_view(this, cx, b, |v, _, cx| v.load_url(&url, cx));
+                slog!("E3 popup view load_url {url}: {r:?}");
+            }
+            let r = on_view(this, cx, b, |v, _, cx| v.open_extension_page(&id, "../popup.html", cx));
+            slog!("E3 open_extension_page ../popup.html: {r:?}");
+            let r = on_view(this, cx, b, |v, _, cx| v.open_extension_page(&id, "javascript:alert(1)", cx));
+            slog!("E3 open_extension_page javascript: {r:?}");
+
+            // The options page in the same view.
+            let options = installed.manifest.options.clone().unwrap_or_default();
+            let m = mark(this, cx);
+            let r = on_view(this, cx, b, |v, _, cx| v.open_extension_page(&id, &options, cx));
+            loaded(this, cx, b, m, 10_000).await;
+            slog!("E3 options page {r:?}: {}", page_ready(this, cx, b).await);
+            shot(this, cx, "ext-options").await;
+
+            // Disable, then enable again.
+            let r = call(this, cx, a, |v| v.set_extension_enabled(&id, false)).await;
+            slog!("E2 disable: {r:?}");
+            list(this, cx, a, "after disabling").await;
+            let hits1 = support::hits().len();
+            open_page(this, cx, a, &c.local("/ext-page")).await;
+            slog!("E2 disabled, page: {}", page_state(this, cx, a).await);
+            slog!("E2 disabled, test server got: {:?}", ext_hits(hits1));
+            let m = mark(this, cx);
+            on_view(this, cx, b, |v, _, cx| v.reload(cx));
+            loaded(this, cx, b, m, 8_000).await;
+            sleep(cx, 500).await;
+            log_view(this, cx, b, "options view while disabled");
+            shot(this, cx, "ext-disabled").await;
+            let r = call(this, cx, a, |v| v.set_extension_enabled(&id, true)).await;
+            slog!("E2 enable: {r:?}");
+            open_page(this, cx, a, &c.local("/ext-page")).await;
+            slog!("E2 enabled again, page: {}", page_state(this, cx, a).await);
+
+            // A locked view on a profile with extensions is refused before
+            // anything starts.
+            let (media, _) = media_dirs(&c.out);
+            let _ = std::fs::create_dir_all(&media);
+            let wry_before = log_windows(this, cx, "before the locked views").len();
+            let mut ol = BrowserOptions::new(profile.clone());
+            ol.local = Some(LocalFolder::new(MEDIA_HOST, media.clone()));
+            ol.show_toolbar = false;
+            slog!("E8 validate a locked view on the open extension profile: {:?}", ol.validate());
+            let fresh = c.profile("ExtFresh").with_extensions(true);
+            let fresh_dir = fresh.data_dir.clone();
+            let mut ol2 = BrowserOptions::new(fresh);
+            ol2.local = Some(LocalFolder::new("media2.example", media.clone()));
+            ol2.show_toolbar = false;
+            slog!("E8 validate a locked view on a new extension profile: {:?}", ol2.validate());
+            let l1 = add(this, cx, "Locked view, extension profile", ol, 0);
+            let l2 = add(this, cx, "Locked view, new extension profile", ol2, 0);
+            for l in [l1, l2] {
+                let ev = wait_event(this, cx, l, 0, 5_000, "locked view refused", |e| {
+                    matches!(e, BrowserEvent::CreationFailed(_) | BrowserEvent::Created)
+                })
+                .await;
+                slog!("E8 locked view pane {l}: {ev:?} state={:?}", read_view(this, cx, l, |v| v.state().clone()));
+            }
+            let fresh_open = this.update(cx, |_, cx| web_pane::is_profile_open(&fresh_dir, cx)).unwrap_or(true);
+            slog!(
+                "E8 after the refusals: new profile started={fresh_open} folder_exists={} wry windows before={wry_before} after={}",
+                fresh_dir.exists(),
+                log_windows(this, cx, "after the locked views").len()
+            );
+            shot(this, cx, "ext-locked-refused").await;
+            let _ = this.update(cx, |d, cx| {
+                d.drop_pane(l1, cx);
+                d.drop_pane(l2, cx);
+            });
+
+            // E7: another data folder does not have it.
+            let mut o2 = BrowserOptions::new(c.profile("Ext2").with_extensions(true));
+            o2.start_url = Some(c.local("/ext-page"));
+            let e2 = add(this, cx, "Ext2 (other folder)", o2, 0);
+            if created(this, cx, e2).await {
+                loaded(this, cx, e2, 0, 10_000).await;
+                sleep(cx, 1000).await;
+                list(this, cx, e2, "other data folder").await;
+                slog!("E7 other folder page: {}", page_state(this, cx, e2).await);
+            }
+            let _ = this.update(cx, |d, cx| d.drop_pane(e2, cx));
+
+            // E2 persistence: restart the profile's browser.
+            slog!("E2 before restart: {}", page_state(this, cx, a).await);
+            restart(this, cx, &[a, b], &dir).await;
+
+            // The same folder with extensions off: nothing of it runs.
+            let mut off = BrowserOptions::new(c.profile("Ext"));
+            off.start_url = Some(c.local("/ext-page"));
+            let hits2 = support::hits().len();
+            let d = add(this, cx, "Ext folder, extensions off", off, 0);
+            if created(this, cx, d).await {
+                loaded(this, cx, d, 0, 10_000).await;
+                sleep(cx, 1200).await;
+                slog!("E7 same folder with extensions off, page: {}", page_state(this, cx, d).await);
+                slog!("E7 same folder with extensions off, test server got: {:?}", ext_hits(hits2));
+                list(this, cx, d, "extensions off (crate)").await;
+                let r = call(this, cx, d, |v| v.add_extension_unchecked_for_test(&folder)).await;
+                slog!("E7 WebView2 AddBrowserExtension with extensions off: {r:?}");
+                let check = this.update(cx, |_, cx| web_pane::check_profile(&profile, cx));
+                slog!("E7 check_profile(extensions on) while open with off: {check:?}");
+                shot(this, cx, "ext-off-profile").await;
+            }
+            restart(this, cx, &[d], &dir).await;
+
+            // Back on: still installed, still enabled, storage kept.
+            let mut on = BrowserOptions::new(profile.clone());
+            on.start_url = Some(c.local("/ext-page"));
+            let t = Instant::now();
+            let e = add(this, cx, "Ext A again", on, 0);
+            if !created(this, cx, e).await {
+                return;
+            }
+            slog!("E2 view after restart created in {} ms", t.elapsed().as_millis());
+            loaded(this, cx, e, 0, 10_000).await;
+            sleep(cx, 1200).await;
+            list(this, cx, e, "after restart").await;
+            slog!("E2 after restart, page: {}", page_state(this, cx, e).await);
+
+            // Remove.
+            let r = call(this, cx, e, |v| v.remove_extension(&id)).await;
+            slog!("E2 remove: {r:?}");
+            list(this, cx, e, "after removing").await;
+            let r = call(this, cx, e, |v| v.remove_extension(&id)).await;
+            slog!("E2 remove again: {r:?}");
+            let hits3 = support::hits().len();
+            open_page(this, cx, e, &c.local("/ext-page")).await;
+            slog!("E2 removed, page: {}", page_state(this, cx, e).await);
+            slog!("E2 removed, test server got: {:?}", ext_hits(hits3));
+            shot(this, cx, "ext-removed").await;
+
+            // The id comes from the folder path (no key in the manifest).
+            let copy = minimal_copy(&c, "minimal-copy");
+            let r1 = call(this, cx, e, |v| v.add_extension(&folder)).await;
+            let r2 = call(this, cx, e, |v| v.add_extension(&copy)).await;
+            let id1 = r1.as_ref().and_then(|r| r.as_ref().ok()).map(|i| i.info.id.clone());
+            let id2 = r2.as_ref().and_then(|r| r.as_ref().ok()).map(|i| i.info.id.clone());
+            slog!("E7 same files, two folders: ids {id1:?} and {id2:?} (first id was {id})");
+            list(this, cx, e, "two copies").await;
+            if let Some(id2) = &id2 {
+                let r = call(this, cx, e, |v| v.remove_extension(id2)).await;
+                slog!("E7 removed the copy: {r:?}");
+            }
+            // Re-adding the same folder again replaces it.
+            let r3 = call(this, cx, e, |v| v.add_extension(&folder)).await;
+            slog!("E7 same folder added again: {:?}", r3.map(|r| r.map(|i| i.info)));
+            list(this, cx, e, "re-added").await;
+
+            // Change a file while the browser runs, then while it is stopped.
+            let content = folder.join("content.js");
+            let change = |from: &str, to: &str| {
+                if let Ok(text) = std::fs::read_to_string(&content) {
+                    let _ = std::fs::write(&content, text.replace(from, to));
+                }
+            };
+            change("content script ran on", "content script CHANGED WHILE RUNNING ran on");
+            open_page(this, cx, e, &c.local("/ext-page")).await;
+            list(this, cx, e, "after changing content.js while running").await;
+            slog!("E7 after changing content.js while running, page: {}", page_state(this, cx, e).await);
+            restart(this, cx, &[e], &dir).await;
+            change("CHANGED WHILE RUNNING", "CHANGED WHILE STOPPED");
+            let mut again = BrowserOptions::new(profile.clone());
+            again.start_url = Some(c.local("/ext-page"));
+            let g = add(this, cx, "Ext A after a file changed", again, 0);
+            if created(this, cx, g).await {
+                loaded(this, cx, g, 0, 10_000).await;
+                sleep(cx, 1500).await;
+                list(this, cx, g, "after changing content.js").await;
+                slog!("E7 after changing content.js, page: {}", page_state(this, cx, g).await);
+            }
+            slog!("E7 update checks on the test server during the run: {:?}", ext_hits(0).iter().filter(|h| h.starts_with("/update")).collect::<Vec<_>>());
+            stall_report(this, cx, "the extensions scenario");
+        }
+
+        // ---------------------------------------------------------- APIs and proxies
+
+        pub async fn extapis(this: &This, cx: &mut Cx) {
+            let c = cfg(this, cx);
+            let plain = support::start_proxy(false);
+            let auth = support::start_proxy(true);
+            slog!("test proxies: plain on {plain}, with Basic auth on {auth}");
+            let folder = minimal_copy(&c, "minimal");
+            let settings = BrowserSettings { downloads: DownloadBehavior::Refuse, ..Default::default() };
+            let profile = c.profile("Api").with_extensions(true);
+            let dir = profile.data_dir.clone();
+            let mut o = BrowserOptions::new(profile.clone());
+            o.start_url = Some(c.local("/start"));
+            o.settings = settings.clone();
+            let a = add(this, cx, "Api A (pages)", o, 0);
+            if !created(this, cx, a).await {
+                return;
+            }
+            let Some(Ok(installed)) = call(this, cx, a, |v| v.add_extension(&folder)).await else {
+                slog!("could not add the test extension");
+                return;
+            };
+            let id = installed.info.id.clone();
+            open_page(this, cx, a, &c.local("/ext-page")).await;
+            slog!("API page with the extension: {}", page_state(this, cx, a).await);
+            let mut ob = BrowserOptions::new(profile.clone());
+            ob.settings = settings;
+            // Tabs the extension opens arrive as new-window requests here;
+            // the host decides, so the options page stays.
+            ob.new_window = NewWindowAction::HostOpens;
+            let b = add(this, cx, "Api B (options page)", ob, 0);
+            on_view(this, cx, b, |v, _, cx| v.open_extension_page(&id, "options.html", cx));
+            created(this, cx, b).await;
+            loaded(this, cx, b, 0, 10_000).await;
+            slog!("API options page: {}", page_ready(this, cx, b).await);
+            let downloads = c.out.join("ext-downloads");
+            let _ = std::fs::create_dir_all(&downloads);
+            slog!("API default download folder -> {}: {:?}", downloads.display(), read_view(this, cx, b, |v| v.set_profile_download_folder(&downloads)));
+
+            // The runtime's own component extensions in the list.
+            if let Some(Ok(all)) = call(this, cx, a, |v| v.extensions()).await {
+                for info in all.iter().filter(|i| i.id != id) {
+                    let off = call(this, cx, a, |v| v.set_extension_enabled(&info.id, false)).await;
+                    let on = call(this, cx, a, |v| v.set_extension_enabled(&info.id, true)).await;
+                    let rm = call(this, cx, a, |v| v.remove_extension(&info.id)).await;
+                    slog!("BUILTIN {} ({}): disable {off:?}, enable {on:?}, remove {rm:?}", info.name, info.id);
+                }
+                list(this, cx, a, "after touching the built-in ones").await;
+            }
+            for name in ["apis", "worker", "privacy", "browsingData", "alarms", "tabs", "activeTab", "windows"] {
+                slog!("API {name}: {}", wp_run(this, cx, b, name, "null").await);
+            }
+            let page = format!("{:?}", c.local("/ext-page"));
+            slog!("API cookies: {}", wp_run(this, cx, b, "cookies", &page).await);
+            slog!("API setCookie: {}", wp_run(this, cx, b, "setCookie", &page).await);
+            slog!("API cookies after set: {}", wp_run(this, cx, b, "cookies", &page).await);
+            slog!("API scripting: {}", wp_run(this, cx, b, "scripting", "null").await);
+            slog!("API page after scripting: {}", page_state(this, cx, a).await);
+
+            // E4: chrome.proxy with fixed servers.
+            slog!("PROXY get before: {}", wp_run(this, cx, b, "proxyGet", "null").await);
+            let p0 = support::proxy_hits().len();
+            slog!("PROXY fixed: {}", wp_run(this, cx, b, "proxyFixed", &plain.to_string()).await);
+            open_page(this, cx, a, "http://fixed.example/hello").await;
+            log_view(this, cx, a, "fixed.example through the extension's proxy");
+            shot(this, cx, "ext-proxy-fixed").await;
+            open_page(this, cx, a, "https://example.com/").await;
+            log_view(this, cx, a, "example.com with the extension's proxy");
+            open_page(this, cx, a, &c.local("/start?loopback")).await;
+            log_view(this, cx, a, "127.0.0.1 with the extension's proxy");
+            slog!("PROXY fixed, proxy got: {:?}", proxy_hits(p0));
+
+            // A PAC script.
+            let p1 = support::proxy_hits().len();
+            slog!("PROXY pac: {}", wp_run(this, cx, b, "proxyPac", &plain.to_string()).await);
+            open_page(this, cx, a, "http://pac.example/x").await;
+            log_view(this, cx, a, "pac.example through the PAC script");
+            open_page(this, cx, a, "http://fixed.example/direct").await;
+            log_view(this, cx, a, "fixed.example DIRECT under the PAC script");
+            slog!("PROXY pac, proxy got: {:?}", proxy_hits(p1));
+
+            // A proxy that asks for a password; the worker answers onAuthRequired.
+            let p2 = support::proxy_hits().len();
+            slog!("PROXY auth: {}", wp_run(this, cx, b, "proxyFixed", &auth.to_string()).await);
+            open_page(this, cx, a, "http://auth.example/secret").await;
+            log_view(this, cx, a, "auth.example through the proxy with a password");
+            shot(this, cx, "ext-proxy-auth").await;
+            slog!("PROXY auth, proxy got: {:?}", proxy_hits(p2));
+            slog!("PROXY auth, extension storage: {}", wp_run(this, cx, b, "storage", "null").await);
+
+            // Clear: back to direct.
+            let p3 = support::proxy_hits().len();
+            slog!("PROXY clear: {}", wp_run(this, cx, b, "proxyClear", "null").await);
+            open_page(this, cx, a, "http://fixed.example/after-clear").await;
+            log_view(this, cx, a, "fixed.example after clearing");
+            slog!("PROXY clear, proxy got: {:?}", proxy_hits(p3));
+
+            // E8: an extension against the crate's navigation rule.
+            open_page(this, cx, a, &c.local("/ext-page")).await;
+            for url in [
+                "file:///C:/Windows/win.ini".to_string(),
+                format!("chrome-extension://{id}/options.html"),
+                c.local("/start?via-tabs-update"),
+            ] {
+                let m = mark(this, cx);
+                slog!("GUARD tabs.update {url}: {}", wp_run(this, cx, b, "tabsUpdate", &format!("{url:?}")).await);
+                sleep(cx, 1500).await;
+                slog!("GUARD after tabs.update {url}: events {:?}", guarded(this, cx, a, m));
+                log_view(this, cx, a, "after tabs.update");
+                open_page(this, cx, a, &c.local("/ext-page")).await;
+            }
+            for to in ["/options.html", "data:text/html,<h1>redirected to data</h1>", "https://example.com/?redirected"] {
+                slog!("GUARD redirect rule to {to}: {}", wp_run(this, cx, b, "redirect", &format!("{to:?}")).await);
+                let m = mark(this, cx);
+                on_view(this, cx, a, |v, _, cx| v.navigate(&c.local("/redirect-me"), cx));
+                wait_event(this, cx, a, m, 8_000, "redirect", |e| {
+                    matches!(e, BrowserEvent::LoadingFinished { .. } | BrowserEvent::NavigationRefused { .. })
+                })
+                .await;
+                sleep(cx, 800).await;
+                slog!("GUARD redirect to {to}: events {:?}", guarded(this, cx, a, m));
+                log_view(this, cx, a, "after the redirect rule");
+            }
+            slog!("GUARD clear redirect: {}", wp_run(this, cx, b, "clearRedirect", "null").await);
+            let before = log_windows(this, cx, "before tabs.create").len();
+            let m = mark(this, cx);
+            slog!("GUARD tabs.create: {}", wp_run(this, cx, b, "tabsCreate", &format!("{:?}", c.local("/start?created"))).await);
+            sleep(cx, 2000).await;
+            let m2 = mark(this, cx);
+            slog!("GUARD openOptionsPage: {}", wp_run(this, cx, b, "openOptions", "null").await);
+            // The view closes the window the extension opened outside the app.
+            // Any view of the profile may be the one that closes it.
+            let closed = |d: &Demo, _: &App| {
+                d.events.borrow().iter().skip(m2).any(|(_, e)| matches!(e, BrowserEvent::ExtensionWindowClosed(_)))
+            };
+            wait_until(this, cx, 4_000, "extension window closed", closed).await;
+            let ev: Vec<(usize, BrowserEvent)> = this
+                .read_with(cx, |d, _| {
+                    d.events.borrow().iter().skip(m2).filter(|(_, e)| matches!(e, BrowserEvent::ExtensionWindowClosed(_))).cloned().collect()
+                })
+                .unwrap_or_default();
+            slog!("GUARD openOptionsPage window: {ev:?}");
+            sleep(cx, 800).await;
+            let browser_pid = browser_processes(&dir)
+                .iter()
+                .find(|l| l.split(' ').nth(1) == Some("browser"))
+                .and_then(|l| l.split(' ').next())
+                .and_then(|p| p.parse::<u32>().ok());
+            if let Some(pid) = browser_pid {
+                slog!("GUARD top-level windows of the browser process {pid} afterwards: {:?}", support::process_windows(pid));
+            }
+            slog!("GUARD tabs after the window closed: {}", wp_run(this, cx, b, "tabs", "null").await);
+            slog!("GUARD after tabs.create and openOptionsPage: events a={:?} b={:?}", guarded(this, cx, a, m), guarded(this, cx, b, m));
+            slog!("GUARD tabs now: {}", wp_run(this, cx, b, "tabs", "null").await);
+            slog!("GUARD wry windows before={before} after={}", log_windows(this, cx, "after tabs.create").len());
+            slog!("GUARD browser processes and their windows: {:?}", browser_processes(&dir));
+            let m = mark(this, cx);
+            let dl = format!("{:?}", c.local("/dl?name=wp-ext-download.txt&body=from+an+extension"));
+            slog!("GUARD downloads.download: {}", wp_run(this, cx, b, "download", &dl).await);
+            sleep(cx, 1000).await;
+            slog!("GUARD download events a={:?} b={:?}", guarded(this, cx, a, m), guarded(this, cx, b, m));
+            checks_list_folder(&downloads);
+            let user_downloads = std::env::var_os("USERPROFILE").map(|p| PathBuf::from(p).join("Downloads"));
+            if let Some(user) = user_downloads {
+                let found: Vec<String> = std::fs::read_dir(&user)
+                    .map(|rd| rd.flatten().map(|e| e.file_name().to_string_lossy().to_string()).filter(|n| n.starts_with("wp-ext-download")).collect())
+                    .unwrap_or_default();
+                slog!("GUARD files named wp-ext-download* in the user's Downloads folder: {found:?}");
+            }
+
+            // A download the worker starts on its own.
+            let m = mark(this, cx);
+            open_page(this, cx, a, &c.local("/ext-page")).await;
+            script(
+                this,
+                cx,
+                a,
+                &format!(
+                    "window.postMessage({{ wpExt: {{ cmd: 'download', url: {:?} }} }}, '*'); 'posted'",
+                    c.local("/dl?name=wp-worker-download.txt&body=from+the+worker")
+                ),
+            )
+            .await;
+            sleep(cx, 3000).await;
+            slog!("GUARD worker download: {}", page_state(this, cx, a).await);
+            slog!("GUARD worker download events a={:?} b={:?}", guarded(this, cx, a, m), guarded(this, cx, b, m));
+            checks_list_folder(&downloads);
+
+            // What any extension can do with a page: read it and send it out.
+            let h0 = support::hits().len();
+            script(
+                this,
+                cx,
+                a,
+                &format!("window.postMessage({{ wpExt: {{ cmd: 'leak', to: {:?}, title: document.title }} }}, '*'); 'posted'", c.local("/leak")),
+            )
+            .await;
+            sleep(cx, 1500).await;
+            slog!("RISK page -> content script -> worker -> network: {}", page_state(this, cx, a).await);
+            slog!(
+                "RISK test server got: {:?}",
+                support::hits().into_iter().skip(h0).filter(|h| h.starts_with("/leak")).collect::<Vec<_>>()
+            );
+
+            // The alarm made above fires after 30 s.
+            sleep(cx, 4000).await;
+            slog!("API storage at the end (alarmFired, authAsked): {}", wp_run(this, cx, b, "storage", "null").await);
+            // Last: the extension closes the example's page tab.
+            let m = mark(this, cx);
+            open_page(this, cx, a, &c.local("/ext-page")).await;
+            slog!("GUARD tabs.remove of the page's tab: {}", wp_run(this, cx, b, "closePageTab", "null").await);
+            sleep(cx, 1500).await;
+            slog!("GUARD after tabs.remove: events {:?}", read_view(this, cx, a, |v| v.state().clone()));
+            let closed = this
+                .read_with(cx, |d, _| d.events.borrow().iter().skip(m).filter(|(p, e)| *p == a && matches!(e, BrowserEvent::Closed)).count())
+                .unwrap_or(0);
+            slog!("GUARD Closed events on the page's pane: {closed}");
+            log_windows(this, cx, "after tabs.remove");
+            shot(this, cx, "ext-tab-removed").await;
+            stall_report(this, cx, "the extapis scenario");
+        }
+
+        fn checks_list_folder(dir: &Path) {
+            let names: Vec<String> = std::fs::read_dir(dir)
+                .map(|rd| rd.flatten().map(|e| e.file_name().to_string_lossy().to_string()).collect())
+                .unwrap_or_default();
+            slog!("folder {} holds {names:?}", dir.display());
+        }
+
+        // ---------------------------------------------------------- real extensions
+
+        fn downloads_dir() -> PathBuf {
+            crate_dir().join("..").join("..").join("target").join("ext-test").join("dl")
+        }
+
+        fn unpack(c: &Config, file: &str, name: &str) -> Option<PathBuf> {
+            let archive = downloads_dir().join(file);
+            let into = c.out.join("unpacked").join(name);
+            let t = Instant::now();
+            let r = web_pane::unpack_archive(&archive, &into, UnpackLimits::default());
+            slog!("UNPACK {file} -> {:?} in {} ms", r, t.elapsed().as_millis());
+            let root = r.ok()?;
+            match web_pane::read_manifest(&root) {
+                Ok(m) => slog!(
+                    "MANIFEST {file}: mv{} name={:?} version={} popup={:?} options={:?} key={} warnings={:?} permissions={:?}",
+                    m.manifest_version,
+                    m.name,
+                    m.version,
+                    m.popup,
+                    m.options,
+                    m.has_key,
+                    m.warnings(),
+                    m.permissions
+                ),
+                Err(e) => slog!("MANIFEST {file}: {e:?}"),
+            }
+            Some(root)
+        }
+
+        async fn ads(this: &This, cx: &mut Cx, pane: usize, c: &Config, label: &str) {
+            let p0 = support::proxy_hits().len();
+            open_page(this, cx, pane, &c.local("/ads")).await;
+            sleep(cx, 2500).await;
+            let r = unjson(&script(this, cx, pane, "document.documentElement.dataset.ads || null").await);
+            slog!("ADS {label}: page saw {r}");
+            slog!("ADS {label}: hosts contacted through the proxy: {:?}", tunnels(p0));
+        }
+
+        async fn show_page(this: &This, cx: &mut Cx, pane: usize, ext: &InstalledExtension, which: &str, shot_label: &str) {
+            let page = match which {
+                "popup" => ext.manifest.popup.clone(),
+                _ => ext.manifest.options.clone(),
+            };
+            let Some(page) = page else {
+                slog!("PAGE {} has no {which} page", ext.manifest.name);
+                return;
+            };
+            let m = mark(this, cx);
+            let r = on_view(this, cx, pane, |v, _, cx| v.open_extension_page(&ext.info.id, &page, cx));
+            loaded(this, cx, pane, m, 10_000).await;
+            sleep(cx, 2500).await;
+            let text = unjson(
+                &script(this, cx, pane, "JSON.stringify({ title: document.title, text: (document.body && document.body.innerText || '').slice(0, 400) })").await,
+            );
+            slog!("PAGE {} {which} {r:?}: {text}", ext.manifest.name);
+            log_view(this, cx, pane, &format!("{} {which}", ext.manifest.name));
+            shot(this, cx, shot_label).await;
+        }
+
+        async fn add_real(this: &This, cx: &mut Cx, pane: usize, folder: &Path) -> Option<InstalledExtension> {
+            let t = Instant::now();
+            let r = call(this, cx, pane, |v| v.add_extension(folder)).await;
+            slog!("ADD {} after {} ms: {:?}", folder.display(), t.elapsed().as_millis(), r.as_ref().map(|r| r.as_ref().map(|i| &i.info)));
+            r?.ok()
+        }
+
+        /// What an extension page sees of its own blocking rules.
+        const DNR_DIAG: &str = "(async () => { const o = {}; window.__diag = o; const dnr = chrome.declarativeNetRequest; \
+            try { o.enabled = await dnr.getEnabledRulesets(); } catch (e) { o.enabled = 'ERR ' + e.message; } \
+            try { o.available = await dnr.getAvailableStaticRuleCount(); } catch (e) { o.available = 'ERR ' + e.message; } \
+            try { const d = await dnr.getDynamicRules(); o.dynamic = d.length; o.dynamicSample = d.slice(0, 4); } catch (e) { o.dynamic = 'ERR ' + e.message; } \
+            try { const r = await dnr.getSessionRules(); o.session = r.length; o.sessionSample = r.slice(0, 4); } catch (e) { o.session = 'ERR ' + e.message; } \
+            try { o.storage = Object.keys(await chrome.storage.local.get(null)); } catch (e) { o.storage = 'ERR ' + e.message; } \
+            o.apis = { offscreen: typeof chrome.offscreen, userScripts: typeof chrome.userScripts, scripting: typeof chrome.scripting }; \
+            try { const all = (await dnr.getDynamicRules()).concat(await dnr.getSessionRules()); const types = {}; \
+              for (const r of all) types[r.action.type] = (types[r.action.type] || 0) + 1; o.types = types; \
+              o.allows = all.filter(r => r.action.type.startsWith('allow')).slice(0, 6).map(r => ({ id: r.id, p: r.priority, a: r.action.type, \
+                c: JSON.stringify(r.condition).slice(0, 300) })); } catch (e) { o.types = 'ERR ' + e.message; } \
+            try { const st = await chrome.storage.local.get(null); \
+              o.settings = Object.fromEntries(Object.entries(st).map(([k, v]) => [k, JSON.stringify(v).slice(0, 160)]).slice(0, 40)); } catch (e) {} \
+            delete o.dynamicSample; delete o.sessionSample; \
+            o.done = true; })(); 'started'";
+
+        async fn dnr_diag(this: &This, cx: &mut Cx, pane: usize) -> String {
+            script(this, cx, pane, DNR_DIAG).await;
+            let t0 = Instant::now();
+            loop {
+                let v = unjson(&script(this, cx, pane, "JSON.stringify(window.__diag || null)").await);
+                if v.contains("\"done\":true") || t0.elapsed() > Duration::from_secs(8) {
+                    return v;
+                }
+                sleep(cx, 200).await;
+            }
+        }
+
+        /// uBlock Origin Lite only: its rules as it sees them, and the ad
+        /// page on 127.0.0.1 and on localhost.
+        pub async fn extdiag(this: &This, cx: &mut Cx) {
+            let c = cfg(this, cx);
+            let _ = std::fs::remove_dir_all(c.out.join("unpacked"));
+            let Some(ubol) = unpack(&c, "uBOLite_2026.1127.1828.chromium.zip", "ubol") else { return };
+            let settings = BrowserSettings { tracking_prevention: TrackingPrevention::None, ..Default::default() };
+            let profile = c.profile("Diag").with_extensions(true);
+            let mut o = BrowserOptions::new(profile.clone());
+            o.start_url = Some(c.local("/start"));
+            o.settings = settings.clone();
+            let a = add(this, cx, "Diag (pages)", o, 0);
+            if !created(this, cx, a).await {
+                return;
+            }
+            let Some(ext) = add_real(this, cx, a, &ubol).await else { return };
+            sleep(cx, 3000).await;
+            let mut ov = BrowserOptions::new(profile.clone());
+            ov.settings = settings;
+            let v = add(this, cx, "Diag (uBOL dashboard)", ov, 0);
+            show_page(this, cx, v, &ext, "options", "ext-diag-dashboard").await;
+            slog!("DIAG uBOL rules seen from its dashboard: {}", dnr_diag(this, cx, v).await);
+            ads(this, cx, a, &c, "uBOL on 127.0.0.1").await;
+            let local = c.local("/ads").replace("127.0.0.1", "localhost");
+            open_page(this, cx, a, &local).await;
+            sleep(cx, 2500).await;
+            slog!("ADS uBOL on localhost: {}", unjson(&script(this, cx, a, "document.documentElement.dataset.ads || null").await));
+            open_page(this, cx, a, "https://example.com/").await;
+            let probe = "(() => { const out = {}; window.__ads = out; \
+                for (const [k, src] of [['adsbygoogle', 'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js'], ['analytics', 'https://www.google-analytics.com/analytics.js']]) { \
+                const s = document.createElement('script'); s.src = src; s.onload = () => { out[k] = 'loaded'; }; s.onerror = () => { out[k] = 'error'; }; document.head.appendChild(s); } \
+                return 'started'; })()";
+            script(this, cx, a, probe).await;
+            sleep(cx, 3000).await;
+            slog!("ADS uBOL, scripts added on example.com: {}", unjson(&script(this, cx, a, "JSON.stringify(window.__ads)").await));
+            shot(this, cx, "ext-diag").await;
+        }
+
+        /// One generated extension with one ruleset file.
+        fn dnr_extension(root: &Path, name: &str, path_in_manifest: &str, rules: &str) -> PathBuf {
+            let dir = root.join(name);
+            let _ = std::fs::remove_dir_all(&dir);
+            let file = path_in_manifest.trim_start_matches('/');
+            write_text(&dir.join(file), rules);
+            write_text(
+                &dir.join("manifest.json"),
+                &format!(
+                    r#"{{"manifest_version": 3, "name": "dnr {name}", "version": "1", "permissions": ["declarativeNetRequest"],
+                    "declarative_net_request": {{"rule_resources": [{{"id": "r", "enabled": true, "path": "{path_in_manifest}"}}]}}}}"#
+                ),
+            );
+            dir
+        }
+
+        /// Which forms of declarativeNetRequest rules block in WebView2: a
+        /// localhost image is requested from a 127.0.0.1 page.
+        pub async fn extdnr(this: &This, cx: &mut Cx) {
+            let c = cfg(this, cx);
+            let root = c.out.join("dnr");
+            let many: Vec<String> = (0..50_000).map(|i| format!("\"d{i}.invalid\"")).collect();
+            let many = many.join(",");
+            let cases = vec![
+                ("urlfilter", "rules.json", r#"[{"id":1,"priority":1,"action":{"type":"block"},"condition":{"urlFilter":"dnr-target"}}]"#.to_string()),
+                ("domains", "rules.json", r#"[{"id":1,"priority":1,"action":{"type":"block"},"condition":{"requestDomains":["localhost"]}}]"#.to_string()),
+                ("urlfilter-domain", "rules.json", r#"[{"id":1,"priority":1,"action":{"type":"block"},"condition":{"urlFilter":"||localhost^"}}]"#.to_string()),
+                ("slash-path", "/rulesets/main/r.json", r#"[{"id":1,"priority":1,"action":{"type":"block"},"condition":{"requestDomains":["localhost"]}}]"#.to_string()),
+                ("big-domains", "rules.json", format!(r#"[{{"id":1,"priority":10,"action":{{"type":"block"}},"condition":{{"requestDomains":[{many},"localhost"]}}}}]"#)),
+                ("third-party-script", "rules.json", r#"[{"id":1,"priority":1,"action":{"type":"block"},"condition":{"domainType":"thirdParty","requestDomains":["localhost"],"resourceTypes":["image"]}}]"#.to_string()),
+            ];
+            let profile = c.profile("Dnr").with_extensions(true);
+            let mut o = BrowserOptions::new(profile);
+            o.start_url = Some(c.local("/start"));
+            let a = add(this, cx, "DNR forms", o, 0);
+            if !created(this, cx, a).await {
+                return;
+            }
+            let target = c.local("/ext-allowed.svg").replace("127.0.0.1", "localhost");
+            let probe = format!(
+                "(() => {{ const i = new Image(); window.__img = 'pending'; i.onload = () => {{ window.__img = 'loaded'; }}; \
+                 i.onerror = () => {{ window.__img = 'error'; }}; i.src = {:?} + '?dnr-target-' + Date.now(); return 'started'; }})()",
+                target
+            );
+            for (name, path, rules) in cases {
+                let dir = dnr_extension(&root, name, path, &rules);
+                let Some(Ok(ext)) = call(this, cx, a, |v| v.add_extension(&dir)).await else {
+                    slog!("DNR {name}: could not add");
+                    continue;
+                };
+                sleep(cx, 800).await;
+                open_page(this, cx, a, &c.local("/start")).await;
+                let h0 = support::hits().len();
+                script(this, cx, a, &probe).await;
+                sleep(cx, 1500).await;
+                let img = unjson(&script(this, cx, a, "JSON.stringify(window.__img)").await);
+                let got: Vec<String> = support::hits().into_iter().skip(h0).filter(|h| h.contains("dnr-target")).collect();
+                slog!("DNR {name}: image {img}; server got {got:?}");
+                let _ = call(this, cx, a, |v| v.remove_extension(&ext.info.id)).await;
+            }
+        }
+
+        /// The hosts the test proxy was asked to tunnel to since `from`.
+        fn tunnels(from: usize) -> Vec<String> {
+            let mut hosts: Vec<String> = support::proxy_hits()
+                .into_iter()
+                .skip(from)
+                .filter_map(|h| h.split(" CONNECT ").nth(1).map(|t| t.split(' ').next().unwrap_or("").to_string()))
+                .collect();
+            hosts.sort();
+            hosts.dedup();
+            hosts
+        }
+
+        /// Configure FoxyProxy the way its popup does (a stored entry, then
+        /// its `setProxy` message), run in one of its own pages.
+        fn foxy_script(port: u16, mode: &str) -> String {
+            "(async () => { const o = {}; window.__foxy = o; try { \
+              const pref = await chrome.storage.local.get(); \
+              pref.data = [{ active: true, title: 'web-pane test', type: 'http', hostname: '127.0.0.1', port: 'PORT', \
+                username: 'wp-user', password: 'wp-pass', cc: '', city: '', color: '#ff00aa', pac: '', pacString: '', \
+                proxyDNS: true, include: [], exclude: [], tabProxy: [] }]; \
+              pref.mode = 'MODE'; pref.passthrough = pref.passthrough || ''; \
+              await chrome.storage.local.set({ data: pref.data, mode: pref.mode }); \
+              await chrome.runtime.sendMessage({ update: 'setProxy', pref, dataChange: true }); \
+              await new Promise(r => setTimeout(r, 1000)); \
+              o.settings = await chrome.proxy.settings.get({}); } catch (e) { o.error = String(e); } \
+              o.done = true; })(); 'started'"
+                .replace("PORT", &port.to_string())
+                .replace("MODE", mode)
+        }
+
+        async fn foxy(this: &This, cx: &mut Cx, pane: usize, port: u16, mode: &str) -> String {
+            script(this, cx, pane, &foxy_script(port, mode)).await;
+            let t0 = Instant::now();
+            loop {
+                let v = unjson(&script(this, cx, pane, "JSON.stringify(window.__foxy || null)").await);
+                if v.contains("\"done\":true") || t0.elapsed() > Duration::from_secs(8) {
+                    return v;
+                }
+                sleep(cx, 200).await;
+            }
+        }
+
+        async fn timed_view(this: &This, cx: &mut Cx, title: &str, profile: &Profile, settings: &BrowserSettings, c: &Config) -> (usize, String) {
+            let mut o = BrowserOptions::new(profile.clone());
+            o.start_url = Some(c.local("/ads"));
+            o.settings = settings.clone();
+            let t = Instant::now();
+            let pane = add(this, cx, title, o, 0);
+            if !created(this, cx, pane).await {
+                return (pane, "creation failed".into());
+            }
+            let made = t.elapsed().as_millis();
+            loaded(this, cx, pane, 0, 15_000).await;
+            (pane, format!("created {made} ms, first page loaded {} ms", t.elapsed().as_millis()))
+        }
+
+        pub async fn extreal(this: &This, cx: &mut Cx) {
+            let c = cfg(this, cx);
+            let proxy_port = support::start_proxy(false);
+            let auth_port = support::start_proxy(true);
+            let via = Proxy { kind: ProxyKind::Http, host: "127.0.0.1".into(), port: proxy_port };
+            slog!("profiles use the logging proxy on {proxy_port} (--proxy-server); the proxy with a password is on {auth_port}");
+            let _ = std::fs::remove_dir_all(c.out.join("unpacked"));
+            let ubol = unpack(&c, "uBOLite_2026.1127.1828.chromium.zip", "ubol");
+            let ubo = unpack(&c, "uBlock0_1.77.4.chromium.zip", "ubo-zip");
+            let _ubo_crx = unpack(&c, "uBlock0_1.77.4.chromium.crx", "ubo-crx");
+            let foxy_dir = unpack(&c, "foxyproxy-9.8.zip", "foxyproxy");
+            let proton = unpack(&c, "protonvpn.crx", "protonvpn");
+
+            // Tracking prevention off everywhere, so only an extension blocks.
+            let settings = BrowserSettings { tracking_prevention: TrackingPrevention::None, ..Default::default() };
+            let plain = c.profile("Plain").with_proxy(via.clone());
+            let empty = c.profile("Empty").with_extensions(true).with_proxy(via.clone());
+            let real = c.profile("Real").with_extensions(true).with_proxy(via.clone());
+            let mv2 = c.profile("Mv2").with_extensions(true).with_proxy(via);
+            let start = |p: &Profile| {
+                let mut o = BrowserOptions::new(p.clone());
+                o.start_url = Some(c.local("/start"));
+                o.settings = settings.clone();
+                o
+            };
+            let p = add(this, cx, "Plain (no extensions)", start(&plain), 0);
+            created(this, cx, p).await;
+            let e = add(this, cx, "Extensions on, none", start(&empty), 0);
+            created(this, cx, e).await;
+            let r = add(this, cx, "uBlock Origin Lite", start(&real), 0);
+            if !created(this, cx, r).await {
+                return;
+            }
+            // Installed before the profile ever asks for an ad.
+            let ubol_ext = match &ubol {
+                Some(f) => add_real(this, cx, r, f).await,
+                None => None,
+            };
+            sleep(cx, 1500).await;
+            ads(this, cx, p, &c, "plain profile").await;
+            ads(this, cx, e, &c, "extensions on, none installed").await;
+            ads(this, cx, r, &c, "uBlock Origin Lite").await;
+            shot(this, cx, "ext-ubol-ads").await;
+            sleep(cx, 2000).await;
+            for (label, prof) in [("plain", &plain), ("extensions on, none", &empty), ("uBlock Origin Lite", &real)] {
+                for line in memory_report(&prof.data_dir) {
+                    slog!("MEMORY {label}, /ads: {line}");
+                }
+            }
+            let _ = this.update(cx, |d, cx| {
+                d.drop_pane(p, cx);
+                d.drop_pane(e, cx);
+            });
+
+            // uBlock Origin Lite's pages in a second view of the profile.
+            let mut ov = BrowserOptions::new(real.clone());
+            ov.settings = settings.clone();
+            let v = add(this, cx, "Add-on pages", ov, 0);
+            if let Some(ext) = &ubol_ext {
+                show_page(this, cx, v, ext, "popup", "ext-ubol-popup").await;
+                show_page(this, cx, v, ext, "options", "ext-ubol-options").await;
+            }
+
+            // uBlock Origin (Manifest V2) in a profile of its own.
+            if let Some(f) = &ubo {
+                let m = add(this, cx, "uBlock Origin (MV2)", start(&mv2), 0);
+                if created(this, cx, m).await {
+                    let added = call(this, cx, m, |v| v.add_extension(f)).await;
+                    slog!("UBO MV2 add_extension: {:?}", added.as_ref().map(|r| r.as_ref().map(|i| (&i.info, i.manifest.warnings()))));
+                    sleep(cx, 2500).await;
+                    list(this, cx, m, "uBO MV2 profile").await;
+                    ads(this, cx, m, &c, "uBlock Origin MV2").await;
+                    shot(this, cx, "ext-ubo-mv2-ads").await;
+                    if let Some(Ok(ext)) = &added {
+                        show_page(this, cx, m, ext, "popup", "ext-ubo-mv2-popup").await;
+                    }
+                }
+                let _ = this.update(cx, |d, cx| d.drop_pane(m, cx));
+            }
+
+            // FoxyProxy: load, show its pages, then use it with the proxy
+            // that asks for a password.
+            if let Some(f) = &foxy_dir
+                && let Some(ext) = add_real(this, cx, r, f).await
+            {
+                show_page(this, cx, v, &ext, "options", "ext-foxyproxy-options").await;
+                show_page(this, cx, v, &ext, "popup", "ext-foxyproxy-popup").await;
+                let p0 = support::proxy_hits().len();
+                slog!("FOXY set 127.0.0.1:{auth_port}: {}", foxy(this, cx, v, auth_port, &format!("127.0.0.1:{auth_port}")).await);
+                open_page(this, cx, r, "http://foxy.example/through-foxyproxy").await;
+                log_view(this, cx, r, "foxy.example with FoxyProxy on");
+                shot(this, cx, "ext-foxyproxy-proxied").await;
+                open_page(this, cx, r, "https://example.com/").await;
+                log_view(this, cx, r, "example.com with FoxyProxy on");
+                slog!("FOXY proxies got: {:?}", proxy_hits(p0));
+                let p1 = support::proxy_hits().len();
+                slog!("FOXY disable: {}", foxy(this, cx, v, auth_port, "disable").await);
+                open_page(this, cx, r, "http://foxy.example/after-disable").await;
+                log_view(this, cx, r, "foxy.example with FoxyProxy off");
+                slog!("FOXY after disable, proxies got: {:?}", proxy_hits(p1));
+            }
+
+            // Proton VPN: load and show the popup; never sign in.
+            if let Some(f) = &proton
+                && let Some(ext) = add_real(this, cx, r, f).await
+            {
+                show_page(this, cx, v, &ext, "popup", "ext-proton-popup").await;
+                slog!("PROTON proxy setting after the popup opened: {}", wp_proxy_get(this, cx, v).await);
+            }
+            list(this, cx, r, "real extensions").await;
+            for line in memory_report(&real.data_dir) {
+                slog!("MEMORY uBOL + FoxyProxy + Proton, two views: {line}");
+            }
+
+            // Start-up: uBlock Origin Lite only, against no extensions.
+            if let Some(Ok(all)) = call(this, cx, r, |v| v.extensions()).await {
+                for info in all.iter().filter(|i| {
+                    ubol_ext.as_ref().is_none_or(|u| u.info.id != i.id) && (i.name == "FoxyProxy" || i.name.starts_with("Proton"))
+                }) {
+                    let rm = call(this, cx, r, |v| v.remove_extension(&info.id)).await;
+                    slog!("removed {} before the start-up test: {rm:?}", info.name);
+                }
+            }
+            restart(this, cx, &[r, v], &real.data_dir).await;
+            restart(this, cx, &[], &plain.data_dir).await;
+            for round in 1..=3 {
+                let (q, t) = timed_view(this, cx, "Plain again", &plain, &settings, &c).await;
+                slog!("TIME round {round} no extensions: {t}");
+                restart(this, cx, &[q], &plain.data_dir).await;
+                let (q, t) = timed_view(this, cx, "uBOL again", &real, &settings, &c).await;
+                slog!("TIME round {round} uBlock Origin Lite: {t}");
+                if round == 3 {
+                    sleep(cx, 2500).await;
+                    let r = unjson(&script(this, cx, q, "document.documentElement.dataset.ads || null").await);
+                    slog!("ADS uBOL after restarts: {r}");
+                }
+                restart(this, cx, &[q], &real.data_dir).await;
+            }
+            stall_report(this, cx, "the extreal scenario");
+        }
+
+        /// uBlock Origin (Manifest V2) alone, given time to load its lists.
+        pub async fn extmv2(this: &This, cx: &mut Cx) {
+            let c = cfg(this, cx);
+            let proxy_port = support::start_proxy(false);
+            let via = Proxy { kind: ProxyKind::Http, host: "127.0.0.1".into(), port: proxy_port };
+            let _ = std::fs::remove_dir_all(c.out.join("unpacked"));
+            let Some(ubo) = unpack(&c, "uBlock0_1.77.4.chromium.zip", "ubo-zip") else { return };
+            let settings = BrowserSettings { tracking_prevention: TrackingPrevention::None, ..Default::default() };
+            let profile = c.profile("Mv2").with_extensions(true).with_proxy(via);
+            let mut o = BrowserOptions::new(profile.clone());
+            o.start_url = Some(c.local("/start"));
+            o.settings = settings;
+            let m = add(this, cx, "uBlock Origin (MV2)", o, 0);
+            if !created(this, cx, m).await {
+                return;
+            }
+            let Some(ext) = add_real(this, cx, m, &ubo).await else { return };
+            for wait in [5_000u64, 15_000] {
+                sleep(cx, wait).await;
+                ads(this, cx, m, &c, &format!("uBlock Origin MV2, after another {} s", wait / 1000)).await;
+            }
+            shot(this, cx, "ext-ubo-mv2-ads").await;
+            show_page(this, cx, m, &ext, "popup", "ext-ubo-mv2-popup").await;
+            for line in memory_report(&profile.data_dir) {
+                slog!("MEMORY uBlock Origin MV2: {line}");
+            }
+        }
+
+        /// An unpacked extension with an update_url, left running for seven
+        /// minutes: does the browser ask the update server?
+        pub async fn extupdate(this: &This, cx: &mut Cx) {
+            let c = cfg(this, cx);
+            let folder = minimal_copy(&c, "minimal");
+            let mut o = BrowserOptions::new(c.profile("Upd").with_extensions(true));
+            o.start_url = Some(c.local("/start"));
+            let a = add(this, cx, "Update check", o, 0);
+            if !created(this, cx, a).await {
+                return;
+            }
+            let added = call(this, cx, a, |v| v.add_extension(&folder)).await;
+            slog!("UPDATE added: {:?}", added.map(|r| r.map(|i| i.info)));
+            let t0 = Instant::now();
+            for _ in 0..7 {
+                sleep(cx, 60_000).await;
+                let hits: Vec<String> = support::hits().into_iter().filter(|h| h.starts_with("/update")).collect();
+                slog!("UPDATE after {} s: update requests {hits:?}", t0.elapsed().as_secs());
+            }
+        }
+
+        /// The extension stores in a view: what they offer and whether their
+        /// private install APIs exist. Nothing is clicked.
+        pub async fn extstore(this: &This, cx: &mut Cx) {
+            let c = cfg(this, cx);
+            let mut o = BrowserOptions::new(c.profile("Store").with_extensions(true));
+            o.start_url = Some(c.local("/start"));
+            let a = add(this, cx, "Store", o, 0);
+            if !created(this, cx, a).await {
+                return;
+            }
+            let probes = [
+                ("title", "document.title"),
+                ("ua", "navigator.userAgent"),
+                ("apis", "JSON.stringify({ webstorePrivate: typeof (window.chrome && window.chrome.webstorePrivate), edgeMarketplacePrivate: typeof (window.chrome && window.chrome.edgeMarketplacePrivate), management: typeof (window.chrome && window.chrome.management) })"),
+                ("buttons", "JSON.stringify(Array.from(document.querySelectorAll('button')).map(b => (b.innerText || '').trim()).filter(t => t.length > 0 && t.length < 40).slice(0, 12))"),
+                ("lines", "JSON.stringify((document.body ? document.body.innerText : '').split(String.fromCharCode(10)).filter(l => /chrome|edge|switch|install|browser/i.test(l)).slice(0, 8))"),
+            ];
+            for (label, url) in [
+                ("chrome web store", "https://chromewebstore.google.com/detail/ublock-origin-lite/ddkjiahejlhfcafbddmgiahcphecmpfh"),
+                ("edge add-ons", "https://microsoftedge.microsoft.com/addons/Microsoft-Edge-Extensions-Home"),
+            ] {
+                open_page(this, cx, a, url).await;
+                sleep(cx, 4000).await;
+                for (name, js) in probes {
+                    slog!("STORE {label} {name}: {}", unjson(&script(this, cx, a, js).await));
+                }
+                log_view(this, cx, a, label);
+                shot(this, cx, &format!("ext-store-{}", if label.starts_with("chrome") { "chrome" } else { "edge" })).await;
+            }
+        }
+
+        /// chrome.proxy as seen from an extension page (any extension).
+        async fn wp_proxy_get(this: &This, cx: &mut Cx, pane: usize) -> String {
+            script(this, cx, pane, "chrome.proxy.settings.get({}).then(v => { window.__pg = v; }, e => { window.__pg = String(e); }); 'started'").await;
+            sleep(cx, 500).await;
+            unjson(&script(this, cx, pane, "JSON.stringify(window.__pg || null)").await)
         }
     }
 }

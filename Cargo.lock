@@ -8443,6 +8443,7 @@ dependencies = [
  "gpui-kit",
  "lb-wry",
  "log",
+ "miniz_oxide 0.8.9",
  "png 0.18.1",
  "raw-window-handle",
  "serde",

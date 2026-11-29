@@ -2,14 +2,14 @@
 
 use std::cell::Cell;
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use futures::StreamExt as _;
 use futures::channel::{mpsc, oneshot};
-use futures::future::{Either, select};
+use futures::future::{Either, LocalBoxFuture, select};
+use futures::{FutureExt as _, StreamExt as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Sizable as _,
@@ -22,6 +22,7 @@ use gpui_kit::*;
 use crate::address::{AddressAction, parse_address};
 use crate::clip::{Clip, build_clip};
 use crate::element::WebArea;
+use crate::extension::{self, ExtensionError, ExtensionInfo, InstalledExtension};
 use crate::icons;
 use crate::keys::{BROWSER_SHORTCUTS, BrowserKey, Shortcut, ShortcutError};
 use crate::layer::{Slot, Snapshot, WebLayer};
@@ -32,7 +33,7 @@ use crate::overlay::OverlayKind;
 use crate::policy::{
     self, DownloadDecision, DownloadRequest, NewWindowAction, PageSecurity, PermissionRequest, Refusal, Security,
 };
-use crate::profile::Profile;
+use crate::profile::{Profile, ProfileError, check_locked_profile};
 use crate::registry::{self, ProfileHold};
 use crate::settings::{BrowserSettings, DownloadBehavior};
 
@@ -125,6 +126,16 @@ pub struct BrowserOptions {
 }
 
 impl BrowserOptions {
+    /// What the view would refuse at creation, as a typed error, without
+    /// starting anything: an invalid profile, or a locked view
+    /// ([`Self::local`]) on a profile with extensions
+    /// ([`ProfileError::ExtensionsInLockedView`]). The view runs the same
+    /// check before it creates anything and fails with its message.
+    pub fn validate(&self) -> Result<(), ProfileError> {
+        self.profile.launch()?;
+        check_locked_profile(&self.profile, self.local.is_some())
+    }
+
     pub fn new(profile: Profile) -> Self {
         Self {
             profile,
@@ -188,6 +199,10 @@ pub enum BrowserEvent {
     ReservedShortcut(String),
     FocusChanged(bool),
     ZoomChanged(f64),
+    /// An extension opened a browser window of its own, outside the app;
+    /// the view closed it (it would keep the profile's browser running after
+    /// the app exits). Holds the window's title.
+    ExtensionWindowClosed(String),
     /// Settings changed inside the view (a remembered site zoom); persist them.
     SettingsChanged(BrowserSettings),
     /// The result of applying each setting to WebView2.
@@ -233,6 +248,8 @@ pub struct BrowserView {
     notice_task: Option<Task<()>>,
     /// The "refuse when unanswered" timers, by request id.
     answer_tasks: HashMap<u64, Task<()>>,
+    /// Closes windows extensions open outside the app (profiles with extensions).
+    _stray_task: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -251,7 +268,12 @@ impl Drop for BrowserView {
             self.layer.end_overlay_now(token);
         }
         // Hide and destroy the page now, not when the last frame's elements go.
-        drop(self.slot.native.borrow_mut().take());
+        if let Some(native) = self.slot.native.borrow_mut().take() {
+            if self.options.profile.extensions {
+                native.close_stray_windows();
+            }
+            drop(native);
+        }
     }
 }
 
@@ -284,6 +306,23 @@ impl BrowserView {
                     break;
                 }
             }
+        });
+        // An extension can open browser windows of its own; close them.
+        let stray_task = (options.profile.extensions && options.local.is_none()).then(|| {
+            cx.spawn(async move |this, cx| {
+                loop {
+                    cx.background_executor().timer(Duration::from_millis(1000)).await;
+                    let alive = this.update(cx, |view, cx| {
+                        for title in view.with_native(|n| n.close_stray_windows()).unwrap_or_default() {
+                            view.show_notice("An add-on opened its own window; it was closed.".into(), cx);
+                            cx.emit(BrowserEvent::ExtensionWindowClosed(title));
+                        }
+                    });
+                    if alive.is_err() {
+                        break;
+                    }
+                }
+            })
         });
         // A locked view has no home page: it starts empty unless told.
         let start = match options.local {
@@ -318,6 +357,7 @@ impl BrowserView {
             create_task: None,
             notice_task: None,
             answer_tasks: HashMap::new(),
+            _stray_task: stray_task,
             _subscriptions: subscriptions,
         }
     }
@@ -371,8 +411,15 @@ impl BrowserView {
     pub fn security(&self) -> Security {
         match &self.options.local {
             Some(local) if crate::local::check_local_url(&local.host, &self.url).is_ok() => Security::Local,
+            _ if self.in_scope(&self.url) => Security::Extension,
             _ => policy::security_of(&self.url, self.security.has_certificate_error()),
         }
+    }
+
+    /// Whether `url` is a page of the extension this view was opened for.
+    fn in_scope(&self, url: &str) -> bool {
+        let scope = self.shared.extension_scope.borrow();
+        scope.is_some() && extension::extension_of_url(url).as_deref() == scope.as_deref()
     }
 
     /// The folder this view is locked to, if any.
@@ -409,11 +456,137 @@ impl BrowserView {
     /// the number of refused pop-ups or requests).
     #[doc(hidden)]
     pub fn task_count(&self) -> usize {
-        1 + usize::from(self.create_task.is_some()) + usize::from(self.notice_task.is_some()) + self.answer_tasks.len()
+        1 + usize::from(self.create_task.is_some())
+            + usize::from(self.notice_task.is_some())
+            + usize::from(self._stray_task.is_some())
+            + self.answer_tasks.len()
     }
 
     fn with_native<R>(&self, f: impl FnOnce(&native::NativeWeb) -> R) -> Option<R> {
         self.slot.native.borrow().as_ref().map(f)
+    }
+
+    // ------------------------------------------------------------ extensions
+
+    /// Whether this view's profile runs extensions.
+    pub fn extensions_enabled(&self) -> bool {
+        self.options.profile.extensions && self.options.local.is_none()
+    }
+
+    fn extension_view(&self) -> Result<(), ExtensionError> {
+        if self.options.local.is_some() {
+            Err(ExtensionError::LockedView)
+        } else if !self.options.profile.extensions {
+            Err(ExtensionError::NotEnabled)
+        } else if self.slot.native.borrow().is_none() {
+            Err(ExtensionError::NotReady)
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Add an unpacked extension folder to this view's profile (every view
+    /// of the profile gets it, and it stays installed). The manifest is read
+    /// first ([`extension::read_manifest`]): a missing or broken manifest,
+    /// Manifest V2 or a `_` folder name fail with a typed error before
+    /// WebView2 is asked. WebView2 reads the files from `folder` from then
+    /// on: keep the folder, and do not change it (WebView2 then drops the
+    /// extension). Adding the same folder again replaces the extension.
+    pub fn add_extension(&self, folder: &Path) -> LocalBoxFuture<'static, Result<InstalledExtension, ExtensionError>> {
+        let checked = self.extension_view().and_then(|()| extension::read_manifest(folder));
+        let manifest = match checked {
+            Ok(m) => m,
+            Err(e) => return futures::future::ready(Err(e)).boxed_local(),
+        };
+        let folder = folder.to_path_buf();
+        let adding = self.with_native(|n| n.add_extension(&folder));
+        async move {
+            let info = adding.ok_or(ExtensionError::NotReady)?.await?;
+            Ok(InstalledExtension { info, folder, manifest })
+        }
+        .boxed_local()
+    }
+
+    /// Ask WebView2 to add `folder` without reading its manifest first (a
+    /// test hook to see what WebView2 itself does with a folder).
+    #[doc(hidden)]
+    pub fn add_extension_unchecked_for_test(&self, folder: &Path) -> LocalBoxFuture<'static, Result<ExtensionInfo, ExtensionError>> {
+        if let Err(e) = self.extension_view() {
+            return futures::future::ready(Err(e)).boxed_local();
+        }
+        match self.with_native(|n| n.add_extension(folder)) {
+            Some(f) => f.boxed_local(),
+            None => futures::future::ready(Err(ExtensionError::NotReady)).boxed_local(),
+        }
+    }
+
+    /// The extensions installed in this view's profile.
+    pub fn extensions(&self) -> LocalBoxFuture<'static, Result<Vec<ExtensionInfo>, ExtensionError>> {
+        match self.extension_view().map(|()| self.with_native(|n| n.extensions())) {
+            Ok(Some(f)) => f.boxed_local(),
+            Ok(None) => futures::future::ready(Err(ExtensionError::NotReady)).boxed_local(),
+            Err(e) => futures::future::ready(Err(e)).boxed_local(),
+        }
+    }
+
+    /// Turn an installed extension on or off for every view of the profile
+    /// (kept in the profile). The runtime's own ones are refused.
+    pub fn set_extension_enabled(&self, id: &str, enabled: bool) -> LocalBoxFuture<'static, Result<(), ExtensionError>> {
+        if extension::is_builtin(id) {
+            return futures::future::ready(Err(ExtensionError::BuiltIn(id.to_string()))).boxed_local();
+        }
+        match self.extension_view().map(|()| self.with_native(|n| n.set_extension_enabled(id, enabled))) {
+            Ok(Some(f)) => f.boxed_local(),
+            Ok(None) => futures::future::ready(Err(ExtensionError::NotReady)).boxed_local(),
+            Err(e) => futures::future::ready(Err(e)).boxed_local(),
+        }
+    }
+
+    /// Remove an extension from the profile (its folder stays on disk, and
+    /// its storage is gone). The runtime's own ones are refused.
+    pub fn remove_extension(&self, id: &str) -> LocalBoxFuture<'static, Result<(), ExtensionError>> {
+        if extension::is_builtin(id) {
+            return futures::future::ready(Err(ExtensionError::BuiltIn(id.to_string()))).boxed_local();
+        }
+        match self.extension_view().map(|()| self.with_native(|n| n.remove_extension(id))) {
+            Ok(Some(f)) => f.boxed_local(),
+            Ok(None) => futures::future::ready(Err(ExtensionError::NotReady)).boxed_local(),
+            Err(e) => futures::future::ready(Err(e)).boxed_local(),
+        }
+    }
+
+    /// Show a page of an installed extension in this view: `page` is a path
+    /// from its manifest, usually [`crate::ExtensionManifest::popup`] or
+    /// `options`. From then on this view also opens that extension's own
+    /// pages (and still http(s)); every other view of the profile keeps
+    /// refusing `chrome-extension://`, and no view opens `edge://` or
+    /// another extension's pages. Use a pane of its own for it. Returns the
+    /// URL opened. Works before the view is created (the page opens first).
+    pub fn open_extension_page(&mut self, id: &str, page: &str, cx: &mut Context<Self>) -> Result<String, ExtensionError> {
+        if self.options.local.is_some() {
+            return Err(ExtensionError::LockedView);
+        }
+        if !self.options.profile.extensions {
+            return Err(ExtensionError::NotEnabled);
+        }
+        let url = extension::extension_page_url(id, page)?;
+        *self.shared.extension_scope.borrow_mut() = Some(id.to_string());
+        self.open_url(&url, cx);
+        Ok(url)
+    }
+
+    /// The extension whose pages this view may show, if any.
+    pub fn extension_scope(&self) -> Option<String> {
+        self.shared.extension_scope.borrow().clone()
+    }
+
+    /// Where this profile saves downloads that reach no view. An extension's
+    /// worker can call `chrome.downloads.download`; WebView2 then saves the
+    /// file there without asking (the user's Downloads folder unless set),
+    /// and no [`BrowserEvent::DownloadRequested`] arrives. Set it for every
+    /// profile with extensions. `None` before the view is created.
+    pub fn set_profile_download_folder(&self, dir: &Path) -> Option<Result<(), String>> {
+        self.with_native(|n| n.set_default_download_folder(dir))
     }
 
     // ------------------------------------------------------------ commands
@@ -690,6 +863,11 @@ impl BrowserView {
             return;
         }
         self.state = ViewState::Creating;
+        // Before anything starts: a locked view never runs on a profile with
+        // extensions (see BrowserOptions::validate).
+        if let Err(e) = self.options.validate() {
+            return self.fail(e.to_string(), cx);
+        }
         if let Some(Err(e)) = self.options.local.as_ref().map(LocalFolder::validate) {
             return self.fail(e.to_string(), cx);
         }
@@ -887,6 +1065,11 @@ impl BrowserView {
                 let block = self.shared.settings.borrow().block_popups;
                 let screened = match self.options.local {
                     Some(_) => Err(Refusal::Local(LocalRefusal::NewWindow)),
+                    // The extension's own pages open like web pages here.
+                    None if self.in_scope(&url) => match block && !user_initiated {
+                        true => Err(Refusal::Popup),
+                        false => Ok(()),
+                    },
                     None => policy::screen_new_window(&url, user_initiated, block),
                 };
                 match screened {
@@ -1065,6 +1248,9 @@ impl BrowserView {
             Security::Secure => Some(icons::icon(icons::LOCK).xsmall().text_color(muted).into_any_element()),
             Security::NotSecure | Security::CertificateError => Some(not_secure()),
             Security::Local => Some(div().text_xs().text_color(muted).whitespace_nowrap().child("Local").into_any_element()),
+            Security::Extension => {
+                Some(div().text_xs().text_color(muted).whitespace_nowrap().child("Add-on").into_any_element())
+            }
             Security::None => None,
         };
         let bounds_cell = self.toolbar_bounds.clone();
@@ -1417,9 +1603,24 @@ impl Render for BrowserView {
 
 #[cfg(test)]
 mod tests {
-    use super::{lock_settings, png_size};
+    use super::{BrowserOptions, lock_settings, png_size};
+    use crate::local::LocalFolder;
     use crate::policy::{PermissionKind, PermissionPolicy};
+    use crate::profile::{Profile, ProfileError};
     use crate::settings::{BrowserSettings, DownloadBehavior};
+
+    #[test]
+    fn locked_views_are_refused_on_extension_profiles() {
+        let dir = std::env::temp_dir().join("web-pane-validate");
+        let mut o = BrowserOptions::new(Profile::new("Ext", dir.join("p")).with_extensions(true));
+        assert!(o.validate().is_ok(), "a normal view may run extensions");
+        o.local = Some(LocalFolder::new("media.example", dir.join("m")));
+        assert_eq!(o.validate(), Err(ProfileError::ExtensionsInLockedView { profile: "Ext".into() }));
+        o.profile.extensions = false;
+        assert!(o.validate().is_ok());
+        o.profile.data_dir = "relative".into();
+        assert!(matches!(o.validate(), Err(ProfileError::RelativeDataDir(_))));
+    }
 
     #[test]
     fn locked_views_save_and_grant_nothing() {

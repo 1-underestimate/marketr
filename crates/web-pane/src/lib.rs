@@ -18,9 +18,13 @@
 //!
 //! A view can also be locked to one local folder ([`BrowserOptions::local`])
 //! to preview the user's video, audio, images and PDFs; see [`local`].
+//!
+//! A profile can run browser extensions ([`Profile::extensions`], off by
+//! default); see [`extension`]. Never for a locked view's profile.
 
 pub mod address;
 pub mod clip;
+pub mod extension;
 pub mod keys;
 pub mod lifecycle;
 pub mod local;
@@ -44,6 +48,10 @@ mod view;
 
 pub use address::{AddressAction, parse_address};
 pub use clip::Clip;
+pub use extension::{
+    ExtensionError, ExtensionInfo, ExtensionManifest, ExtensionWarning, InstalledExtension, UnpackError, UnpackLimits,
+    read_manifest, unpack_archive,
+};
 pub use keys::Shortcut;
 pub use local::{LocalFolder, LocalFolderError, LocalRefusal, MediaKind};
 pub use overlay::{OverlayKind, OverlayToken};
@@ -51,7 +59,7 @@ pub use policy::{
     DownloadDecision, DownloadRequest, NewWindowAction, PermissionKind, PermissionPolicy, PermissionRequest, Refusal,
     Security,
 };
-pub use profile::{Profile, ProfileError, Proxy, ProxyKind};
+pub use profile::{Profile, ProfileError, Proxy, ProxyKind, check_locked_profile};
 pub use settings::{BrowserSettings, ColorScheme, DownloadBehavior, TrackingPrevention};
 
 #[cfg(windows)]

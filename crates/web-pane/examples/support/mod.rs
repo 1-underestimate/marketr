@@ -109,6 +109,51 @@ mod win {
         }
     }
 
+    /// A top-level window: hwnd, class, title, (left, top, width, height).
+    pub type WindowInfo = (isize, String, String, (i32, i32, i32, i32));
+
+    /// Visible top-level windows of a process.
+    pub fn process_windows(pid: u32) -> Vec<WindowInfo> {
+        use windows::Win32::Foundation::LPARAM;
+        use windows::core::BOOL;
+        use windows::Win32::UI::WindowsAndMessaging::{
+            EnumWindows, GetClassNameW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible,
+        };
+        unsafe extern "system" fn each(h: HWND, data: LPARAM) -> BOOL {
+            // SAFETY: data is the Vec passed below, alive for the enumeration.
+            let found = unsafe { &mut *(data.0 as *mut Vec<isize>) };
+            found.push(h.0 as isize);
+            BOOL(1)
+        }
+        let mut all: Vec<isize> = Vec::new();
+        // SAFETY: plain enumeration and queries of top-level windows.
+        unsafe {
+            let _ = EnumWindows(Some(each), LPARAM(&mut all as *mut _ as isize));
+            all.into_iter()
+                .filter_map(|h| {
+                    let hwnd = HWND(h as *mut c_void);
+                    let mut owner = 0u32;
+                    GetWindowThreadProcessId(hwnd, Some(&mut owner));
+                    if owner != pid || !IsWindowVisible(hwnd).as_bool() {
+                        return None;
+                    }
+                    let mut class = [0u16; 128];
+                    let n = GetClassNameW(hwnd, &mut class) as usize;
+                    let mut title = [0u16; 256];
+                    let t = GetWindowTextW(hwnd, &mut title) as usize;
+                    let mut rc = RECT::default();
+                    let _ = GetWindowRect(hwnd, &mut rc);
+                    Some((
+                        h,
+                        String::from_utf16_lossy(&class[..n]),
+                        String::from_utf16_lossy(&title[..t]),
+                        (rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top),
+                    ))
+                })
+                .collect()
+        }
+    }
+
     pub fn is_minimized(top: isize) -> bool {
         // SAFETY: any handle is accepted.
         unsafe { IsIconic(HWND(top as *mut c_void)).as_bool() }
@@ -163,7 +208,8 @@ mod win {
 }
 
 #[cfg(windows)]
-pub use win::{WryWindow, is_minimized, wry_windows};
+pub use win::{WryWindow, is_minimized, process_windows, wry_windows};
+
 
 pub struct CaptureRequest {
     pub path: PathBuf,
@@ -231,6 +277,117 @@ pub fn start_server() -> u16 {
         });
     }
     port
+}
+
+// ------------------------------------------------------------------ test proxy
+
+/// What the test proxies received: `proxy<port> <method> <target> auth=<bool>`.
+static PROXY_HITS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+pub fn proxy_hits() -> Vec<String> {
+    PROXY_HITS.lock().map(|h| h.clone()).unwrap_or_default()
+}
+
+/// The test credentials the example's extension sends (wp-user:wp-pass).
+const PROXY_AUTH: &str = "Basic d3AtdXNlcjp3cC1wYXNz";
+
+/// A tiny HTTP proxy on 127.0.0.1: answers plain requests itself (so made-up
+/// hosts like `fixed.example` load only through it) and tunnels CONNECT to
+/// the real host. With `auth`, it asks for Basic credentials (realm
+/// "wp-test") first. Returns its port.
+pub fn start_proxy(auth: bool) -> u16 {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind the test proxy");
+    let port = listener.local_addr().map(|a| a.port()).unwrap_or(0);
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            std::thread::spawn(move || proxy_serve(stream, auth, port));
+        }
+    });
+    port
+}
+
+fn proxy_serve(mut stream: TcpStream, auth: bool, port: u16) {
+    let mut reader = BufReader::new(match stream.try_clone() {
+        Ok(s) => s,
+        Err(_) => return,
+    });
+    let mut first = String::new();
+    if reader.read_line(&mut first).is_err() || first.is_empty() {
+        return;
+    }
+    let mut authorized = false;
+    loop {
+        let mut line = String::new();
+        if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+            break;
+        }
+        if let Some(v) = line.to_ascii_lowercase().strip_prefix("proxy-authorization:") {
+            authorized = v.trim() == PROXY_AUTH.to_ascii_lowercase();
+        }
+    }
+    let mut parts = first.split_whitespace();
+    let (method, target) = (parts.next().unwrap_or("?").to_string(), parts.next().unwrap_or("").to_string());
+    if let Ok(mut hits) = PROXY_HITS.lock() {
+        hits.push(format!("proxy{port} {method} {target} auth={authorized}"));
+    }
+    if auth && !authorized {
+        let _ = write!(
+            stream,
+            "HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm=\"wp-test\"\r\n\
+             Content-Length: 0\r\nConnection: close\r\n\r\n"
+        );
+        return;
+    }
+    if method == "CONNECT" {
+        let upstream = target
+            .parse::<std::net::SocketAddr>()
+            .ok()
+            .map(|a| vec![a])
+            .or_else(|| std::net::ToSocketAddrs::to_socket_addrs(&target).ok().map(|i| i.collect()))
+            .and_then(|addrs: Vec<_>| addrs.into_iter().find_map(|a| TcpStream::connect_timeout(&a, std::time::Duration::from_secs(5)).ok()));
+        let Some(mut up) = upstream else {
+            let _ = write!(stream, "HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            return;
+        };
+        let _ = write!(stream, "HTTP/1.1 200 Connection Established\r\n\r\n");
+        let _ = up.write_all(reader.buffer());
+        let (Ok(mut up2), Ok(mut down2)) = (up.try_clone(), stream.try_clone()) else { return };
+        let t = std::thread::spawn(move || {
+            let _ = std::io::copy(&mut up2, &mut down2);
+            let _ = down2.shutdown(std::net::Shutdown::Both);
+        });
+        let _ = std::io::copy(&mut stream, &mut up);
+        let _ = up.shutdown(std::net::Shutdown::Both);
+        let _ = t.join();
+        return;
+    }
+    let esc = target.replace('&', "&amp;").replace('<', "&lt;");
+    let body = format!(
+        "<!doctype html><html><head><meta charset=utf-8><title>via proxy {port} {esc}</title><style>body{{font:16px system-ui;margin:24px}}\
+         .big{{font-size:28px;font-weight:600;color:#06c}}</style></head><body><p class=big>Served by the example's test proxy</p>\
+         <p>port {port}, authorized={authorized}, URL {esc}</p></body></html>"
+    );
+    let _ = write!(
+        stream,
+        "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+}
+
+/// Copy a folder tree (the test extension into the scenario's out folder,
+/// so a run can change its files).
+pub fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        let target = to.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            copy_dir(&entry.path(), &target)?;
+        } else {
+            std::fs::copy(entry.path(), target)?;
+        }
+    }
+    Ok(())
 }
 
 // ------------------------------------------------------------------ test media
@@ -538,6 +695,55 @@ fn serve(mut stream: TcpStream) {
             ),
         ),
         "/start" => html("start", "<p class=big>A plain first page.</p>"),
+        // The extension test page: one image, script and fetch the test
+        // extension's rule blocks, one image it does not.
+        "/ext-page" => {
+            extra = "Set-Cookie: wp_page=1; Path=/; Max-Age=3600\r\n".into();
+            html(
+                "ext page",
+                "<p class=big>Extension test page</p><p id=o>loading…</p>\
+                 <script>const out={};const show=()=>{document.title='ext page '+Object.entries(out).map(([k,v])=>k+'='+v).join(' ');\
+                 document.getElementById('o').textContent=document.title;};\
+                 for(const [k,src] of [['blocked_img','/ext-blocked.svg'],['allowed_img','/ext-allowed.svg']]){const i=new Image();\
+                 i.onload=()=>{out[k]='loaded';show();};i.onerror=()=>{out[k]='error';show();};i.src=src+'?'+Date.now();document.body.appendChild(i);}\
+                 fetch('/ext-blocked-fetch?'+Date.now()).then(r=>{out.blocked_fetch='status '+r.status;show();},e=>{out.blocked_fetch=e.name;show();});\
+                 const s=document.createElement('script');s.src='/ext-blocked.js?'+Date.now();s.onload=()=>{out.blocked_script='loaded';show();};\
+                 s.onerror=()=>{out.blocked_script='error';show();};document.head.appendChild(s);</script>",
+            )
+        }
+        "/ext-blocked.svg" | "/ext-allowed.svg" => {
+            ctype = "image/svg+xml";
+            "<svg xmlns='http://www.w3.org/2000/svg' width='40' height='40'><rect width='40' height='40' fill='#3a3'/></svg>".to_string()
+        }
+        "/ext-blocked.js" => {
+            ctype = "text/javascript";
+            "window.__blockedScriptRan = true;".to_string()
+        }
+        "/ext-blocked-fetch" => {
+            ctype = "text/plain";
+            "fetched".to_string()
+        }
+        // A target for a test extension's redirect rule.
+        "/redirect-me" => html("not redirected", "<p class=big>Not redirected.</p>"),
+        "/update.xml" => {
+            ctype = "text/xml";
+            "<?xml version='1.0'?><gupdate xmlns='http://www.google.com/update2/response' protocol='2.0'></gupdate>".to_string()
+        }
+        // Well-known ad and tracker scripts, for an ad blocker. The page
+        // reports which loaded and whether the ad box is hidden.
+        "/ads" => html(
+            "ads test",
+            "<p class=big>Ad and tracker test</p>\
+             <div class=adsbygoogle id=ad-banner style='display:block;width:320px;height:60px;background:#fc0;color:#000'>AD BANNER (class adsbygoogle)</div>\
+             <p id=o>loading…</p><script>const out={};const show=()=>{document.title='ads '+Object.entries(out).map(([k,v])=>k+'='+v).join(' ');\
+             document.getElementById('o').textContent=document.title;document.documentElement.dataset.ads=JSON.stringify(out);};\
+             for(const [k,src] of [['adsbygoogle','https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js'],\
+             ['analytics','https://www.google-analytics.com/analytics.js'],['ad_status','https://static.doubleclick.net/instream/ad_status.js'],\
+             ['hotjar','https://static.hotjar.com/c/hotjar-1.js'],['taboola','https://cdn.taboola.com/libtrc/x/loader.js']]){\
+             const s=document.createElement('script');s.src=src;s.onload=()=>{out[k]='loaded';show();};s.onerror=()=>{out[k]='error';show();};document.head.appendChild(s);}\
+             fetch('https://example.com/',{mode:'no-cors'}).then(()=>{out.control='loaded';show();},e=>{out.control=e.name;show();});\
+             setTimeout(()=>{out.banner=getComputedStyle(document.getElementById('ad-banner')).display;show();},2500);</script>",
+        ),
         // A normal page whose service worker tries the virtual host of a
         // locked view (WebView2 merges the mappings of all views for
         // service workers).

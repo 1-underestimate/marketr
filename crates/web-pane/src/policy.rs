@@ -81,6 +81,8 @@ pub enum Security {
     Local,
     /// http to anywhere else.
     NotSecure,
+    /// A page of the extension the view was opened for.
+    Extension,
     /// Nothing loaded.
     None,
 }

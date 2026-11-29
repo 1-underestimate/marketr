@@ -1,0 +1,31 @@
+{
+  "manifest_version": 3,
+  "name": "web-pane minimal test",
+  "version": "1.0.0",
+  "description": "Test extension for the web-pane example: marks every page, answers messages, blocks one request, probes extension APIs.",
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    { "matches": ["http://*/*", "https://*/*"], "js": ["content.js"], "run_at": "document_end" }
+  ],
+  "permissions": [
+    "storage",
+    "declarativeNetRequest",
+    "proxy",
+    "webRequest",
+    "webRequestAuthProvider",
+    "privacy",
+    "browsingData",
+    "alarms",
+    "scripting",
+    "tabs",
+    "cookies",
+    "activeTab",
+    "downloads"
+  ],
+  "host_permissions": ["<all_urls>"],
+  "declarative_net_request": {
+    "rule_resources": [{ "id": "block-one", "enabled": true, "path": "rules.json" }]
+  },
+  "action": { "default_popup": "popup.html", "default_title": "web-pane test" },
+  "options_ui": { "page": "options.html", "open_in_tab": true }
+}

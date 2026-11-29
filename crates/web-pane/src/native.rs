@@ -20,17 +20,18 @@ use futures::channel::{mpsc, oneshot};
 use raw_window_handle::{HandleError, HasWindowHandle, RawWindowHandle, Win32WindowHandle, WindowHandle};
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use webview2_com::{
-    AcceleratorKeyPressedEventHandler, CallDevToolsProtocolMethodCompletedHandler, CapturePreviewCompletedHandler,
-    ClearBrowsingDataCompletedHandler,
+    AcceleratorKeyPressedEventHandler, BrowserExtensionEnableCompletedHandler, BrowserExtensionRemoveCompletedHandler,
+    CallDevToolsProtocolMethodCompletedHandler, CapturePreviewCompletedHandler, ClearBrowsingDataCompletedHandler,
     CoreWebView2EnvironmentOptions, CreateCoreWebView2EnvironmentCompletedHandler, ExecuteScriptCompletedHandler,
     FocusChangedEventHandler, HistoryChangedEventHandler, LaunchingExternalUriSchemeEventHandler,
     NavigationCompletedEventHandler, NavigationStartingEventHandler, NewWindowRequestedEventHandler,
-    PermissionRequestedEventHandler, ProcessFailedEventHandler, ServerCertificateErrorDetectedEventHandler,
+    PermissionRequestedEventHandler, ProcessFailedEventHandler, ProfileAddBrowserExtensionCompletedHandler,
+    ProfileGetBrowserExtensionsCompletedHandler, ServerCertificateErrorDetectedEventHandler,
     SourceChangedEventHandler, StateChangedEventHandler, TrySuspendCompletedHandler, WebResourceRequestedEventHandler,
     WindowCloseRequestedEventHandler, ZoomFactorChangedEventHandler, take_pwstr,
 };
 use webview2_com::DownloadStartingEventHandler;
-use windows::Win32::Foundation::{HANDLE, HGLOBAL, HWND};
+use windows::Win32::Foundation::{HANDLE, HGLOBAL, HWND, LPARAM, WPARAM};
 use windows::Win32::Graphics::Gdi::{CombineRgn, CreateRectRgn, DeleteObject, RGN_DIFF, SetWindowRgn};
 use windows::Win32::System::Com::StructuredStorage::{CreateStreamOnHGlobal, GetHGlobalFromStream};
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, IStream};
@@ -40,11 +41,15 @@ use windows::Win32::Storage::FileSystem::{
     BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY, FILE_FLAG_BACKUP_SEMANTICS, FILE_READ_ATTRIBUTES,
     FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, GetFileInformationByHandle,
 };
-use windows::Win32::UI::WindowsAndMessaging::{DestroyWindow, FindWindowExW, IsWindow};
+use windows::Win32::UI::WindowsAndMessaging::{
+    DestroyWindow, EnumWindows, FindWindowExW, GetClassNameW, GetWindowTextW, GetWindowThreadProcessId, IsWindow,
+    IsWindowVisible, PostMessageW, WM_CLOSE,
+};
 use windows::core::{HSTRING, Interface as _, PCWSTR, PWSTR, w};
 use wry::dpi::{PhysicalPosition, PhysicalSize};
 use wry::{WebViewBuilderExtWindows as _, WebViewExtWindows as _};
 
+use crate::extension::{self, ExtensionError, ExtensionInfo};
 use crate::keys::{KeyInput, KeyPhase, KeyRoute, Shortcut, match_reserved};
 use crate::lifecycle::{DevRect, RegionPlan};
 use crate::local::{self, LocalFolder};
@@ -133,6 +138,9 @@ pub(crate) struct Shared {
     /// A locked view's navigation that started muted and is not yet paused
     /// (its WebView2 navigation id).
     pub quiet_navigation: Cell<Option<u64>>,
+    /// The extension whose own pages this view may show (set when the host
+    /// opens one of its pages here); `None` refuses every extension page.
+    pub extension_scope: RefCell<Option<String>>,
 }
 
 impl Shared {
@@ -149,13 +157,18 @@ impl Shared {
             placeholders: RefCell::new(Vec::new()),
             lock,
             quiet_navigation: Cell::new(None),
+            extension_scope: RefCell::new(None),
         })
     }
 
-    /// The top-level navigation rule: http(s) for a normal view, media files
-    /// of its folder for a locked one.
+    /// The top-level navigation rule: http(s) for a normal view (and the
+    /// pages of the extension it was opened for), media files of its folder
+    /// for a locked one.
     pub fn check_navigation(&self, url: &str) -> Result<(), Refusal> {
-        navigation_rule(self.lock.as_ref().map(|l| l.host.as_str()), url)
+        match &self.lock {
+            Some(lock) => local::check_local_navigation(&lock.host, url).map_err(Refusal::Local),
+            None => extension::check_scoped_navigation(self.extension_scope.borrow().as_deref(), url),
+        }
     }
 
     /// Whether the navigation that became the download of `url` came from
@@ -191,7 +204,8 @@ pub(crate) fn start_environment(data_dir: &Path, launch: &Launch) -> impl Future
         }
         // A second process may not share this folder (it gets an error, not a hang).
         options.set_exclusive_user_data_folder_access(true);
-        options.set_are_browser_extensions_enabled(false);
+        // Part of the launch: a folder is never opened with the other value.
+        options.set_are_browser_extensions_enabled(launch.extensions);
         options.set_enable_tracking_prevention(true);
     }
     let handler = CreateCoreWebView2EnvironmentCompletedHandler::create(Box::new(move |result, env| {
@@ -306,7 +320,7 @@ pub(crate) async fn create(args: CreateArgs, shared: Rc<Shared>, tx: Tx) -> Resu
     let (r, g, b) = args.background;
     let title_tx = tx.clone();
     let nav_tx = tx.clone();
-    let locked_host = shared.lock.as_ref().map(|l| l.host.clone());
+    let nav_shared = shared.clone();
     let mut builder = wry::WebViewBuilder::new()
         .with_environment(args.env)
         .with_visible(false)
@@ -321,7 +335,8 @@ pub(crate) async fn create(args: CreateArgs, shared: Rc<Shared>, tx: Tx) -> Resu
         .with_document_title_changed_handler(move |title| {
             let _ = title_tx.unbounded_send(NativeEvent::Title(title));
         })
-        .with_navigation_handler(move |url| match navigation_rule(locked_host.as_deref(), &url) {
+        // Read at each navigation: the view's extension scope can change.
+        .with_navigation_handler(move |url| match nav_shared.check_navigation(&url) {
             Ok(()) => true,
             Err(refusal) => {
                 let _ = nav_tx.unbounded_send(NativeEvent::Refused { url, refusal });
@@ -349,13 +364,6 @@ pub(crate) async fn create(args: CreateArgs, shared: Rc<Shared>, tx: Tx) -> Resu
         web.cut_network().await.map_err(|e| format!("could not cut the network of the local view: {e}"))?;
     }
     Ok(web)
-}
-
-fn navigation_rule(locked_host: Option<&str>, url: &str) -> Result<(), Refusal> {
-    match locked_host {
-        Some(host) => local::check_local_navigation(host, url).map_err(Refusal::Local),
-        None => policy::check_navigation(url),
-    }
 }
 
 /// wry's host windows (class `WRY_WEBVIEW`) directly under `parent`.
@@ -1171,6 +1179,132 @@ impl NativeWeb {
         let _ = unsafe { self.core.cast::<ICoreWebView2_3>().and_then(|c| c.Resume()) };
     }
 
+    // -------------------------------------------------------------- extensions
+
+    fn profile7(&self) -> windows::core::Result<ICoreWebView2Profile7> {
+        // SAFETY: COM casts and a getter on the live view.
+        unsafe { self.core.cast::<ICoreWebView2_13>()?.Profile()?.cast::<ICoreWebView2Profile7>() }
+    }
+
+    /// AddBrowserExtension for an unpacked folder. The profile keeps the
+    /// path; WebView2 reads the files from there.
+    pub fn add_extension(&self, folder: &Path) -> impl Future<Output = Result<ExtensionInfo, ExtensionError>> + use<> {
+        let folder = folder.to_path_buf();
+        let (tx, rx) = oneshot::channel::<Result<ExtensionInfo, ExtensionError>>();
+        let path = HSTRING::from(folder.as_os_str());
+        let for_handler = folder.clone();
+        // SAFETY: the handler is reference counted and completes once.
+        let started = self.profile7().and_then(|profile| unsafe {
+            let handler = ProfileAddBrowserExtensionCompletedHandler::create(Box::new(move |result, ext| {
+                let out = match result {
+                    Err(e) => Err(platform_error(&e, Some(&for_handler))),
+                    Ok(()) => ext.ok_or(ExtensionError::NotReady).and_then(|e| extension_info(&e)),
+                };
+                let _ = tx.send(out);
+                Ok(())
+            }));
+            profile.AddBrowserExtension(&path, &handler)
+        });
+        async move {
+            started.map_err(|e| platform_error(&e, Some(&folder)))?;
+            rx.await.map_err(|_| ExtensionError::NotReady)?
+        }
+    }
+
+    /// GetBrowserExtensions with each extension's COM object.
+    fn raw_extensions(&self) -> impl Future<Output = Result<Vec<RawExtension>, ExtensionError>> + use<> {
+        let (tx, rx) = oneshot::channel::<Result<Vec<RawExtension>, ExtensionError>>();
+        // SAFETY: the handler is reference counted and completes once.
+        let started = self.profile7().and_then(|profile| unsafe {
+            let handler = ProfileGetBrowserExtensionsCompletedHandler::create(Box::new(move |result, list| {
+                let out = result.map_err(|e| platform_error(&e, None)).and_then(|()| match list {
+                    Some(list) => extension_list(&list),
+                    None => Ok(Vec::new()),
+                });
+                let _ = tx.send(out);
+                Ok(())
+            }));
+            profile.GetBrowserExtensions(&handler)
+        });
+        async move {
+            started.map_err(|e| platform_error(&e, None))?;
+            rx.await.map_err(|_| ExtensionError::NotReady)?
+        }
+    }
+
+    pub fn extensions(&self) -> impl Future<Output = Result<Vec<ExtensionInfo>, ExtensionError>> + use<> {
+        let list = self.raw_extensions();
+        async move { Ok(list.await?.into_iter().map(|(info, _)| info).collect()) }
+    }
+
+    pub fn set_extension_enabled(&self, id: &str, on: bool) -> impl Future<Output = Result<(), ExtensionError>> + use<> {
+        let (list, id) = (self.raw_extensions(), id.to_string());
+        async move {
+            let ext = find_extension(list.await?, &id)?;
+            let (tx, rx) = oneshot::channel();
+            let handler = BrowserExtensionEnableCompletedHandler::create(Box::new(move |r| {
+                let _ = tx.send(r.map_err(|e| platform_error(&e, None)));
+                Ok(())
+            }));
+            // SAFETY: the handler is reference counted and completes once.
+            unsafe { ext.Enable(on, &handler) }.map_err(|e| platform_error(&e, None))?;
+            rx.await.map_err(|_| ExtensionError::NotReady)?
+        }
+    }
+
+    pub fn remove_extension(&self, id: &str) -> impl Future<Output = Result<(), ExtensionError>> + use<> {
+        let (list, id) = (self.raw_extensions(), id.to_string());
+        async move {
+            let ext = find_extension(list.await?, &id)?;
+            let (tx, rx) = oneshot::channel();
+            let handler = BrowserExtensionRemoveCompletedHandler::create(Box::new(move |r| {
+                let _ = tx.send(r.map_err(|e| platform_error(&e, None)));
+                Ok(())
+            }));
+            // SAFETY: the handler is reference counted and completes once.
+            unsafe { ext.Remove(&handler) }.map_err(|e| platform_error(&e, None))?;
+            rx.await.map_err(|_| ExtensionError::NotReady)?
+        }
+    }
+
+    /// Close the browser windows an extension opened outside the app
+    /// (`chrome.runtime.openOptionsPage`, `chrome.windows.create`): visible
+    /// top-level `Chrome_WidgetWin_1` windows of this view's browser process,
+    /// except DevTools. Such a window keeps the browser process, and so the
+    /// data folder, alive after the app exits (seen for 90 s and more).
+    /// Returns the titles of the windows asked to close.
+    pub fn close_stray_windows(&self) -> Vec<String> {
+        let mut pid = 0u32;
+        // SAFETY: a plain getter on the live view.
+        if unsafe { self.core.BrowserProcessId(&mut pid) }.is_err() || pid == 0 {
+            return Vec::new();
+        }
+        let mut closed = Vec::new();
+        for (hwnd, class, title) in top_level_windows(pid) {
+            if class == "Chrome_WidgetWin_1" && !title.starts_with("DevTools") {
+                // SAFETY: a message to a window of the browser this crate started.
+                if unsafe { PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0)) }.is_ok() {
+                    closed.push(title);
+                }
+            }
+        }
+        closed
+    }
+
+    /// Point the profile's default download folder somewhere. Downloads an
+    /// extension's worker starts reach no view, so DownloadStarting never
+    /// sees them; WebView2 saves them there without asking.
+    pub fn set_default_download_folder(&self, dir: &Path) -> Result<(), String> {
+        // SAFETY: COM casts and a setter on the live view's profile.
+        unsafe {
+            self.core
+                .cast::<ICoreWebView2_13>()
+                .and_then(|c| c.Profile())
+                .and_then(|p| p.SetDefaultDownloadFolderPath(&HSTRING::from(dir.as_os_str())))
+                .map_err(|e| e.message().to_string())
+        }
+    }
+
     // -------------------------------------------------------------- profile data
 
     pub fn clear_data(&self, what: ClearData) {
@@ -1276,6 +1410,76 @@ impl Drop for NativeWeb {
 }
 
 // ------------------------------------------------------------------ helpers
+
+type RawExtension = (ExtensionInfo, ICoreWebView2BrowserExtension);
+
+/// Visible top-level windows of one process: handle, class, title.
+fn top_level_windows(pid: u32) -> Vec<(HWND, String, String)> {
+    unsafe extern "system" fn each(h: HWND, data: LPARAM) -> windows::core::BOOL {
+        // SAFETY: data points at the Vec below for the whole enumeration.
+        let found = unsafe { &mut *(data.0 as *mut Vec<HWND>) };
+        found.push(h);
+        windows::core::BOOL(1)
+    }
+    let mut all: Vec<HWND> = Vec::new();
+    // SAFETY: plain window enumeration and queries.
+    unsafe {
+        let _ = EnumWindows(Some(each), LPARAM(&mut all as *mut _ as isize));
+        all.into_iter()
+            .filter_map(|h| {
+                let mut owner = 0u32;
+                GetWindowThreadProcessId(h, Some(&mut owner));
+                if owner != pid || !IsWindowVisible(h).as_bool() {
+                    return None;
+                }
+                let mut class = [0u16; 64];
+                let n = GetClassNameW(h, &mut class) as usize;
+                let mut title = [0u16; 256];
+                let t = GetWindowTextW(h, &mut title) as usize;
+                Some((h, String::from_utf16_lossy(&class[..n]), String::from_utf16_lossy(&title[..t])))
+            })
+            .collect()
+    }
+}
+
+fn platform_error(e: &windows::core::Error, folder: Option<&Path>) -> ExtensionError {
+    extension::error_of_hresult(e.code().0 as u32, &e.message(), folder)
+}
+
+fn extension_info(ext: &ICoreWebView2BrowserExtension) -> Result<ExtensionInfo, ExtensionError> {
+    // SAFETY: getters on a live extension object; strings freed by take_pwstr.
+    unsafe {
+        let (mut id, mut name) = (PWSTR::null(), PWSTR::null());
+        let mut enabled = windows::core::BOOL::default();
+        ext.Id(&mut id).map_err(|e| platform_error(&e, None))?;
+        let id = take_pwstr(id);
+        ext.Name(&mut name).map_err(|e| platform_error(&e, None))?;
+        ext.IsEnabled(&mut enabled).map_err(|e| platform_error(&e, None))?;
+        let builtin = extension::is_builtin(&id);
+        Ok(ExtensionInfo { id, name: take_pwstr(name), enabled: enabled.as_bool(), builtin })
+    }
+}
+
+fn extension_list(list: &ICoreWebView2BrowserExtensionList) -> Result<Vec<RawExtension>, ExtensionError> {
+    // SAFETY: getters on the list WebView2 handed to the completion handler.
+    unsafe {
+        let mut count = 0u32;
+        list.Count(&mut count).map_err(|e| platform_error(&e, None))?;
+        (0..count)
+            .map(|i| {
+                let ext = list.GetValueAtIndex(i).map_err(|e| platform_error(&e, None))?;
+                Ok((extension_info(&ext)?, ext))
+            })
+            .collect()
+    }
+}
+
+fn find_extension(list: Vec<RawExtension>, id: &str) -> Result<ICoreWebView2BrowserExtension, ExtensionError> {
+    list.into_iter()
+        .find(|(info, _)| info.id == id)
+        .map(|(_, e)| e)
+        .ok_or_else(|| ExtensionError::NotInstalled(id.to_string()))
+}
 
 /// Pauses every media element of a locked view's new page and cancels its
 /// autoplay (`pause()` clears the element's "can autoplay" flag), back at
