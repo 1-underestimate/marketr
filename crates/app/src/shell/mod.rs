@@ -27,6 +27,7 @@ mod saving;
 mod section_row;
 mod sidebar;
 mod social;
+mod strip_motion;
 mod tiles;
 
 use std::collections::{HashMap, HashSet};
@@ -80,6 +81,8 @@ pub struct Shell {
     closing: HashSet<(u32, u32)>,
     /// Panes easing in: the ones that were not there a moment ago.
     entering: HashSet<(u32, u32)>,
+    /// Tabs inside the strips easing in and out.
+    strips: strip_motion::StripMotion,
     /// The panes of every section at the last frame, to tell a new one.
     known_panes: HashSet<(u32, u32)>,
     /// What the app did and what went wrong, for the Log panel.
@@ -224,6 +227,7 @@ impl Shell {
         let mut shell = Self {
             closing: HashSet::new(),
             entering: HashSet::new(),
+            strips: strip_motion::StripMotion::default(),
             // What was there at the start does not ease in.
             known_panes: pane_keys(&sections),
             log: crate::applog::Log::new(),
@@ -658,6 +662,7 @@ impl Render for Shell {
         self.sync_notes(window, cx);
         self.sync_graph(cx);
         self.sync_browsers(window, cx);
+        self.sync_strips(cx);
         // Every change notifies, so each one passes here; split and file
         // tree sizes from the last frame's layout are in by now.
         self.save_if_changed(cx);

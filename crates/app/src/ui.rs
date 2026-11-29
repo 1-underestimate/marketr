@@ -50,6 +50,17 @@ pub const PANE_ENTER_MS: u64 = 200;
 pub const PANE_ENTER_INSET: f32 = 14.;
 pub const PANE_EXIT_MS: u64 = 150;
 pub const PANE_SETTLE_MS: u64 = 30;
+/// A tab added to a strip opens from nothing to its width and fades in; a
+/// closed one shrinks and fades. The width it opens to is a guess from its
+/// title (`TAB_GLYPH_WIDTH` a letter, `TAB_WIDE_GLYPH_WIDTH` a wide one
+/// such as kana), since the text is only measured when it is drawn.
+pub const TAB_ENTER_MS: u64 = 180;
+pub const TAB_EXIT_MS: u64 = 140;
+pub const TAB_GLYPH_WIDTH: f32 = 7.;
+pub const TAB_WIDE_GLYPH_WIDTH: f32 = 13.;
+/// What a tab holds beside its title: icon and close button.
+pub const TAB_ICON_WIDTH: f32 = 16.;
+pub const TAB_CLOSE_WIDTH: f32 = 22.;
 /// The graph view. Margin around the graph as a share of the pane; a
 /// note's dot (its radius, and how much links add at most); the lines; and
 /// when notes are named without the pointer on them (all of them up to
@@ -313,6 +324,23 @@ pub const HANDLE_THICKNESS: f32 = 4.;
 pub const HANDLE_HOVERED: (f32, f32) = (24., 0.5);
 pub const HANDLE_PRESSED: (f32, f32) = (32., 0.8);
 pub const HANDLE_DRAGGING: (f32, f32) = (48., 1.0);
+
+/// How panes and tabs move as they open and close: quick at first, then
+/// settling into place (a cubic ease-out). `t` and the result run 0 to 1.
+pub fn settle(t: f32) -> f32 {
+    1. - (1. - t).powi(3)
+}
+
+/// About how wide a tab with `title` is, for the animation of a tab that
+/// opens or closes.
+pub fn tab_width_guess(title: &str) -> f32 {
+    let text: f32 = title
+        .chars()
+        .map(|c| if c.is_ascii() { TAB_GLYPH_WIDTH } else { TAB_WIDE_GLYPH_WIDTH })
+        .sum();
+    let around = TAB_PADDING_LEFT + TAB_ICON_WIDTH + 2. * TAB_GAP + TAB_CLOSE_WIDTH + TAB_PADDING_RIGHT;
+    (around + text).clamp(PAGE_TAB_MIN_WIDTH, TAB_MAX_WIDTH)
+}
 
 /// Padding on each side of a card; two of them make one gap.
 pub fn half_gap() -> Pixels {
@@ -833,6 +861,25 @@ fn tab_feet(color: Hsla, radius: f32) -> impl IntoElement {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn settling_runs_from_nothing_to_all_and_never_back() {
+        assert_eq!(super::settle(0.), 0.);
+        assert_eq!(super::settle(1.), 1.);
+        let steps: Vec<f32> = (0..=20).map(|i| super::settle(i as f32 / 20.)).collect();
+        assert!(steps.windows(2).all(|pair| pair[0] < pair[1]));
+        // Past half way at a third of the time.
+        assert!(super::settle(1. / 3.) > 0.5);
+    }
+
+    #[test]
+    fn a_tab_width_guess_stays_within_what_a_tab_can_be() {
+        assert_eq!(super::tab_width_guess(""), super::PAGE_TAB_MIN_WIDTH.max(68.));
+        assert!(super::tab_width_guess("Notes") < super::tab_width_guess("A longer title"));
+        // Wide letters take more room than narrow ones.
+        assert!(super::tab_width_guess("メモ") > super::tab_width_guess("ab"));
+        assert_eq!(super::tab_width_guess(&"x".repeat(200)), super::TAB_MAX_WIDTH);
+    }
+
     use super::*;
     use gpui_kit::component::try_parse_color;
     // `gpui_kit::*` also exports GPUI's `test` attribute; keep the built-in one.

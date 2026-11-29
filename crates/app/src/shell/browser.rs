@@ -18,6 +18,7 @@ use gpui_kit::SharedString;
 
 /// One page of a Browser pane, or one column of an SNS Columns pane, for
 /// its tab in the pane's strip.
+#[derive(Clone)]
 pub(super) struct PageTab {
     pub id: usize,
     pub title: SharedString,

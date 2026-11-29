@@ -134,9 +134,35 @@ impl TabSet {
     }
 }
 
+/// What changed between two frames of a strip's tabs, by id: the tabs that
+/// are new, and the ones that are gone, each with the place it had.
+pub fn changes(before: &[usize], after: &[usize]) -> (Vec<usize>, Vec<(usize, usize)>) {
+    let entered = after.iter().copied().filter(|id| !before.contains(id)).collect();
+    let gone = before
+        .iter()
+        .copied()
+        .enumerate()
+        .filter(|(_, id)| !after.contains(id))
+        .collect();
+    (entered, gone)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn changes_name_new_tabs_and_gone_ones_with_their_places() {
+        assert_eq!(changes(&[1, 2, 3], &[1, 2, 3]), (vec![], vec![]));
+        // A reorder is neither.
+        assert_eq!(changes(&[1, 2, 3], &[3, 1, 2]), (vec![], vec![]));
+        assert_eq!(changes(&[1, 2], &[1, 2, 5]), (vec![5], vec![]));
+        assert_eq!(changes(&[1, 2, 3], &[1, 3]), (vec![], vec![(1, 2)]));
+        // One closed and one opened in the same frame.
+        assert_eq!(changes(&[4, 7], &[7, 9]), (vec![9], vec![(0, 4)]));
+        assert_eq!(changes(&[], &[1]), (vec![1], vec![]));
+        assert_eq!(changes(&[1], &[]), (vec![], vec![(0, 1)]));
+    }
 
     #[test]
     fn a_new_set_has_one_tab_showing() {

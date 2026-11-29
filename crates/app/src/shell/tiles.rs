@@ -43,6 +43,15 @@ enum TabFamily {
     Note,
 }
 
+/// Whether a tab of a strip is as it is, was just added, or was closed
+/// and is drawn a moment longer (told from other ghosts by the number).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TabMotion {
+    Still,
+    Entering,
+    Leaving(u64),
+}
+
 /// The pane of a split that is opening or closing.
 #[derive(Clone, Copy)]
 struct Moving {
@@ -224,7 +233,7 @@ impl Shell {
                 .child(self.render_node(section, node, scale, cx))
                 .with_animation(
                     SharedString::from(format!("{key}-{}", u8::from(is_second))),
-                    Animation::new(Duration::from_millis(ms)).with_easing(ease_out_quint()),
+                    Animation::new(Duration::from_millis(ms)).with_easing(ui::settle),
                     move |slot, delta| {
                         let grown = if leaving { 1. - delta } else { delta };
                         let share = if moves { rest * grown } else { 1. - rest * grown };
@@ -339,7 +348,7 @@ impl Shell {
         } else if self.entering.contains(&(section, id)) {
             slot.with_animation(
                 SharedString::from(format!("pane-enter-{section}-{id}")),
-                Animation::new(Duration::from_millis(ui::PANE_ENTER_MS)).with_easing(ease_out_quint()),
+                Animation::new(Duration::from_millis(ui::PANE_ENTER_MS)).with_easing(ui::settle),
                 |slot, delta| {
                     slot.opacity(delta)
                         .p(px(ui::GAP / 2. + (1. - delta) * ui::PANE_ENTER_INSET))
@@ -363,19 +372,13 @@ impl Shell {
         scale: f32,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let own_tabs: Option<Vec<StripTab>> = match kind {
-            PaneKind::Browser => self
-                .browser_tabs(section, id, cx)
-                .map(|pages| pages.into_iter().map(StripTab::Page).collect()),
-            PaneKind::Social => self
-                .social_tabs()
-                .map(|columns| columns.into_iter().map(StripTab::Column).collect()),
-            PaneKind::Notes => self
-                .note_tabs(section, id, cx)
-                .map(|notes| notes.into_iter().map(StripTab::Note).collect()),
-            _ => None,
+        let pages = self.strip_pages(section, id, kind, cx);
+        let several = pages.is_some();
+        let own = |page: PageTab| match kind {
+            PaneKind::Browser => StripTab::Page(page),
+            PaneKind::Social => StripTab::Column(page),
+            _ => StripTab::Note(page),
         };
-        let several = own_tabs.is_some();
         let mut strip = h_flex()
             .flex_none()
             .h(px(ui::TAB_STRIP_HEIGHT))
@@ -383,8 +386,35 @@ impl Shell {
             .items_end()
             .rounded_t(ui::card_inner_radius())
             .bg(ui::strip(cx));
-        for tab in own_tabs.unwrap_or_else(|| vec![StripTab::Pane]) {
-            strip = strip.child(self.render_tab(section, id, kind, focused, scale, tab, cx));
+        match pages {
+            None => {
+                let tab = (StripTab::Pane, TabMotion::Still);
+                strip = strip.child(self.render_tab(section, id, kind, focused, scale, tab, cx));
+            }
+            Some(pages) => {
+                // Closed tabs shrink away where they were, among the rest.
+                let mut ghosts = self.strips.ghosts(section, id).peekable();
+                let mut place = 0;
+                for page in pages {
+                    while let Some(ghost) = ghosts.next_if(|ghost| ghost.index <= place) {
+                        let tab = (own(ghost.tab.clone()), TabMotion::Leaving(ghost.serial));
+                        strip = strip.child(self.render_tab(section, id, kind, focused, scale, tab, cx));
+                        place += 1;
+                    }
+                    let motion = if self.strips.is_entering(section, id, page.id) {
+                        TabMotion::Entering
+                    } else {
+                        TabMotion::Still
+                    };
+                    let tab = (own(page), motion);
+                    strip = strip.child(self.render_tab(section, id, kind, focused, scale, tab, cx));
+                    place += 1;
+                }
+                for ghost in ghosts {
+                    let tab = (own(ghost.tab.clone()), TabMotion::Leaving(ghost.serial));
+                    strip = strip.child(self.render_tab(section, id, kind, focused, scale, tab, cx));
+                }
+            }
         }
         match kind {
             PaneKind::Browser if several => strip.child(self.render_new_tab_button(section, id, cx)),
@@ -519,9 +549,11 @@ impl Shell {
         kind: PaneKind,
         focused: bool,
         scale: f32,
-        tab: StripTab,
+        (tab, motion): (StripTab, TabMotion),
         cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    ) -> AnyElement {
+        // A closed tab is only a picture of itself: nothing on it acts.
+        let ghost = matches!(motion, TabMotion::Leaving(_));
         let (page, family) = match &tab {
             StripTab::Pane => (None, TabFamily::Page),
             StripTab::Page(page) => (Some(page), TabFamily::Page),
@@ -532,16 +564,20 @@ impl Shell {
         let current = page.is_none_or(|page| page.active);
         let lit = focused && current;
         let page_id = page.map(|page| page.id);
+        // What a press, a drop or a drag on the tab acts on.
+        let live_id = page_id.filter(|_| !ghost);
         let title: SharedString = page.map_or_else(|| kind.title().into(), |page| page.title.clone());
         // A column shows its site's mark, in the site's colour.
         let mark = page.and_then(|page| page.mark);
 
         let theme = cx.theme();
         let card = ui::card(cx);
-        let group = SharedString::from(match page_id {
-            Some(page) => format!("tab-{section}-{id}-{page}"),
-            None => format!("tab-{section}-{id}"),
+        let group = SharedString::from(match (page_id, motion) {
+            (Some(page), TabMotion::Leaving(serial)) => format!("tab-{section}-{id}-{page}-gone-{serial}"),
+            (Some(page), _) => format!("tab-{section}-{id}-{page}"),
+            (None, _) => format!("tab-{section}-{id}"),
         });
+        let width = ui::tab_width_guess(&title);
         let (fg, finish) = if lit {
             (theme.foreground, ui::TabFinish::focused(cx))
         } else {
@@ -561,6 +597,7 @@ impl Shell {
             .rounded(px(ui::PILL_RADIUS))
             .icon(Icon::default().path("icons/x.svg"));
         let close_button = match (page_id, family) {
+            _ if ghost => close_button,
             // Ctrl+W closes the focused pane; this button, its own.
             (None, _) => close_button
                 .tooltip_with_action(
@@ -620,9 +657,9 @@ impl Shell {
             )
             .child(close);
 
-        div()
+        let tab = div()
             .id(group.clone())
-            .group(group)
+            .group(group.clone())
             .relative()
             .flex()
             // Shrinks with a narrow pane: the title ellipsizes and the close
@@ -648,7 +685,7 @@ impl Shell {
             })
             .child(label)
             // Another tab of this strip dropped here takes this place.
-            .when_some(page_id, |this, target| {
+            .when_some(live_id, |this, target| {
                 let from_this_strip = move |drag: &DraggedTab| {
                     drag.section == section
                         && drag.pane == id
@@ -676,7 +713,7 @@ impl Shell {
                 }))
             })
             // A click on a page or a column shows it.
-            .when_some(page_id, |this, tab| {
+            .when_some(live_id, |this, tab| {
                 this.on_click(cx.listener(move |this, _, _, cx| match family {
                     TabFamily::Page => this.activate_browser_tab(section, id, tab, cx),
                     TabFamily::Column => this.select_column(tab, cx),
@@ -685,7 +722,7 @@ impl Shell {
             })
             // Welcome is a placeholder; it has nowhere to go and nothing to
             // close.
-            .when(kind != PaneKind::Welcome, |this| {
+            .when(kind != PaneKind::Welcome && !ghost, |this| {
                 // Any of a pane's tabs carries the pane.
                 this.on_drag(
                     DraggedTab {
@@ -711,7 +748,38 @@ impl Shell {
                         }
                     },
                 ))
-            })
+            });
+
+        // A tab that was just added opens from nothing; a closed one
+        // shrinks away. The tab keeps its own width inside, so it is
+        // uncovered (or covered), not squeezed.
+        let slot = || {
+            div()
+                .flex()
+                .flex_shrink_1()
+                .min_w_0()
+                .h(px(ui::TAB_HEIGHT))
+                .overflow_hidden()
+        };
+        match motion {
+            TabMotion::Still => tab.into_any_element(),
+            TabMotion::Entering => slot()
+                .child(tab)
+                .with_animation(
+                    SharedString::from(format!("{group}-enter")),
+                    Animation::new(Duration::from_millis(ui::TAB_ENTER_MS)).with_easing(ui::settle),
+                    move |slot, delta| slot.max_w(px(width * delta)).opacity(delta),
+                )
+                .into_any_element(),
+            TabMotion::Leaving(_) => slot()
+                .child(tab)
+                .with_animation(
+                    SharedString::from(format!("{group}-exit")),
+                    Animation::new(Duration::from_millis(ui::TAB_EXIT_MS)).with_easing(ui::settle),
+                    move |slot, delta| slot.max_w(px(width * (1. - delta))).opacity(1. - delta),
+                )
+                .into_any_element(),
+        }
     }
 }
 
