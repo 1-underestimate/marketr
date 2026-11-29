@@ -100,6 +100,10 @@ mod on_windows {
     const HOME_PAGE: &str = "https://www.google.com/";
     /// A tab's name until its page has a title.
     const NEW_TAB_TITLE: &str = "New Tab";
+    /// The profile of the media views: its name, and its folder beside the
+    /// browsing profile's. Nothing is ever signed in to or installed here.
+    const FILES_PROFILE_NAME: &str = "Files";
+    const FILES_PROFILE_FOLDER: &str = "files";
     /// The made-up host the open folder is served under inside a media
     /// view. It ends in a reserved name, so it can never be a real site.
     const MEDIA_HOST: &str = "workspace-files.invalid";
@@ -601,10 +605,19 @@ mod on_windows {
             window: &mut Window,
             cx: &mut Context<Self>,
         ) {
-            let Some(folder) = self.web.profile_dir.clone() else {
+            // A profile of its own, beside the browsing one. Add-ons are
+            // installed per profile and can read every page of theirs: kept
+            // out of this one, none can reach the folder's files.
+            let Some(folder) = self
+                .web
+                .profile_dir
+                .as_ref()
+                .and_then(|main| main.parent())
+                .map(|profiles| profiles.join(FILES_PROFILE_FOLDER))
+            else {
                 return;
             };
-            let mut options = BrowserOptions::new(Profile::new(PROFILE_NAME, folder));
+            let mut options = BrowserOptions::new(Profile::new(FILES_PROFILE_NAME, folder));
             options.local = Some(LocalFolder::new(MEDIA_HOST, root));
             // The pane's own heading names the file.
             options.show_toolbar = false;
