@@ -163,6 +163,8 @@ impl Shell {
             // The graph takes the note's place while it is switched on.
             PaneKind::Notes if self.notes_graph => Some(self.render_graph(section, id, cx)),
             PaneKind::Notes => self.note_view(section, id),
+            // A video, a sound or a PDF plays in the pane.
+            PaneKind::Preview => self.media_view(section, id, cx),
             _ => None,
         }
         .unwrap_or_else(|| {

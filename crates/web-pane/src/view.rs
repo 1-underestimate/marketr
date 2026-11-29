@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use futures::StreamExt as _;
-use futures::channel::mpsc;
+use futures::channel::{mpsc, oneshot};
 use futures::future::{Either, select};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{
@@ -26,6 +26,7 @@ use crate::icons;
 use crate::keys::{BROWSER_SHORTCUTS, BrowserKey, Shortcut, ShortcutError};
 use crate::layer::{Slot, Snapshot, WebLayer};
 use crate::lifecycle::min_inset;
+use crate::local::{LocalFolder, LocalRefusal};
 use crate::native::{self, ClearData, CreateArgs, DownloadOutcome, NativeEvent, Shared};
 use crate::overlay::OverlayKind;
 use crate::policy::{
@@ -33,7 +34,7 @@ use crate::policy::{
 };
 use crate::profile::Profile;
 use crate::registry::{self, ProfileHold};
-use crate::settings::BrowserSettings;
+use crate::settings::{BrowserSettings, DownloadBehavior};
 
 gpui_kit::actions!(
     web_pane,
@@ -110,6 +111,17 @@ pub struct BrowserOptions {
     /// controls for the page (a narrow column) turns it off; the loading
     /// line and the notices stay.
     pub show_toolbar: bool,
+    /// Show files of this one folder and nothing else (a media preview). The
+    /// view is locked: it opens only the video, audio, image and PDF files of
+    /// the folder ([`BrowserView::show_local`]), is offline (creation fails
+    /// if the network cannot be cut), answers requests to other hosts with
+    /// 403, runs no page script, opens no windows, saves no downloads, grants
+    /// no permissions, has no DevTools and starts every file paused. Use a
+    /// folder of the user's media only: the files of the folder are readable
+    /// to the view's own origin. `start_url`, if any, must be a URL of the
+    /// folder; without one the view starts empty. Usually paired with
+    /// `show_toolbar: false`.
+    pub local: Option<LocalFolder>,
 }
 
 impl BrowserOptions {
@@ -126,6 +138,7 @@ impl BrowserOptions {
             answer_timeout: Duration::from_secs(60),
             page_background: (255, 255, 255),
             show_toolbar: true,
+            local: None,
         }
     }
 }
@@ -154,6 +167,9 @@ pub enum BrowserEvent {
     LoadingStarted(String),
     LoadingFinished { ok: bool, error: Option<String> },
     NavigationRefused { url: String, reason: Refusal },
+    /// A view locked to a folder answered a request of its page to another
+    /// host with 403 (a second net: the view is offline as well).
+    RequestBlocked { url: String, reason: Refusal },
     /// A link asked for a new window. With [`NewWindowAction::HostOpens`] the
     /// host opens `url` itself (for example in a new pane).
     NewWindowRequested { url: String, user_initiated: bool, action: NewWindowAction },
@@ -241,7 +257,7 @@ impl Drop for BrowserView {
 
 impl BrowserView {
     pub fn new(layer: &WebLayer, options: BrowserOptions, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let settings = options.settings.clone().sanitized();
+        let settings = lock_settings(options.settings.clone().sanitized(), options.local.is_some());
         let reserved: Vec<Shortcut> = BROWSER_SHORTCUTS
             .iter()
             .filter_map(|(text, _)| Shortcut::parse(text).ok())
@@ -249,7 +265,7 @@ impl BrowserView {
             .collect();
         let slot = Slot::new(Duration::from_secs(settings.suspend_after_secs));
         layer.register(&slot);
-        let shared = Shared::new(settings.clone(), reserved);
+        let shared = Shared::new(settings.clone(), reserved, options.local.clone());
         let (tx, mut rx) = mpsc::unbounded::<NativeEvent>();
         let address = cx.new(|cx| InputState::new(window, cx).placeholder("Search or enter an address"));
         let focus = cx.focus_handle();
@@ -269,7 +285,11 @@ impl BrowserView {
                 }
             }
         });
-        let start = options.start_url.clone().unwrap_or_else(|| settings.home_page.clone());
+        // A locked view has no home page: it starts empty unless told.
+        let start = match options.local {
+            Some(_) => options.start_url.clone(),
+            None => Some(options.start_url.clone().unwrap_or_else(|| settings.home_page.clone())),
+        };
         Self {
             layer: layer.clone(),
             slot,
@@ -281,7 +301,7 @@ impl BrowserView {
             editing: false,
             title: String::new(),
             url: String::new(),
-            pending_url: Some(start),
+            pending_url: start,
             loading: false,
             can_back: false,
             can_forward: false,
@@ -346,9 +366,30 @@ impl BrowserView {
         self.zoom
     }
 
-    /// What the lock area shows for the current page.
+    /// What the lock area shows for the current page. A locked view's own
+    /// files are "Local".
     pub fn security(&self) -> Security {
-        policy::security_of(&self.url, self.security.has_certificate_error())
+        match &self.options.local {
+            Some(local) if crate::local::check_local_url(&local.host, &self.url).is_ok() => Security::Local,
+            _ => policy::security_of(&self.url, self.security.has_certificate_error()),
+        }
+    }
+
+    /// The folder this view is locked to, if any.
+    pub fn local_folder(&self) -> Option<&LocalFolder> {
+        self.options.local.as_ref()
+    }
+
+    /// Whether the page plays sound right now, also while muted (`None`
+    /// before creation or when WebView2 cannot say).
+    pub fn is_playing_audio(&self) -> Option<bool> {
+        self.with_native(|n| n.is_playing_audio()).flatten()
+    }
+
+    /// Whether WebView2 mutes the page now: the `muted` setting, or a locked
+    /// view's file that has not been paused yet.
+    pub fn is_muted(&self) -> Option<bool> {
+        self.with_native(|n| n.is_muted()).flatten()
     }
 
     /// Whether the native view is on screen right now.
@@ -377,14 +418,17 @@ impl BrowserView {
 
     // ------------------------------------------------------------ commands
 
-    /// Treat `input` as typed into the address field.
+    /// Treat `input` as typed into the address field. Returns what was done;
+    /// a locked view refuses what it cannot show.
     pub fn navigate(&mut self, input: &str, cx: &mut Context<Self>) -> AddressAction {
         let template = self.shared.settings.borrow().search_template.clone();
         let action = parse_address(input, &template);
         match &action {
             AddressAction::Open(url) | AddressAction::Search(url) => {
                 let url = url.clone();
-                self.open_url(&url, cx);
+                if let Err(refusal) = self.load_url(&url, cx) {
+                    return AddressAction::Refuse(refusal);
+                }
             }
             AddressAction::Refuse(refusal) => {
                 self.show_notice(refusal.to_string(), cx);
@@ -395,15 +439,48 @@ impl BrowserView {
         action
     }
 
-    /// Open an http(s) URL. Anything else is refused with a notice.
+    /// Open an http(s) URL (in a locked view: a media file of its folder).
+    /// Anything else is refused with a notice.
     pub fn load_url(&mut self, url: &str, cx: &mut Context<Self>) -> Result<(), Refusal> {
-        if let Err(refusal) = policy::check_navigation(url) {
+        if let Err(refusal) = self.shared.check_navigation(url) {
             self.show_notice(refusal.to_string(), cx);
             cx.emit(BrowserEvent::NavigationRefused { url: url.to_string(), reason: refusal.clone() });
             return Err(refusal);
         }
         self.open_url(url, cx);
         Ok(())
+    }
+
+    /// Show a file of the locked folder. `relative_path` is a path inside
+    /// it with `/` or `\` between folders (`clips/day 1.mp4`); every name is
+    /// percent-encoded. Paths that leave the folder and files that are not
+    /// video, audio, images or PDF are refused with a notice and
+    /// [`BrowserEvent::NavigationRefused`]. Returns the URL that was opened.
+    pub fn show_local(&mut self, relative_path: &str, cx: &mut Context<Self>) -> Result<String, Refusal> {
+        let url = match &self.options.local {
+            Some(local) => local.url_of(relative_path),
+            None => Err(LocalRefusal::NoFolder),
+        };
+        match url {
+            Ok(url) => {
+                self.open_url(&url, cx);
+                Ok(url)
+            }
+            Err(refusal) => {
+                let refusal = Refusal::Local(refusal);
+                self.show_notice(refusal.to_string(), cx);
+                cx.emit(BrowserEvent::NavigationRefused { url: relative_path.to_string(), reason: refusal.clone() });
+                Err(refusal)
+            }
+        }
+    }
+
+    /// Run a script in the page and get its JSON result. A test hook for the
+    /// crate's own scenarios (a locked view runs no page script of its own);
+    /// not part of the API.
+    #[doc(hidden)]
+    pub fn run_script_for_test(&self, script: &str) -> Option<oneshot::Receiver<Result<String, String>>> {
+        self.with_native(|n| n.run_script(script))
     }
 
     fn open_url(&mut self, url: &str, cx: &mut Context<Self>) {
@@ -423,14 +500,17 @@ impl BrowserView {
 
     /// Start a new native view after the page closed itself or creation
     /// failed. It opens `url`, else the page that was about to open (after a
-    /// failure), else the home page. Does nothing in other states.
+    /// failure), else the home page (a locked view starts empty). Does
+    /// nothing in other states.
     pub fn reopen(&mut self, url: Option<&str>, cx: &mut Context<Self>) {
         if !matches!(self.state, ViewState::Closed | ViewState::Failed(_)) {
             return;
         }
-        let home = self.shared.settings.borrow().home_page.clone();
-        let target = url.map(str::to_string).or_else(|| self.pending_url.take()).unwrap_or(home);
-        self.pending_url = Some(target);
+        let home = match self.options.local {
+            Some(_) => None,
+            None => Some(self.shared.settings.borrow().home_page.clone()),
+        };
+        self.pending_url = url.map(str::to_string).or_else(|| self.pending_url.take()).or(home);
         self.hold = None;
         self.create_task = None;
         self.state = ViewState::Waiting;
@@ -512,7 +592,7 @@ impl BrowserView {
 
     /// Replace the settings and apply them to the page now.
     pub fn apply_settings(&mut self, settings: BrowserSettings, cx: &mut Context<Self>) {
-        let settings = settings.sanitized();
+        let settings = lock_settings(settings.sanitized(), self.options.local.is_some());
         self.slot.suspend_after.set(Duration::from_secs(settings.suspend_after_secs));
         let zoom = settings.zoom_for(&self.url);
         *self.shared.settings.borrow_mut() = settings.clone();
@@ -610,6 +690,9 @@ impl BrowserView {
             return;
         }
         self.state = ViewState::Creating;
+        if let Some(Err(e)) = self.options.local.as_ref().map(LocalFolder::validate) {
+            return self.fail(e.to_string(), cx);
+        }
         let (env, hold) = match registry::environment(&self.options.profile, cx) {
             Ok(found) => found,
             Err(e) => return self.fail(e.to_string(), cx),
@@ -763,6 +846,12 @@ impl BrowserView {
                 }
                 self.url = url.clone();
                 self.enforce_zoom();
+                // A video or audio file has no title; name the tab after it.
+                let file = self.options.local.as_ref().and_then(|l| crate::local::file_name_of(&l.host, &url));
+                if new_document && let Some(name) = file {
+                    self.title = name;
+                    cx.emit(BrowserEvent::TitleChanged(self.title.clone()));
+                }
                 cx.emit(BrowserEvent::UrlChanged(url));
             }
             NativeEvent::History { back, forward } => {
@@ -792,9 +881,15 @@ impl BrowserView {
                 self.show_notice(refusal.to_string(), cx);
                 cx.emit(BrowserEvent::NavigationRefused { url, reason: refusal });
             }
+            // No notice: a page can make many requests.
+            NativeEvent::Blocked { url, refusal } => cx.emit(BrowserEvent::RequestBlocked { url, reason: refusal }),
             NativeEvent::NewWindow { url, user_initiated } => {
                 let block = self.shared.settings.borrow().block_popups;
-                match policy::screen_new_window(&url, user_initiated, block) {
+                let screened = match self.options.local {
+                    Some(_) => Err(Refusal::Local(LocalRefusal::NewWindow)),
+                    None => policy::screen_new_window(&url, user_initiated, block),
+                };
+                match screened {
                     Err(refusal) => {
                         self.show_notice(refusal.to_string(), cx);
                         cx.emit(BrowserEvent::NavigationRefused { url, reason: refusal });
@@ -1242,6 +1337,18 @@ impl BrowserView {
     }
 }
 
+/// A locked view saves nothing and grants nothing, whatever the settings say.
+/// No DevTools either: its throttling menu could take the view back online.
+fn lock_settings(mut settings: BrowserSettings, locked: bool) -> BrowserSettings {
+    if locked {
+        settings.downloads = DownloadBehavior::Refuse;
+        settings.permissions.clear();
+        settings.block_popups = true;
+        settings.devtools = false;
+    }
+    settings
+}
+
 /// Width and height from a PNG header.
 fn png_size(bytes: &[u8]) -> Option<(u32, u32)> {
     if bytes.len() < 24 || &bytes[..8] != b"\x89PNG\r\n\x1a\n" || &bytes[12..16] != b"IHDR" {
@@ -1310,7 +1417,24 @@ impl Render for BrowserView {
 
 #[cfg(test)]
 mod tests {
-    use super::png_size;
+    use super::{lock_settings, png_size};
+    use crate::policy::{PermissionKind, PermissionPolicy};
+    use crate::settings::{BrowserSettings, DownloadBehavior};
+
+    #[test]
+    fn locked_views_save_and_grant_nothing() {
+        let mut s = BrowserSettings {
+            downloads: DownloadBehavior::SaveInto("C:\\Downloads".into()),
+            devtools: true,
+            block_popups: false,
+            ..Default::default()
+        };
+        s.permissions.insert(PermissionKind::Camera, PermissionPolicy::Ask);
+        assert_eq!(lock_settings(s.clone(), false), s);
+        let locked = lock_settings(s, true);
+        assert_eq!(locked.downloads, DownloadBehavior::Refuse);
+        assert!(locked.permissions.is_empty() && !locked.devtools && locked.block_popups);
+    }
 
     #[test]
     fn png_header_size() {

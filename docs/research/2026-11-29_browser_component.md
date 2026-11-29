@@ -242,3 +242,140 @@ browser.exe --scenario basic --profile-dir <フォルダ> --tag share2   # 4 秒
 | 17 | `safe_file_name` が `CON .txt`、`COM¹.txt`、`CONIN$` を予約名として扱わない。例の文に製品名 | コードどおり | 予約名の判定を、末尾の空白とドット、上付きの数字、`CONIN$`・`CONOUT$` に広げ、`COM`・`LPT` の後ろは 1 文字だけ（以前は `COMA` も予約名扱い）。bidi と幅ゼロの文字も `_` に、`desktop.ini`・`autorun.inf` には `_` を付ける。**【追加】** 長い名前を 150 文字で切ると拡張子が落ちていたのを、拡張子を残すようにした（テストを書いていて見つけた）。例の文から製品名を外した | テスト: `device_names_are_renamed`、`file_names_stay_in_their_folder` |
 
 公開 API の変更（殻はまだ使っていない）: `ViewState::Closed`、`BrowserEvent::Closed`、`BrowserEvent::CertificateError`、`BrowserView::reopen`、`BrowserView::security`、`Security::CertificateError`、`Refusal::BlankWindow`、`DownloadRequest.user_initiated`、`DownloadOutcome::Failed`、`ProfileError::DataDir`、`profile_views`、`release_profile` の戻り値（bool）、`ProfileTable` の各メソッドがキーを受け取る形、`security_of` の引数。
+
+## ローカルのメディアを見せる施錠ビュー（2026-11-29 追加）
+
+ユーザーのフォルダ 1 つの動画・音声・画像・PDF だけをペインで見せるための機能。ホストは `BrowserOptions::local` にフォルダと仮想ホスト名を渡し、`BrowserView::show_local("clips/day 1.mp4", cx)` で開く。殻（`crates/app`）には組み込んでいない（殻は新しい web-pane で `cargo check` が通ることだけ確かめた）。
+
+### 結論
+
+**使える。** 許可した 4 種類（動画、音声、画像、PDF）は WebView2 の組み込みのプレーヤーとビューアーで表示され、開いた時点では止まっていて音は出ない。html・svg・txt、フォルダの外へのパス、ほかのサイトは開かない。施錠したビューはネットワークから切り離してあり、試験用のスクリプトで http の要求 8 種類、WebSocket、WebRTC、ページの移動、フォームの送信を試しても、外には何も届かなかった（32 回中 32 回）。通常のビューからは、同じプロファイルでも仮想ホストに届かない。
+
+条件は 4 つ。
+
+1. **フォルダのファイルは、ビュー自身のオリジンからは読める。** 仮想ホストへの要求は WebResourceRequested を通らない（WebView2 が先に返す）ため、拡張子で絞れるのはトップレベルのナビゲーションだけ。試験用のスクリプトからは `/notes.txt` も `/page.html` も 200 で読めた。施錠したビューはページのスクリプトを動かさないので、表示したファイル自身が読むことはできない。ホストはユーザーのメディアのフォルダだけを渡すこと。
+2. **ネットワークの切断は DevTools プロトコルに頼っている。** WebView2 の公開 API（`CallDevToolsProtocolMethod`）で `Network.emulateNetworkConditions`（offline）を送る。WebResourceRequested の 403 だけでは止まらなかったため（下の表）。将来のランタイムがこのメソッドを受けなくなったら、ビューは作成に失敗する（ネットワークにつながったまま表示はしない）。
+3. **動画と音声の読み込みは `LoadingFinished { ok: false, error: None }` で終わる。** プレーヤーが文書の読み込みを引き取るため（WebView2 は取り消しとして報告し、この部品は 9・14 を誤りにしない）。ホストはこれを失敗として扱わないこと。
+4. **`.mov` と `.aac` は許可していない。** 仮想ホストはこの 2 つの MIME タイプを Windows のレジストリから取り、このマシンでは `.mov` は登録なし（`application/octet-stream`）、`.aac` は `audio/vnd.dlna.adts` で、どちらもダウンロードになった（施錠したビューでは拒否）。マシンによって再生できたりできなかったりするので外した。`mkv` は再生できたので残した。
+
+### 試した環境
+
+- 前の節と同じマシン。WebView2 Runtime 158.0.4370.45、debug ビルド、ウィンドウ 1400×860。
+- 試験用の媒体はシナリオが毎回作る（`crates/web-pane/out/media/media-files/`、Git の対象外）。WAV（440 Hz、振幅 0.1、と無音）、PNG、PDF 2 つはコードで、ほかは PATH にあった ffmpeg 8.1 で作った（testsrc の映像と sine の音）。`Dummy-project/` のファイルは使っていない（読みもしていない）。
+- 施錠したビューは試験の間ずっと消音の設定にした（このマシンで音を出さないため）。`IsDocumentPlayingAudio` は消音でも再生中なら true を返すので、再生の有無はこれで見た。消音の設定を切った状態の確認には無音の WAV を使った。
+- 合成入力は送っていない。再生ボタンは押していない（下の「確かめていないこと」）。
+
+### できたこと
+
+| 項目 | 結果 | 根拠 |
+| --- | --- | --- |
+| 動画の表示 | `clip.mp4` を開いて 42〜56 ms で読み込みが終わり、先頭のフレーム（数字の 0）とコントロール（0:00 / 0:06、再生ボタン）が出た。+0.3 秒と +1.2 秒で `paused: true, t: 0`、`IsDocumentPlayingAudio=false` | `docs/screenshots/2026-11-29_browser-media-video.png`、`out/media/run.log` の `VIDEO probe` |
+| 再生が進むか | 試験用のフック（`run_script_for_test`）で `play()` を呼ぶと、1.5 秒後に `t: 1.44`、さらに 1 秒後に `t: 2.45`、`IsDocumentPlayingAudio=true`。画面の数字は 2 になった | `2026-11-29_browser-media-video-playing.png`、`VIDEO play()` の行 |
+| 自動再生を止める | **【修正前】** 組み込みのプレーヤーは `autoplay` 付きで、WebView2 は許可を聞かずに音つきで再生した（動画は +1.2 秒で `t: 0.76`、WAV は +0.3 秒で `t: 0.27`、どちらも `IsDocumentPlayingAudio=true`、`PermissionRequested` は 0 件）。**【修正後】** 施錠したビューは、ナビゲーションの開始で WebView2 ごと消音し、完了で固定の短いスクリプトを `ExecuteScript` で流して全メディアを `pause()`（HTML の仕様で自動再生の権利も消える）、先頭に戻し、止まったのを確かめてから消音を設定の値に戻す。止められなければ消音のまま。動画と音声の 13 ファイル（10 種類の型）すべてで、開いた後 `paused: true, t: 0` | `out/media/run.log` の `page_muted=true`（`LoadingStarted` と `LoadingFinished` の時点）、`QUIET`（消音の設定を切った状態で、読み込み中は消音、`open_local` が戻った時点で解除済み、止まったまま） |
+| 音声の表示 | `tone.wav` でコントロール（0:00 / 0:04）が出て、止まったまま | `2026-11-29_browser-media-audio.png`、`AUDIO probe` |
+| 画像の表示 | `still.png` が等倍で出た | `2026-11-29_browser-media-image.png` |
+| 日本語、空白、`#`、`%` の名前 | `テスト 動画 #1 100%.mp4` が `https://media.example/%E3%83%86...%20%231%20100%25.mp4` になって再生でき、タブの名前もファイル名になった | `2026-11-29_browser-media-name.png`、`NAME probe` |
+| PDF | 組み込みのビューアーで表示された（ページのスクリプトは切ったまま） | `2026-11-29_browser-media-pdf.png` |
+| 型ごとの再生 | 再生・表示できた: mp4、m4v、webm、mkv（H.264/AAC と VP9/Opus）、mp3、m4a、flac、ogg、opus、wav、png、jpg、gif、webp、bmp、avif、pdf。仮想ホストの MIME はレジストリではなく Chromium の表から来ていた（mkv はレジストリが `video/x-matroska`、実際は `video/matroska`）。mov と aac はダウンロードになったので外した | `FORMAT` の行。mov と aac は一時的に許可リストに戻して記録した `out/media-movaac/run.log`（`mime_type: "application/octet-stream"`、`"audio/vnd.dlna.adts"`、どちらも `Refused`、ページは前のファイルのまま） |
+| html、svg、txt を開かない | `show_local`、`load_url`、ページのスクリプトからのナビゲーション（WebView2 の NavigationStarting を通る）のどれでも `NotMedia` で拒否、帯に理由。`page.html` の中のスクリプトがサーバーに送るはずの要求は 0 件 | `2026-11-29_browser-media-refused-html.png`、`REFUSED` |
+| フォルダの外へのパス | `../outside/outside.png`、`..\outside\outside.png`、`C:\Windows\...`、`C:/...`、`\\localhost\C$\...`、`\\?\C:\...`、`/outside.png`、`still.png:hidden.png`、`still.png.`、`CON.mp4` を `show_local` が `BadPath` で拒否。符号化した `..%2F`、`..%5C`、`C%3A%5C` は `load_url` でもページのスクリプトのナビゲーションでも拒否。`%2e%2e/outside/outside.png` は URL の解析で `/outside/outside.png`（フォルダの中）になり、そのファイルはないので WebView2 のエラーページ | `2026-11-29_browser-media-refused-path.png`、`TRAVERSAL` |
+| WebView2 自身の対応づけ | 同じホストへの要求はこの部品の網を通らないので、試験用のスクリプトから直接試した。`..%2F`、`..%5C`、`%2e%2e%5C`、二重符号化 `..%255C`、`%5C..%5C`、`C:%5C`、`C%3A%5C`、`%5C%5Clocalhost%5CC%24%5C` はすべて失敗（TypeError）。`/STILL.PNG`、`/still.png.`、`/still.png%20`、`/still.png::%24DATA` は同じファイルを返した（Windows の名前の正規化。フォルダの中） | `SAME HOST fetch results` |
+| ほかのサイトを開かない | `load_url("https://example.com/")`、アドレスとして `www.wikipedia.org`、`http://media.example/...` を `OtherSite` で拒否。`navigate` は拒否したとき `AddressAction::Refuse` を返す | `2026-11-29_browser-media-refused-site.png`、`SITE` |
+| 新しいウィンドウ、ダウンロード、権限 | `window.open` は `Local(NewWindow)` で拒否。`<a download>` のクリックは `DownloadRequested ... Refused`。権限は設定にかかわらず拒否、DevTools は常にオフ | `LEAK guard`、`DOWNLOAD guard`、テスト `locked_views_save_and_grant_nothing` |
+| ページのスクリプトは動かない | 施錠したビューで、試験用のフックが足した `<script>` とインラインの `onerror` は実行されなかった。通常のビューでは同じ `<script>` が実行された | `SCRIPT OFF`、`SCRIPT ON in a normal view (control)` |
+| 外に何も出ない | 下の表 | `out/mediablock-*/run.log`、`out/media/run.log` |
+| 悪意のある PDF | 開いたときに `app.launchURL`、`this.submitForm`（JavaScript）と URI を実行するよう書いた PDF。サーバーへの要求 0、新しいウィンドウ 0、ナビゲーション 0（ネットワークを切る前の回でも 0） | `PDF hostile` |
+| 別のビューから届かない | 通常のビューを、施錠したビューと**同じプロファイル**と別のプロファイルに 1 つずつ。どちらも `https://media.example/still.png` と `http://` で `web error status 13`（名前解決できない）。通常のページの fetch（cors と no-cors）と `<img>` も失敗。WebView2 の文書は「Service Worker では全ビューの対応づけを合算する」と書くので、同じプロファイルの通常のページの Service Worker からも試し、3 つとも TypeError。キャッシュからも返らなかった（仮想ホストの応答は `content-type` と `last-modified` だけで、`cache-control` はない） | `2026-11-29_browser-media-isolation.png`、`ISOLATION` |
+| メモリ | 施錠したビュー 1 つ（専用のプロファイル）で動画を開いた状態: プロセス 7 つ、作業セット 390.6〜404.9 MB、プライベート 324.3〜340.3 MB（ログを読んだ 6 回）。内訳は最後の回で、ブラウザ 112.9／33.0 MB、GPU 127.7／252.6 MB、レンダラー 62.3／24.7 MB（作業セット／プライベート）。ネットワークを切る前後で差はない | `MEMORY` |
+| 作成の時間 | 436〜560 ms（5 回）、最後の回は 1128 ms。作成中の UI の最大停止 27.7〜166.1 ms | `locked view created`、`ui stall` |
+| 回帰 | `basic`、`nav`、`settings`、`downloads` を `--tag regress`、`basic`、`nav` を `--tag final` で再実行。どれも終了コード 0、待ちのタイムアウト 0、設定のエラー 0、結果は前の節と同じ。実行の後、例のフォルダを使う msedgewebview2 は 0 | `out/<シナリオ>-regress/`、`-final/` |
+| テスト | 52 本が通る（追加 7 本）。`cargo build --examples`、`cargo clippy --all-targets` の警告 0 | — |
+
+### 外に出るかの試験
+
+施錠したビューはページのスクリプトを動かさないので、この試験は「スクリプトの動くものが表示されてしまったら」の想定で、試験用のフック（`ExecuteScript`）から流した。宛先はテストサーバー（127.0.0.1）で、届いた要求をメソッドつきで記録し、同じ番号の UDP ポートで WebRTC の STUN を数えた。同じスクリプトを通常のビューで流すと、http の 8 種類と WebSocket がすべて届き、UDP も 4 個届く（対照）。
+
+| 守り | fetch、XHR | img、CSS、iframe、prefetch、EventSource、beacon | WebSocket | WebRTC（UDP） | トップレベル（location、form）、window.open |
+| --- | --- | --- | --- | --- | --- |
+| WebResourceRequested の 403 だけ（36 ラウンド） | 36 回とも止まった | 25 ラウンドで一部が届いた（本物の GET と、本文つきの POST）。ハンドラーが 403 を設定して成功を返した要求まで届いた回がある（`out/diag-t1.txt`） | 36 回とも届いた（イベント自体が来ない） | 届いた（`media` の回で 4 個） | 拒否（ナビゲーションの規則） |
+| 上に加えて DevTools の offline（30 ラウンド＋`media` 2 回） | 止まった | 0 件 | 0 件 | 0 個（UDP を数えた 20 回） | 拒否 |
+
+- 403 の網は二重目として残した。止めた要求は `BrowserEvent::RequestBlocked` で知らせる。
+- 403 が効いたり効かなかったりする理由は分からない。ハンドラーは毎回同じに動いていた。
+- 試しに `Network.setBlockedURLs`（`ws://*`、`wss://*`）も使ったが、WebSocket は止まらなかったので外した。その回で img なども届いたのは、後で分かったとおり 403 の網がもともと不安定だったため。
+- offline の指定はビューの DevTools セッションにつき、ナビゲーションをまたいで続いた（6 ファイルを順に開いても 0 件）。DevTools のウィンドウにはスロットリングの選択があり、offline を外せるので、施錠したビューでは DevTools を常にオフにした。
+
+### 型を絞る理由（スクリプトの動く型を入れない）
+
+フォルダのファイルはビューのオリジン（`https://<host>`）から読めるので、そのオリジンでスクリプトが動くと、フォルダの全ファイルを読める。だからスクリプトの動く型は 1 つも開かない。
+
+- `html`、`htm`（`xhtml`、`shtml`、`mht`、`mhtml` も）: 文書そのものがスクリプトを持てる。
+- `svg`、`svgz`: トップレベルで開くと SVG 文書になり、`<script>` とイベント属性が動く（`<img>` の中なら動かないが、ここではトップレベルで開く）。
+- `xml`、`xsl`、`xslt`: XSLT で HTML に変わり、スクリプトを持てる。XHTML の名前空間の要素も動く。
+- `js`、`mjs`、`wasm`: トップレベルではテキストとして表示されるだけだが、ほかの文書から読み込まれて動く側なので入れない。
+- `txt`、`md`、`json` などのテキスト: スクリプトは動かないが、メディアのプレビューの目的に入らないので入れていない。
+- 加えて、拡張子だけに頼らない: 施錠したビューはページのスクリプトを切り（`with_javascript_disabled`）、許可した型が何らかの理由で HTML として返っても動かない。
+
+### 公開 API
+
+```rust
+// crates/web-pane/src/local.rs（全 OS、純ロジック）
+pub struct LocalFolder { pub host: String, pub folder: PathBuf }
+impl LocalFolder {
+    pub fn new(host: impl Into<String>, folder: impl Into<PathBuf>) -> Self;
+    pub fn validate(&self) -> Result<(), LocalFolderError>;          // 予約 TLD、絶対パス、259 文字以内、フォルダがある
+    pub fn url_of(&self, relative_path: &str) -> Result<String, LocalRefusal>;
+}
+pub enum LocalFolderError { BadHost(String), RelativeFolder(PathBuf), TooLong(PathBuf), NotAFolder(PathBuf) }
+pub enum LocalRefusal { NoFolder, OtherSite, BadPath, NotMedia(String), NewWindow }
+pub enum MediaKind { Video, Audio, Image, Pdf }
+pub fn local_url(host: &str, relative_path: &str) -> Result<String, LocalRefusal>;   // パスから URL
+pub fn check_local_url(host: &str, url: &str) -> Result<MediaKind, LocalRefusal>;    // 施錠したビューが開いてよいか
+pub fn check_local_navigation(host: &str, url: &str) -> Result<(), LocalRefusal>;    // 上 + about:blank
+pub fn file_name_of(host: &str, url: &str) -> Option<String>;
+pub fn media_kind(file_name: &str) -> Option<MediaKind>;
+pub fn extension(file_name: &str) -> String;
+pub fn valid_host(host: &str) -> bool;
+pub const VIDEO_TYPES, AUDIO_TYPES, IMAGE_TYPES, DOCUMENT_TYPES, RESERVED_TLDS: &[&str];
+
+// Windows
+BrowserOptions { pub local: Option<LocalFolder>, .. }                  // 既定 None
+BrowserView::show_local(&mut self, relative_path: &str, cx) -> Result<String, Refusal>
+BrowserView::local_folder(&self) -> Option<&LocalFolder>
+BrowserView::is_playing_audio(&self) -> Option<bool>
+BrowserView::is_muted(&self) -> Option<bool>
+#[doc(hidden)] BrowserView::run_script_for_test(&self, script: &str) -> Option<oneshot::Receiver<Result<String, String>>>
+BrowserEvent::RequestBlocked { url: String, reason: Refusal }
+Refusal::Local(LocalRefusal)
+```
+
+ほかの変化: 施錠したビューの `security()` は `Local`。`navigate` は施錠したビューが拒否したとき `AddressAction::Refuse` を返す（以前は解析の結果を返した）。施錠したビューは、動画と音声にタイトルがないので、新しい文書に移ったときにファイル名をタイトルにする。依存のクレートとフィーチャーは増やしていない。
+
+### 殻に組み込むときの注意
+
+1. 仮想ホストはフォルダごとに別の名前にする（`media.example` など、`.example`／`.test`／`.invalid` で終わる小文字の名前でないと作成が失敗する）。WebView2 の文書どおり、同じブラウザの中で同じ名前を別のフォルダに使わない。
+2. プロファイルは通常のブラウザと同じでもよかった（同じプロファイルの通常のビューから届かないのを確かめた）。分けるとプロセス一式（上のメモリ）が増える。
+3. `show_toolbar: false` にして、ファイルの一覧から `show_local` を呼ぶ。`NavigationRefused` で拒否の理由が来る。`LoadingFinished { ok: false, error: None }` は失敗ではない。
+4. 作成が `could not cut the network of the local view` で失敗したら、プレビューを出さない（ランタイムが DevTools プロトコルの offline を受けなかった）。
+
+### 確かめていないこと
+
+- **人の手で再生ボタンを押すこと。** 合成入力を使わないため、`play()` は試験用のフックからだけ（ユーザーの操作なし）。消音は `open_local` が戻る時点で解除されているので、押せば音が出る見込み。人の手で確かめる必要がある。
+- 大きいファイル、長い動画、シーク、4K。WebView2 の文書は「仮想ホストのメディアの読み込みは遅いことがある」と書いている。試したのは 6 秒・640×360 の動画と小さい画像だけ（読み込みの終わりまで 42〜96 ms）。ユーザーの動画は使っていない。
+- PDF のビューアーのボタン（保存はダウンロードとして拒否される見込み、印刷）、PDF の中のリンク、右クリックメニュー（「名前を付けて動画を保存」「新しいタブで開く」「ピクチャー イン ピクチャー」）。クリックが要る。
+- WebResourceRequested の 403 が不安定な理由。WebView2 158 以外のランタイム。ほかのマシンのレジストリでの MIME タイプ（mov と aac を外した理由）。
+- 同じプロファイルに施錠したビューを複数置いたとき、別のフォルダと別のホスト名で互いに届かないか。
+- DNS の先読み（スクリプトがないので起きない見込み、測っていない）。
+
+### 再現手順
+
+```
+cd C:/Users/Spla2/minecraft_geek_hacking/GeekEd/AgentFarm/projects/Market-Editor
+export CARGO_TARGET_DIR=target/web-pane        # cmd なら set CARGO_TARGET_DIR=target/web-pane
+cargo build -p web-pane --examples
+cargo test -p web-pane
+target/web-pane/debug/examples/browser.exe --scenario media        # 媒体を作り、表示、自動再生、拒否、外への送信、分離、メモリ。約 60 秒
+target/web-pane/debug/examples/browser.exe --scenario mediablock   # 外への送信の試験を 6 ファイルで続けて。約 40 秒
+```
+
+ffmpeg が PATH にないと、WAV、PNG、PDF だけで動く。ログは `crates/web-pane/out/media/run.log` と `out/mediablock[-<tag>]/run.log`。画像は `docs/screenshots/2026-11-29_browser-media-<ラベル>.png`（`video`、`video-playing`、`audio`、`image`、`name`、`pdf`、`refused-html`、`refused-path`、`refused-site`、`isolation`。どれも生成した試験の媒体だけが写る）。試験のログの行の意味: `page_muted` はイベントが来た時点で WebView2 が消音していたか、`LEAK guard` は 403 で止めた要求と拒否、`server got` はテストサーバーに届いた要求。

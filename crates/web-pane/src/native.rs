@@ -20,13 +20,14 @@ use futures::channel::{mpsc, oneshot};
 use raw_window_handle::{HandleError, HasWindowHandle, RawWindowHandle, Win32WindowHandle, WindowHandle};
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use webview2_com::{
-    AcceleratorKeyPressedEventHandler, CapturePreviewCompletedHandler, ClearBrowsingDataCompletedHandler,
+    AcceleratorKeyPressedEventHandler, CallDevToolsProtocolMethodCompletedHandler, CapturePreviewCompletedHandler,
+    ClearBrowsingDataCompletedHandler,
     CoreWebView2EnvironmentOptions, CreateCoreWebView2EnvironmentCompletedHandler, ExecuteScriptCompletedHandler,
     FocusChangedEventHandler, HistoryChangedEventHandler, LaunchingExternalUriSchemeEventHandler,
     NavigationCompletedEventHandler, NavigationStartingEventHandler, NewWindowRequestedEventHandler,
     PermissionRequestedEventHandler, ProcessFailedEventHandler, ServerCertificateErrorDetectedEventHandler,
-    SourceChangedEventHandler, StateChangedEventHandler, TrySuspendCompletedHandler, WindowCloseRequestedEventHandler,
-    ZoomFactorChangedEventHandler, take_pwstr,
+    SourceChangedEventHandler, StateChangedEventHandler, TrySuspendCompletedHandler, WebResourceRequestedEventHandler,
+    WindowCloseRequestedEventHandler, ZoomFactorChangedEventHandler, take_pwstr,
 };
 use webview2_com::DownloadStartingEventHandler;
 use windows::Win32::Foundation::{HANDLE, HGLOBAL, HWND};
@@ -46,6 +47,7 @@ use wry::{WebViewBuilderExtWindows as _, WebViewExtWindows as _};
 
 use crate::keys::{KeyInput, KeyPhase, KeyRoute, Shortcut, match_reserved};
 use crate::lifecycle::{DevRect, RegionPlan};
+use crate::local::{self, LocalFolder};
 use crate::policy::{self, DownloadDecision, DownloadPlan, DownloadRequest, PermissionKind, PermissionPolicy, Refusal};
 use crate::profile::{Launch, dir_key};
 use crate::settings::{BrowserSettings, ColorScheme, TrackingPrevention};
@@ -68,6 +70,8 @@ pub(crate) enum NativeEvent {
     /// The page called window.close() and wry destroyed the view's window.
     Closed,
     Refused { url: String, refusal: Refusal },
+    /// A request of the page was answered with 403 (a locked view).
+    Blocked { url: String, refusal: Refusal },
     NewWindow { url: String, user_initiated: bool },
     Download { request: DownloadRequest, outcome: DownloadOutcome },
     Permission { request: policy::PermissionRequest, asking: bool },
@@ -124,10 +128,15 @@ pub(crate) struct Shared {
     pub last_navigation: RefCell<Option<(String, bool)>>,
     /// Empty files reserved for downloads still in progress.
     pub placeholders: RefCell<Vec<PathBuf>>,
+    /// The folder a locked view shows; fixed for the life of the view.
+    pub lock: Option<LocalFolder>,
+    /// A locked view's navigation that started muted and is not yet paused
+    /// (its WebView2 navigation id).
+    pub quiet_navigation: Cell<Option<u64>>,
 }
 
 impl Shared {
-    pub fn new(settings: BrowserSettings, reserved: Vec<Shortcut>) -> Rc<Self> {
+    pub fn new(settings: BrowserSettings, reserved: Vec<Shortcut>, lock: Option<LocalFolder>) -> Rc<Self> {
         let zoom = settings.default_zoom;
         Rc::new(Self {
             settings: RefCell::new(settings),
@@ -138,7 +147,15 @@ impl Shared {
             expected_zoom: Cell::new(zoom),
             last_navigation: RefCell::new(None),
             placeholders: RefCell::new(Vec::new()),
+            lock,
+            quiet_navigation: Cell::new(None),
         })
+    }
+
+    /// The top-level navigation rule: http(s) for a normal view, media files
+    /// of its folder for a locked one.
+    pub fn check_navigation(&self, url: &str) -> Result<(), Refusal> {
+        navigation_rule(self.lock.as_ref().map(|l| l.host.as_str()), url)
     }
 
     /// Whether the navigation that became the download of `url` came from
@@ -289,7 +306,8 @@ pub(crate) async fn create(args: CreateArgs, shared: Rc<Shared>, tx: Tx) -> Resu
     let (r, g, b) = args.background;
     let title_tx = tx.clone();
     let nav_tx = tx.clone();
-    let builder = wry::WebViewBuilder::new()
+    let locked_host = shared.lock.as_ref().map(|l| l.host.clone());
+    let mut builder = wry::WebViewBuilder::new()
         .with_environment(args.env)
         .with_visible(false)
         .with_focused(false)
@@ -303,7 +321,7 @@ pub(crate) async fn create(args: CreateArgs, shared: Rc<Shared>, tx: Tx) -> Resu
         .with_document_title_changed_handler(move |title| {
             let _ = title_tx.unbounded_send(NativeEvent::Title(title));
         })
-        .with_navigation_handler(move |url| match policy::check_navigation(&url) {
+        .with_navigation_handler(move |url| match navigation_rule(locked_host.as_deref(), &url) {
             Ok(()) => true,
             Err(refusal) => {
                 let _ = nav_tx.unbounded_send(NativeEvent::Refused { url, refusal });
@@ -312,6 +330,11 @@ pub(crate) async fn create(args: CreateArgs, shared: Rc<Shared>, tx: Tx) -> Resu
         })
         // Cancel by default; our own DownloadStarting handler decides.
         .with_download_started_handler(|_, _| false);
+    if shared.lock.is_some() {
+        // A locked view shows media through built-in players, which need no
+        // page script; with script off, a shown file cannot make requests.
+        builder = builder.with_javascript_disabled();
+    }
     let building = ContainerGuard::new(Box::pin(builder.build_as_child_async(&parent)), HWND(args.parent as _));
     let webview = building.await.map_err(|e| match e {
         // lb-wry drops WebView2's error and reports only that its channel closed.
@@ -320,7 +343,19 @@ pub(crate) async fn create(args: CreateArgs, shared: Rc<Shared>, tx: Tx) -> Resu
             .to_string(),
         other => other.to_string(),
     })?;
-    NativeWeb::attach(webview, shared, tx)
+    let web = NativeWeb::attach(webview, shared, tx)?;
+    if web.shared.lock.is_some() {
+        // Nothing is shown before the network is cut.
+        web.cut_network().await.map_err(|e| format!("could not cut the network of the local view: {e}"))?;
+    }
+    Ok(web)
+}
+
+fn navigation_rule(locked_host: Option<&str>, url: &str) -> Result<(), Refusal> {
+    match locked_host {
+        Some(host) => local::check_local_navigation(host, url).map_err(Refusal::Local),
+        None => policy::check_navigation(url),
+    }
 }
 
 /// wry's host windows (class `WRY_WEBVIEW`) directly under `parent`.
@@ -433,11 +468,104 @@ impl NativeWeb {
             tx,
         };
         this.register().map_err(|e| format!("event registration failed: {}", e.message()))?;
+        if let Some(lock) = this.shared.lock.clone() {
+            this.lock_to(&lock).map_err(|e| format!("could not show the local folder: {}", e.message()))?;
+        }
         Ok(this)
     }
 
     fn send(tx: &Tx, ev: NativeEvent) {
         let _ = tx.unbounded_send(ev);
+    }
+
+    /// Map the folder to its virtual host for this view only, and answer
+    /// requests to anywhere else with 403. The 403 is a second net, not the
+    /// cut: in WebView2 158 it stopped fetch and XHR every time, but images,
+    /// style sheets, frames, prefetch, EventSource and beacons often reached
+    /// the network anyway (even after the handler set the 403), and WebSocket
+    /// and WebRTC never reach it. [`Self::cut_network`] is the cut. Requests
+    /// to the virtual host itself never reach WebResourceRequested (WebView2
+    /// resolves them first), so the folder's files stay readable to the
+    /// page's own origin; a locked view runs no page script, and top-level
+    /// navigation is limited to media files. Runs before the first
+    /// navigation.
+    fn lock_to(&self, lock: &LocalFolder) -> windows::core::Result<()> {
+        let core = &self.core;
+        // SAFETY: calls on this view's live COM objects on the UI thread.
+        unsafe {
+            // DENY: no other origin may read the folder's files, not even as
+            // an image or a script source.
+            core.cast::<ICoreWebView2_3>()?.SetVirtualHostNameToFolderMapping(
+                &HSTRING::from(lock.host.as_str()),
+                &HSTRING::from(lock.folder.as_os_str()),
+                COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_DENY,
+            )?;
+            let all = w!("*");
+            match core.cast::<ICoreWebView2_22>() {
+                // Also the requests of service and shared workers.
+                Ok(core22) => core22.AddWebResourceRequestedFilterWithRequestSourceKinds(
+                    all,
+                    COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
+                    COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL,
+                )?,
+                Err(_) => core.AddWebResourceRequestedFilter(all, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL)?,
+            }
+            let env = self.webview.environment();
+            let (tx, host) = (self.tx.clone(), lock.host.clone());
+            let mut token = 0i64;
+            core.add_WebResourceRequested(
+                &WebResourceRequestedEventHandler::create(Box::new(move |_, args| {
+                    let Some(args) = args else { return Ok(()) };
+                    let mut p = PWSTR::null();
+                    args.Request()?.Uri(&mut p)?;
+                    let url = take_pwstr(p);
+                    if let Err(refusal) = local::check_local_url(&host, &url) {
+                        let response = env.CreateWebResourceResponse(None, 403, w!("Blocked"), w!(""))?;
+                        args.SetResponse(&response)?;
+                        Self::send(&tx, NativeEvent::Blocked { url, refusal: Refusal::Local(refusal) });
+                    }
+                    Ok(())
+                })),
+                &mut token,
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Take a locked view offline through the DevTools protocol (WebView2's
+    /// CallDevToolsProtocolMethod, per view): every request that would use
+    /// the network fails, WebSockets included; the virtual host still works
+    /// because WebView2 serves it without the network. No response bodies
+    /// are kept for DevTools (buffer sizes 0). Resolves when both calls
+    /// succeeded.
+    fn cut_network(&self) -> impl Future<Output = Result<(), String>> + 'static {
+        let call = |method: &str, params: &str| {
+            let (tx, rx) = oneshot::channel::<Result<(), String>>();
+            let tx = RefCell::new(Some(tx));
+            let handler = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |result, _json| {
+                if let Some(tx) = tx.borrow_mut().take() {
+                    let _ = tx.send(result.map_err(|e| e.message().to_string()));
+                }
+                Ok(())
+            }));
+            // SAFETY: constant arguments; the handler is reference counted.
+            let started = unsafe {
+                self.core.CallDevToolsProtocolMethod(&HSTRING::from(method), &HSTRING::from(params), &handler)
+            };
+            async move {
+                started.map_err(|e| e.message().to_string())?;
+                rx.await.map_err(|_| "no answer".to_string())?
+            }
+        };
+        let enable = call("Network.enable", r#"{"maxTotalBufferSize":0,"maxResourceBufferSize":0}"#);
+        let offline = call(
+            "Network.emulateNetworkConditions",
+            r#"{"offline":true,"latency":0,"downloadThroughput":-1,"uploadThroughput":-1}"#,
+        );
+        async move {
+            enable.await.map_err(|e| format!("Network.enable: {e}"))?;
+            offline.await.map_err(|e| format!("Network.emulateNetworkConditions: {e}"))
+        }
     }
 
     fn register(&self) -> windows::core::Result<()> {
@@ -482,11 +610,16 @@ impl NativeWeb {
             // Registered after wry's policy handler, so Cancel is already decided.
             let (tx, shared) = (self.tx.clone(), self.shared.clone());
             core.add_NavigationStarting(
-                &NavigationStartingEventHandler::create(Box::new(move |_, args| {
+                &NavigationStartingEventHandler::create(Box::new(move |wv, args| {
                     if let Some(args) = args {
                         let mut cancel = Default::default();
                         args.Cancel(&mut cancel)?;
                         if !cancel.as_bool() {
+                            if shared.lock.is_some()
+                                && let Some(wv) = &wv
+                            {
+                                quiet_start(wv, &args, &shared);
+                            }
                             let mut p = PWSTR::null();
                             args.Uri(&mut p)?;
                             let url = take_pwstr(p);
@@ -502,10 +635,13 @@ impl NativeWeb {
                 &mut token,
             )?;
 
-            let tx = self.tx.clone();
+            let (tx, shared) = (self.tx.clone(), self.shared.clone());
             core.add_NavigationCompleted(
-                &NavigationCompletedEventHandler::create(Box::new(move |_, args| {
+                &NavigationCompletedEventHandler::create(Box::new(move |wv, args| {
                     if let Some(args) = args {
+                        if let Some(wv) = &wv {
+                            quiet_end(wv, &args, &shared);
+                        }
                         let mut ok = Default::default();
                         args.IsSuccess(&mut ok)?;
                         let mut status = COREWEBVIEW2_WEB_ERROR_STATUS::default();
@@ -689,7 +825,11 @@ impl NativeWeb {
                 Path::new(&path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
             let user_initiated = shared.take_user_navigation(&url);
             let request = DownloadRequest { url, suggested_name, mime_type, user_initiated };
-            let behavior = shared.settings.borrow().downloads.clone();
+            // A locked view never saves anything, whatever the settings say.
+            let behavior = match shared.lock {
+                Some(_) => crate::settings::DownloadBehavior::Refuse,
+                None => shared.settings.borrow().downloads.clone(),
+            };
             let outcome = match policy::download_plan(&behavior, &request.suggested_name, user_initiated) {
                 DownloadPlan::Refuse => {
                     args.SetCancel(true)?;
@@ -734,7 +874,10 @@ impl NativeWeb {
             }
             let kind = permission_kind(k);
             let origin = url::Url::parse(&uri).map(|u| u.origin().ascii_serialization()).unwrap_or(uri);
-            let policy = shared.settings.borrow().permission(kind);
+            let policy = match shared.lock {
+                Some(_) => PermissionPolicy::Deny,
+                None => shared.settings.borrow().permission(kind),
+            };
             let id = shared.next();
             let asking = policy == PermissionPolicy::Ask;
             if asking {
@@ -925,6 +1068,42 @@ impl NativeWeb {
         }
     }
 
+    /// Run `script` in the page and get its JSON result (a test hook).
+    pub fn run_script(&self, script: &str) -> oneshot::Receiver<Result<String, String>> {
+        let (tx, rx) = oneshot::channel();
+        let tx = Rc::new(RefCell::new(Some(tx)));
+        let done = tx.clone();
+        let handler = ExecuteScriptCompletedHandler::create(Box::new(move |result, json| {
+            if let Some(tx) = done.borrow_mut().take() {
+                let _ = tx.send(result.map(|()| json).map_err(|e| e.message().to_string()));
+            }
+            Ok(())
+        }));
+        // SAFETY: the handler is reference counted and completes once.
+        if let Err(e) = unsafe { self.core.ExecuteScript(&HSTRING::from(script), &handler) }
+            && let Some(tx) = tx.borrow_mut().take()
+        {
+            let _ = tx.send(Err(e.message().to_string()));
+        }
+        rx
+    }
+
+    /// Whether WebView2 mutes the page now.
+    pub fn is_muted(&self) -> Option<bool> {
+        let mut b = Default::default();
+        // SAFETY: plain COM getter.
+        unsafe { self.core.cast::<ICoreWebView2_8>().and_then(|c| c.IsMuted(&mut b)) }.ok().map(|()| b.as_bool())
+    }
+
+    /// Whether the page plays sound now (`None` when WebView2 cannot say).
+    pub fn is_playing_audio(&self) -> Option<bool> {
+        let mut b = Default::default();
+        // SAFETY: plain COM getter.
+        unsafe { self.core.cast::<ICoreWebView2_8>().and_then(|c| c.IsDocumentPlayingAudio(&mut b)) }
+            .ok()
+            .map(|()| b.as_bool())
+    }
+
     pub fn set_zoom(&self, zoom: f64) {
         self.shared.expected_zoom.set(zoom);
         let _ = self.webview.zoom(zoom);
@@ -1042,6 +1221,9 @@ impl NativeWeb {
                     out.push(("context_menus", r(st.SetAreDefaultContextMenusEnabled(s.context_menus))));
                     // Pages can never post messages to the app.
                     out.push(("web_messages_off", r(st.SetIsWebMessageEnabled(false))));
+                    if self.shared.lock.is_some() {
+                        out.push(("script_off", r(st.SetIsScriptEnabled(false))));
+                    }
                     out.push(("builtin_error_page", r(st.SetIsBuiltInErrorPageEnabled(true))));
                     let st4 = st.cast::<ICoreWebView2Settings4>();
                     out.push(("password_autosave", r(st4.clone().and_then(|x| x.SetIsPasswordAutosaveEnabled(s.password_autosave)))));
@@ -1075,7 +1257,9 @@ impl NativeWeb {
                 "tracking_prevention",
                 r(profile.and_then(|p| p.cast::<ICoreWebView2Profile3>()).and_then(|p| p.SetPreferredTrackingPreventionLevel(level))),
             ));
-            out.push(("muted", r(self.core.cast::<ICoreWebView2_8>().and_then(|c| c.SetIsMuted(s.muted)))));
+            // A locked view's file that is still loading stays muted.
+            let muted = s.muted || self.shared.quiet_navigation.get().is_some();
+            out.push(("muted", r(self.core.cast::<ICoreWebView2_8>().and_then(|c| c.SetIsMuted(muted)))));
         }
         out
     }
@@ -1092,6 +1276,59 @@ impl Drop for NativeWeb {
 }
 
 // ------------------------------------------------------------------ helpers
+
+/// Pauses every media element of a locked view's new page and cancels its
+/// autoplay (`pause()` clears the element's "can autoplay" flag), back at
+/// the start unless the address asks for a time (`#t=`). True when all are
+/// paused.
+const PAUSE_MEDIA: &str = "(() => { const list = Array.from(document.querySelectorAll('video, audio')); \
+    for (const m of list) { m.autoplay = false; m.pause(); if (!location.hash.startsWith('#t=')) m.currentTime = 0; } \
+    return list.every(m => m.paused); })()";
+
+/// A locked view starts loading a file: mute the whole view, because the
+/// built-in player starts media documents with `autoplay` and WebView2 lets
+/// them play with sound. [`quiet_end`] lifts it once the media is paused.
+fn quiet_start(wv: &ICoreWebView2, args: &ICoreWebView2NavigationStartingEventArgs, shared: &Rc<Shared>) {
+    let mut id = 0u64;
+    // SAFETY: getters and a setter on the event's own objects.
+    unsafe {
+        if args.NavigationId(&mut id).is_ok() && wv.cast::<ICoreWebView2_8>().and_then(|c| c.SetIsMuted(true)).is_ok() {
+            shared.quiet_navigation.set(Some(id));
+        }
+    }
+}
+
+/// The muted navigation finished: pause its media, then restore the mute
+/// setting. If the media could not be paused the view stays muted.
+fn quiet_end(wv: &ICoreWebView2, args: &ICoreWebView2NavigationCompletedEventArgs, shared: &Rc<Shared>) {
+    let mut id = 0u64;
+    // SAFETY: a getter on the event's arguments.
+    if unsafe { args.NavigationId(&mut id) }.is_err() || shared.quiet_navigation.get() != Some(id) {
+        return;
+    }
+    let (view, shared) = (wv.clone(), shared.clone());
+    let handler = ExecuteScriptCompletedHandler::create(Box::new(move |result, json| {
+        if shared.quiet_navigation.get() != Some(id) {
+            // A newer navigation owns the mute now.
+            return Ok(());
+        }
+        if result.is_ok() && json == "true" {
+            shared.quiet_navigation.set(None);
+            let muted = shared.settings.borrow().muted;
+            // SAFETY: a setter on the live view, on the UI thread.
+            unsafe {
+                let _ = view.cast::<ICoreWebView2_8>().and_then(|c| c.SetIsMuted(muted));
+            }
+        } else {
+            log::warn!("a local file's media did not pause ({json}); the view stays muted");
+        }
+        Ok(())
+    }));
+    // SAFETY: the script is a constant; the handler is reference counted.
+    if let Err(e) = unsafe { wv.ExecuteScript(&HSTRING::from(PAUSE_MEDIA), &handler) } {
+        log::warn!("could not pause a local file's media ({}); the view stays muted", e.message());
+    }
+}
 
 /// Delete a download's placeholder if WebView2 never wrote to it.
 fn remove_placeholder(path: &Path) {

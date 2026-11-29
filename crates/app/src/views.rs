@@ -156,7 +156,7 @@ fn welcome(cx: &App) -> AnyElement {
 }
 
 /// A pane title with the path under it, for the opened file.
-fn file_heading(file: &OpenedFile, cx: &App) -> Div {
+pub fn file_heading(file: &OpenedFile, cx: &App) -> Div {
     let detail = match file.size {
         Some(bytes) => format!("{} · {}", file.rel, viewer::format_size(bytes)),
         None => file.rel.clone(),

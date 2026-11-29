@@ -15,11 +15,15 @@
 //!
 //! Do not put a browser view inside a cached GPUI view (`AnyView::cached`):
 //! a cached frame does not paint it, and the layer would hide it.
+//!
+//! A view can also be locked to one local folder ([`BrowserOptions::local`])
+//! to preview the user's video, audio, images and PDFs; see [`local`].
 
 pub mod address;
 pub mod clip;
 pub mod keys;
 pub mod lifecycle;
+pub mod local;
 pub mod overlay;
 pub mod policy;
 pub mod profile;
@@ -41,6 +45,7 @@ mod view;
 pub use address::{AddressAction, parse_address};
 pub use clip::Clip;
 pub use keys::Shortcut;
+pub use local::{LocalFolder, LocalFolderError, LocalRefusal, MediaKind};
 pub use overlay::{OverlayKind, OverlayToken};
 pub use policy::{
     DownloadDecision, DownloadRequest, NewWindowAction, PermissionKind, PermissionPolicy, PermissionRequest, Refusal,

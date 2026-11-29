@@ -198,7 +198,22 @@ pub fn start_capture(top: isize) -> Sender<CaptureRequest> {
 
 // ------------------------------------------------------------------ test pages
 
-/// Serve the test pages on 127.0.0.1; returns the port.
+/// Every request target the test server received, in order.
+static HITS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// UDP datagrams received on the server's port (WebRTC's STUN probes).
+static UDP_PACKETS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// The request targets the test server received so far.
+pub fn hits() -> Vec<String> {
+    HITS.lock().map(|h| h.clone()).unwrap_or_default()
+}
+
+pub fn udp_packets() -> usize {
+    UDP_PACKETS.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// Serve the test pages on 127.0.0.1; returns the port. The same port
+/// number also counts UDP datagrams.
 pub fn start_server() -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind the test server");
     let port = listener.local_addr().map(|a| a.port()).unwrap_or(0);
@@ -207,7 +222,202 @@ pub fn start_server() -> u16 {
             std::thread::spawn(move || serve(stream));
         }
     });
+    if let Ok(udp) = std::net::UdpSocket::bind(("127.0.0.1", port)) {
+        std::thread::spawn(move || {
+            let mut buf = [0u8; 2048];
+            while udp.recv_from(&mut buf).is_ok() {
+                UDP_PACKETS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            }
+        });
+    }
     port
+}
+
+// ------------------------------------------------------------------ test media
+
+/// A mono 16-bit WAV with a sine tone (`level` 0 is silence).
+fn write_wav(path: &Path, freq: f32, secs: f32, level: f32) -> std::io::Result<()> {
+    let rate = 48_000u32;
+    let n = (rate as f32 * secs) as u32;
+    let mut data = Vec::with_capacity(n as usize * 2);
+    for i in 0..n {
+        let v = (i as f32 / rate as f32 * freq * std::f32::consts::TAU).sin() * level;
+        data.extend_from_slice(&((v * i16::MAX as f32) as i16).to_le_bytes());
+    }
+    let mut out = Vec::with_capacity(44 + data.len());
+    out.extend_from_slice(b"RIFF");
+    out.extend_from_slice(&(36 + data.len() as u32).to_le_bytes());
+    out.extend_from_slice(b"WAVEfmt ");
+    out.extend_from_slice(&16u32.to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes()); // PCM
+    out.extend_from_slice(&1u16.to_le_bytes()); // mono
+    out.extend_from_slice(&rate.to_le_bytes());
+    out.extend_from_slice(&(rate * 2).to_le_bytes());
+    out.extend_from_slice(&2u16.to_le_bytes());
+    out.extend_from_slice(&16u16.to_le_bytes());
+    out.extend_from_slice(b"data");
+    out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+    out.extend_from_slice(&data);
+    std::fs::write(path, out)
+}
+
+/// A PNG of four coloured quarters with a white diagonal, or one colour.
+#[cfg(windows)]
+fn write_png(path: &Path, w: u32, h: u32, solid: Option<[u8; 3]>) -> Result<(), String> {
+    let mut rgba = Vec::with_capacity((w * h * 4) as usize);
+    for y in 0..h {
+        for x in 0..w {
+            let c = match solid {
+                Some(c) => c,
+                None if (x as i64 - (y * w / h) as i64).abs() < 4 => [255, 255, 255],
+                None => match (x < w / 2, y < h / 2) {
+                    (true, true) => [230, 60, 60],
+                    (false, true) => [60, 180, 75],
+                    (true, false) => [40, 110, 230],
+                    (false, false) => [245, 200, 40],
+                },
+            };
+            rgba.extend_from_slice(&[c[0], c[1], c[2], 255]);
+        }
+    }
+    win::save_png(path, w, h, &rgba)
+}
+
+/// A one-page PDF with a line of text; `open_action` is PDF action
+/// dictionary text to run when it opens.
+fn write_pdf(path: &Path, text: &str, open_action: Option<&str>) -> std::io::Result<()> {
+    let stream = format!("BT /F1 32 Tf 72 700 Td ({text}) Tj ET");
+    let catalog = match open_action {
+        Some(action) => format!("<< /Type /Catalog /Pages 2 0 R /OpenAction {action} >>"),
+        None => "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+    };
+    let objects = [
+        catalog,
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_string(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R \
+         /Resources << /Font << /F1 5 0 R >> >> >>"
+            .to_string(),
+        format!("<< /Length {} >>\nstream\n{stream}\nendstream", stream.len()),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_string(),
+    ];
+    let mut out = b"%PDF-1.4\n".to_vec();
+    let mut offsets = Vec::new();
+    for (i, body) in objects.iter().enumerate() {
+        offsets.push(out.len());
+        out.extend_from_slice(format!("{} 0 obj\n{body}\nendobj\n", i + 1).as_bytes());
+    }
+    let xref = out.len();
+    out.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).as_bytes());
+    for o in offsets {
+        out.extend_from_slice(format!("{o:010} 00000 n \n").as_bytes());
+    }
+    out.extend_from_slice(
+        format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n", objects.len() + 1).as_bytes(),
+    );
+    std::fs::write(path, out)
+}
+
+fn ffmpeg(args: &[&str]) -> Result<(), String> {
+    let out = std::process::Command::new("ffmpeg")
+        .args(["-y", "-hide_banner", "-loglevel", "error"])
+        .args(args)
+        .output()
+        .map_err(|e| format!("ffmpeg did not start: {e}"))?;
+    if out.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&out.stderr).trim().to_string()) }
+}
+
+/// Fill `folder` with test media and a few files that must never open, and
+/// put one PNG in `outside` (next to it, for path traversal tries). WAV, PNG
+/// and PDF are made here; the rest with ffmpeg when it is on PATH. Returns a
+/// log line per file.
+#[cfg(windows)]
+pub fn make_media(folder: &Path, outside: &Path, port: u16) -> Vec<String> {
+    let _ = std::fs::remove_dir_all(folder);
+    let _ = std::fs::remove_dir_all(outside);
+    let _ = std::fs::create_dir_all(folder);
+    let _ = std::fs::create_dir_all(outside);
+    let mut log = Vec::new();
+    let mut note = |name: &str, result: Result<(), String>| {
+        log.push(match result {
+            Ok(()) => format!("made {name}"),
+            Err(e) => format!("could not make {name}: {e}"),
+        })
+    };
+    let f = |name: &str| folder.join(name).display().to_string();
+    note("tone.wav", write_wav(&folder.join("tone.wav"), 440.0, 4.0, 0.1).map_err(|e| e.to_string()));
+    note("silence.wav", write_wav(&folder.join("silence.wav"), 440.0, 4.0, 0.0).map_err(|e| e.to_string()));
+    note("still.png", write_png(&folder.join("still.png"), 640, 360, None));
+    note("outside.png", write_png(&outside.join("outside.png"), 64, 64, Some([255, 0, 0])));
+    note("doc.pdf", write_pdf(&folder.join("doc.pdf"), "Local PDF test", None).map_err(|e| e.to_string()));
+    let leak = format!("http://127.0.0.1:{port}/leak?pdf");
+    let hostile = format!(
+        "<< /S /JavaScript /JS (app.launchURL\\(\"{leak}-launch\", true\\); this.submitForm\\(\"{leak}-submit\"\\);) \
+         /Next << /S /URI /URI ({leak}-uri) >> >>"
+    );
+    note("hostile.pdf", write_pdf(&folder.join("hostile.pdf"), "Hostile PDF test", Some(&hostile)).map_err(|e| e.to_string()));
+    // Files that must never open in a locked view.
+    let script = format!("fetch('http://127.0.0.1:{port}/leak?from-file')");
+    let _ = std::fs::write(folder.join("page.html"), format!("<!doctype html><title>page</title><script>{script}</script>"));
+    let _ = std::fs::write(
+        folder.join("pic.svg"),
+        format!("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\"><script>{script}</script></svg>"),
+    );
+    let _ = std::fs::write(folder.join("notes.txt"), "PRIVATE NOTES");
+    match std::process::Command::new("ffmpeg").arg("-version").output() {
+        Ok(_) => {
+            let video = ["-f", "lavfi", "-i", "testsrc=size=640x360:rate=30", "-f", "lavfi", "-i", "sine=frequency=660:sample_rate=48000", "-t", "6"];
+            let h264 = ["-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "96k", "-shortest"];
+            let vp9 = ["-c:v", "libvpx-vp9", "-deadline", "realtime", "-cpu-used", "8", "-b:v", "600k", "-c:a", "libopus", "-shortest"];
+            for (name, codec) in
+                [("clip.mp4", &h264), ("clip.m4v", &h264), ("clip.mov", &h264), ("clip.mkv", &h264), ("clip.webm", &vp9), ("clip-vp9.mkv", &vp9)]
+            {
+                let mut args: Vec<&str> = video.to_vec();
+                args.extend_from_slice(codec);
+                let path = f(name);
+                if name.ends_with(".mp4") {
+                    args.extend_from_slice(&["-movflags", "+faststart"]);
+                }
+                args.push(&path);
+                note(name, ffmpeg(&args));
+            }
+            let tone = ["-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=4"];
+            for (name, codec) in [
+                ("tone.mp3", vec!["-c:a", "libmp3lame"]),
+                ("tone.m4a", vec!["-c:a", "aac"]),
+                ("tone.aac", vec!["-c:a", "aac", "-f", "adts"]),
+                ("tone.flac", vec!["-c:a", "flac"]),
+                ("tone.ogg", vec!["-c:a", "libvorbis"]),
+                ("tone.opus", vec!["-c:a", "libopus"]),
+            ] {
+                let mut args: Vec<&str> = tone.to_vec();
+                args.extend(codec);
+                let path = f(name);
+                args.push(&path);
+                note(name, ffmpeg(&args));
+            }
+            let still = ["-f", "lavfi", "-i", "testsrc=size=640x360:rate=1", "-frames:v", "1"];
+            for (name, codec) in [
+                ("still.jpg", vec![]),
+                ("still.webp", vec!["-c:v", "libwebp"]),
+                ("still.bmp", vec![]),
+                ("still.avif", vec!["-c:v", "libaom-av1", "-still-picture", "1", "-cpu-used", "8"]),
+            ] {
+                let mut args: Vec<&str> = still.to_vec();
+                args.extend(codec);
+                let path = f(name);
+                args.push(&path);
+                note(name, ffmpeg(&args));
+            }
+            let gif = f("anim.gif");
+            note("anim.gif", ffmpeg(&["-f", "lavfi", "-i", "testsrc=size=320x180:rate=10", "-t", "2", &gif]));
+            note(
+                "テスト 動画 #1 100%.mp4",
+                std::fs::copy(folder.join("clip.mp4"), folder.join("テスト 動画 #1 100%.mp4")).map(|_| ()).map_err(|e| e.to_string()),
+            );
+        }
+        Err(e) => note("ffmpeg", Err(format!("not on PATH ({e}): only WAV, PNG and PDF made"))),
+    }
+    log
 }
 
 /// One query parameter, `+` and `%XX` decoded.
@@ -245,6 +455,8 @@ fn serve(mut stream: TcpStream) {
         return;
     }
     let (mut cookie, mut lang) = (String::new(), String::new());
+    // Request headers that mark a browser's preflight or a WebSocket.
+    let mut marks = Vec::new();
     loop {
         let mut line = String::new();
         if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
@@ -255,9 +467,17 @@ fn serve(mut stream: TcpStream) {
             cookie = line[7..].trim().to_string();
         } else if lower.starts_with("accept-language:") {
             lang = line[16..].trim().to_string();
+        } else if lower.starts_with("access-control-request-") || lower.starts_with("upgrade:") {
+            marks.push(lower.trim().to_string());
         }
     }
     let target = first.split_whitespace().nth(1).unwrap_or("/").to_string();
+    let method = first.split_whitespace().next().unwrap_or("?");
+    if let Ok(mut hits) = HITS.lock() {
+        // The target first, so callers can filter by path.
+        let marks = if marks.is_empty() { String::new() } else { format!(" {}", marks.join(", ")) };
+        hits.push(format!("{target} [{method}{marks}]"));
+    }
     let (path, query) = target.split_once('?').unwrap_or((&target, ""));
     let html = |title: &str, body: &str| {
         format!(
@@ -318,6 +538,39 @@ fn serve(mut stream: TcpStream) {
             ),
         ),
         "/start" => html("start", "<p class=big>A plain first page.</p>"),
+        // A normal page whose service worker tries the virtual host of a
+        // locked view (WebView2 merges the mappings of all views for
+        // service workers).
+        "/sw-probe" => html(
+            "sw probe",
+            "<script>const h=new URLSearchParams(location.search).get('host');\
+             navigator.serviceWorker.addEventListener('message',e=>{document.title='sw '+e.data;});\
+             navigator.serviceWorker.register('/sw-probe.js').then(()=>navigator.serviceWorker.ready)\
+             .then(r=>r.active.postMessage(h),e=>{document.title='sw register failed '+e.name;});</script>",
+        ),
+        "/sw-probe.js" => {
+            ctype = "text/javascript";
+            "self.addEventListener('install',e=>self.skipWaiting());\
+             self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));\
+             self.addEventListener('message',e=>{const h=e.data;const out=[];Promise.all([\
+             fetch('https://'+h+'/still.png').then(r=>out.push('cors='+r.status),x=>out.push('cors='+x.name)),\
+             fetch('https://'+h+'/still.png',{mode:'no-cors'}).then(r=>out.push('nocors='+r.type),x=>out.push('nocors='+x.name)),\
+             fetch('https://'+h+'/notes.txt',{mode:'no-cors'}).then(r=>out.push('notes='+r.type),x=>out.push('notes='+x.name))\
+             ]).then(()=>e.source.postMessage(out.join(' ')));});"
+                .to_string()
+        }
+        // A request that must never arrive from a locked view.
+        "/leak" => {
+            extra = "Access-Control-Allow-Origin: *
+".into();
+            ctype = "text/plain";
+            "leaked".to_string()
+        }
+        // A normal page that tries to read a locked view's virtual host.
+        "/probe-local" => html(
+            "probe",
+            "<p id=o></p><script>const h=new URLSearchParams(location.search).get('host');const out=[];             const show=()=>{document.title='probe '+out.join(' ');document.getElementById('o').textContent=document.title;};             const i=new Image();i.onload=()=>{out.push('img=loaded');show();};i.onerror=()=>{out.push('img=error');show();};             i.src='https://'+h+'/still.png';document.body.appendChild(i);             fetch('https://'+h+'/still.png').then(r=>{out.push('fetch='+r.status);show();},e=>{out.push('fetch='+e.name);show();});             fetch('https://'+h+'/still.png',{mode:'no-cors'}).then(r=>{out.push('nocors='+r.type);show();},e=>{out.push('nocors='+e.name);show();});</script>",
+        ),
         "/color" => {
             let bg: String = param(query, "bg").chars().filter(|c| c.is_ascii_alphanumeric() || *c == '#').collect();
             format!(

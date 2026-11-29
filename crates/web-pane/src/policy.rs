@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use url::Url;
 
+use crate::local::LocalRefusal;
 use crate::settings::DownloadBehavior;
 
 /// Why something was not opened. Shown to the user as is.
@@ -24,6 +25,8 @@ pub enum Refusal {
     Popup,
     /// A page asked for a new window without an address (`window.open()`).
     BlankWindow,
+    /// A view locked to a local folder refused it.
+    Local(LocalRefusal),
 }
 
 impl fmt::Display for Refusal {
@@ -34,6 +37,7 @@ impl fmt::Display for Refusal {
             Refusal::BadSearchTemplate => write!(f, "The search engine setting is not a valid http(s) URL with {{query}}."),
             Refusal::Popup => write!(f, "Blocked a pop-up the page opened by itself."),
             Refusal::BlankWindow => write!(f, "Ignored a new window the page opened without an address."),
+            Refusal::Local(r) => r.fmt(f),
         }
     }
 }
@@ -259,7 +263,7 @@ fn is_disguising(c: char) -> bool {
 /// Windows device names: CON, PRN, AUX, NUL, CONIN$, CONOUT$, COM0-9 and
 /// LPT0-9 (also with superscript 1, 2, 3), with or without an extension and
 /// with trailing spaces or dots.
-fn is_reserved_device(name: &str) -> bool {
+pub(crate) fn is_reserved_device(name: &str) -> bool {
     let stem = name.split('.').next().unwrap_or("").trim_end_matches([' ', '.']).to_uppercase();
     if ["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"].contains(&stem.as_str()) {
         return true;

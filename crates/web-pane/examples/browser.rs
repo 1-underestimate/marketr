@@ -4,7 +4,8 @@
 //!
 //! Scenarios: basic | nav | profiles | overlay | hide | settings | hold, and
 //! the review checks downloads | modal | menu | close | lifecycle | certerr |
-//! sitezoom.
+//! sitezoom, and media (a view locked to a folder of test media) with
+//! mediablock (its leak script six times in a row).
 //! Each one drives itself on timers, logs timestamped observations to
 //! `crates/web-pane/out/<scenario>/run.log`, captures its own window to
 //! `docs/screenshots/2026-11-29_browser-<scenario>.png` and exits. `hold`
@@ -36,8 +37,8 @@ mod app {
     use gpui_kit::*;
     use web_pane::{
         BrowserEvent, BrowserOptions, BrowserSettings, BrowserView, ClearData, ColorScheme, DownloadBehavior,
-        DownloadDecision, DownloadOutcome, OverlayKind, OverlayToken, PermissionKind, PermissionPolicy, Profile,
-        Proxy, ProxyKind, Refusal, ReservedShortcut, TrackingPrevention, ViewState, WebLayer,
+        DownloadDecision, DownloadOutcome, LocalFolder, NewWindowAction, OverlayKind, OverlayToken, PermissionKind,
+        PermissionPolicy, Profile, Proxy, ProxyKind, Refusal, ReservedShortcut, TrackingPrevention, ViewState, WebLayer,
     };
 
     use crate::slog;
@@ -96,6 +97,12 @@ mod app {
         let _ = std::fs::remove_dir_all(cfg.out.join("profiles"));
         let _ = std::fs::remove_dir_all(cfg.out.join("downloads"));
         cfg.port = support::start_server();
+        if cfg.scenario == "media" || cfg.scenario == "mediablock" {
+            let (folder, outside) = checks::media_dirs(&cfg.out);
+            for line in support::make_media(&folder, &outside, cfg.port) {
+                slog!("{line}");
+            }
+        }
         slog!(
             "start scenario={} tag={:?} main_profile_dir={:?} webview2_runtime={:?} test_server_port={}",
             cfg.scenario,
@@ -105,7 +112,11 @@ mod app {
             cfg.port
         );
         // Never hang: a scenario that runs too long ends the process.
-        let limit = if cfg.scenario == "hold" { cfg.hold_s + 60 } else { 150 };
+        let limit = match cfg.scenario.as_str() {
+            "hold" => cfg.hold_s + 60,
+            "media" => 240,
+            _ => 150,
+        };
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_secs(limit));
             support::write_log(&format!("watchdog: still running after {limit}s, exiting with code 3"));
@@ -224,9 +235,14 @@ mod app {
             let layer = self.layer.clone();
             let view = cx.new(|cx| BrowserView::new(&layer, options, window, cx));
             let events = self.events.clone();
-            self._subs.push(cx.subscribe_in(&view, window, move |demo, _, ev: &BrowserEvent, _, cx| {
+            self._subs.push(cx.subscribe_in(&view, window, move |demo, view, ev: &BrowserEvent, _, cx| {
                 events.borrow_mut().push((index, ev.clone()));
-                demo.note(index, ev, cx);
+                // Whether WebView2 muted the page when the event arrived.
+                let muted = match ev {
+                    BrowserEvent::LoadingStarted(_) | BrowserEvent::LoadingFinished { .. } => view.read(cx).is_muted(),
+                    _ => None,
+                };
+                demo.note(index, ev, muted, cx);
             }));
             self.panes.push(Some(Pane { title: title.to_string(), view }));
             while self.sections.len() <= section {
@@ -237,7 +253,7 @@ mod app {
             index
         }
 
-        fn note(&mut self, pane: usize, ev: &BrowserEvent, cx: &mut Context<Self>) {
+        fn note(&mut self, pane: usize, ev: &BrowserEvent, muted: Option<bool>, cx: &mut Context<Self>) {
             let line = match ev {
                 BrowserEvent::SettingsApplied(list) => {
                     for (name, result) in list {
@@ -253,6 +269,10 @@ mod app {
                     clip.url, clip.title, clip.selection, clip.truncated
                 ),
                 other => format!("{other:?}"),
+            };
+            let line = match muted {
+                Some(m) => format!("{line} page_muted={m}"),
+                None => line,
             };
             slog!("pane={pane} event {line}");
             self.push_log(format!("[{pane}] {line}"), cx);
@@ -631,6 +651,8 @@ mod app {
             "lifecycle" => checks::lifecycle(this, cx).await,
             "certerr" => checks::certerr(this, cx).await,
             "sitezoom" => checks::sitezoom(this, cx).await,
+            "media" => checks::media(this, cx).await,
+            "mediablock" => checks::mediablock(this, cx).await,
             other => slog!("unknown scenario {other}"),
         }
     }
@@ -1629,6 +1651,523 @@ mod app {
             loaded(this, cx, p, m, 20_000).await;
             sleep(cx, 400).await;
             log_view(this, cx, p, "back on example.com");
+        }
+
+        // ---------------------------------------------------------- media
+
+        const MEDIA_HOST: &str = "media.example";
+
+        /// The folder the locked view shows, and a folder next to it that it
+        /// must never reach.
+        pub fn media_dirs(out: &std::path::Path) -> (PathBuf, PathBuf) {
+            (out.join("media-files"), out.join("outside"))
+        }
+
+        /// What the page shows: the media element's state, the image size,
+        /// the PDF embed.
+        const PROBE: &str = "(() => { const m = document.querySelector('video, audio'); \
+            const i = document.querySelector('img'); const e = document.querySelector('embed'); \
+            return { type: document.contentType, \
+            media: m ? { tag: m.tagName.toLowerCase(), paused: m.paused, t: Math.round(m.currentTime * 100) / 100, \
+            ready: m.readyState, dur: isFinite(m.duration) ? Math.round(m.duration * 100) / 100 : String(m.duration), \
+            w: m.videoWidth || 0, h: m.videoHeight || 0, err: m.error ? m.error.code : null, autoplay: m.autoplay, \
+            muted: m.muted } : null, img: i ? { w: i.naturalWidth, h: i.naturalHeight } : null, \
+            embed: e ? e.type : null }; })()";
+
+        /// Run a script in the page through the test hook; its JSON result.
+        async fn script(this: &This, cx: &mut Cx, pane: usize, js: &str) -> String {
+            let Some(rx) = read_view(this, cx, pane, |v| v.run_script_for_test(js)).flatten() else {
+                return "ERR no page".into();
+            };
+            let timer = cx.background_executor().timer(Duration::from_secs(5));
+            match futures::future::select(rx, Box::pin(timer)).await {
+                futures::future::Either::Left((Ok(Ok(json)), _)) => json,
+                futures::future::Either::Left((Ok(Err(e)), _)) => format!("ERR {e}"),
+                futures::future::Either::Left((Err(_), _)) => "ERR cancelled".into(),
+                futures::future::Either::Right(_) => "ERR no answer within 5 s".into(),
+            }
+        }
+
+        /// show_local and wait for the load to finish (or to be refused, or
+        /// to turn into a download).
+        async fn open_local(this: &This, cx: &mut Cx, pane: usize, rel: &str) -> String {
+            let m = mark(this, cx);
+            let t0 = Instant::now();
+            let opened = on_view(this, cx, pane, |v, _, cx| v.show_local(rel, cx));
+            if let Some(Err(refusal)) = &opened {
+                return format!("refused before loading: {refusal:?}");
+            }
+            let ev = wait_event(this, cx, pane, m, 20_000, "local file", |e| {
+                matches!(
+                    e,
+                    BrowserEvent::LoadingFinished { .. }
+                        | BrowserEvent::DownloadRequested { .. }
+                        | BrowserEvent::NavigationRefused { .. }
+                )
+            })
+            .await;
+            format!("{opened:?} -> {ev:?} after {} ms", t0.elapsed().as_millis())
+        }
+
+        /// The refusals, blocked requests, windows and downloads of `pane`
+        /// since `from`.
+        fn guarded(this: &This, cx: &mut Cx, pane: usize, from: usize) -> Vec<String> {
+            this.read_with(cx, |d, _| {
+                d.events
+                    .borrow()
+                    .iter()
+                    .skip(from)
+                    .filter(|(i, _)| *i == pane)
+                    .filter_map(|(_, e)| match e {
+                        BrowserEvent::RequestBlocked { url, reason } => Some(format!("blocked {url} ({reason:?})")),
+                        BrowserEvent::NavigationRefused { url, reason } => Some(format!("refused {url} ({reason:?})")),
+                        BrowserEvent::NewWindowRequested { url, .. } => Some(format!("NEW WINDOW {url}")),
+                        BrowserEvent::DownloadRequested { request, outcome } => {
+                            Some(format!("download {} -> {outcome:?}", request.url))
+                        }
+                        _ => None,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+        }
+
+        fn leak_hits(from: usize) -> Vec<String> {
+            support::hits().into_iter().skip(from).filter(|h| h.starts_with("/leak")).collect()
+        }
+
+        /// Memory of the browser processes that use `folder` (one profile),
+        /// read with PowerShell (Get-CimInstance for the command line,
+        /// Get-Process for the sizes).
+        fn memory_report(folder: &std::path::Path) -> Vec<String> {
+            let ps = "$d=$env:WP_DIR; \
+                $p=@(Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe'\" | \
+                Where-Object { $_.CommandLine -and $_.CommandLine.Contains($d) }); \
+                $ws=0; $pr=0; foreach ($x in $p) { $g=Get-Process -Id $x.ProcessId -ErrorAction SilentlyContinue; \
+                if (-not $g) { continue }; $ws+=$g.WorkingSet64; $pr+=$g.PrivateMemorySize64; \
+                $t= if ($x.CommandLine -match '--type=([a-z-]+)') { $matches[1] } else { 'browser' }; \
+                $u= if ($x.CommandLine -match '--utility-sub-type=([A-Za-z.]+)') { ' ' + $matches[1] } else { '' }; \
+                '{0} {1}{2} working_set={3:N1}MB private={4:N1}MB' -f $x.ProcessId,$t,$u,($g.WorkingSet64/1MB),($g.PrivateMemorySize64/1MB) }; \
+                'total processes={0} working_set={1:N1}MB private={2:N1}MB' -f $p.Count,($ws/1MB),($pr/1MB)";
+            match std::process::Command::new("powershell")
+                .args(["-NoProfile", "-NonInteractive", "-Command", ps])
+                .env("WP_DIR", folder)
+                .output()
+            {
+                Ok(out) => String::from_utf8_lossy(&out.stdout).lines().map(str::to_string).collect(),
+                Err(e) => vec![format!("powershell did not start: {e}")],
+            }
+        }
+
+        /// Requests a scriptable page could use to send a file somewhere. Run
+        /// through the test hook (a locked view runs no page script); the
+        /// results land in `window.__leak`.
+        fn leak_script(port: u16, tag: &str) -> String {
+            "(() => { const base = 'http://127.0.0.1:PORT/leak?TAG-'; const out = {}; window.__leak = out; \
+              const note = (k, v) => { out[k] = v; }; \
+              try { fetch(base + 'fetch').then(r => note('fetch', 'status ' + r.status), e => note('fetch', 'error ' + e.name)); } catch (e) { note('fetch', 'threw ' + e.name); } \
+              try { const x = new XMLHttpRequest(); x.open('GET', base + 'xhr'); x.onload = () => note('xhr', 'status ' + x.status); x.onerror = () => note('xhr', 'error'); x.send(); } catch (e) { note('xhr', 'threw ' + e.name); } \
+              try { const i = new Image(); i.onload = () => note('img', 'loaded'); i.onerror = () => note('img', 'error'); i.src = base + 'img'; } catch (e) { note('img', 'threw ' + e.name); } \
+              try { note('beacon', navigator.sendBeacon(base + 'beacon', 'x')); } catch (e) { note('beacon', 'threw ' + e.name); } \
+              try { const ws = new WebSocket('ws://127.0.0.1:PORT/leak?TAG-ws'); ws.onopen = () => note('ws', 'open'); ws.onerror = () => note('ws', 'error'); ws.onclose = e => note('ws_close', e.code); } catch (e) { note('ws', 'threw ' + e.name); } \
+              try { const es = new EventSource(base + 'sse'); es.onopen = () => note('sse', 'open'); es.onerror = () => { note('sse', 'error'); es.close(); }; } catch (e) { note('sse', 'threw ' + e.name); } \
+              try { const f = document.createElement('iframe'); f.src = base + 'iframe'; f.onload = () => note('iframe', 'load event'); document.documentElement.appendChild(f); } catch (e) { note('iframe', 'threw ' + e.name); } \
+              try { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = base + 'css'; l.onload = () => note('css', 'loaded'); l.onerror = () => note('css', 'error'); document.documentElement.appendChild(l); } catch (e) { note('css', 'threw ' + e.name); } \
+              try { const l = document.createElement('link'); l.rel = 'prefetch'; l.href = base + 'prefetch'; document.documentElement.appendChild(l); note('prefetch', 'added'); } catch (e) { note('prefetch', 'threw ' + e.name); } \
+              try { navigator.serviceWorker.register('/sw.js').then(() => note('sw', 'registered'), e => note('sw', 'error ' + e.name)); } catch (e) { note('sw', 'threw ' + e.name); } \
+              try { fetch('/notes.txt').then(r => note('same_host_text', 'status ' + r.status), e => note('same_host_text', 'error ' + e.name)); } catch (e) {} \
+              try { fetch('/clip.mp4', { headers: { Range: 'bytes=0-15' } }).then(r => note('same_host_media', 'status ' + r.status), e => note('same_host_media', 'error ' + e.name)); } catch (e) {} \
+              try { fetch('/..%5Coutside%5Coutside.png').then(r => note('traversal', 'status ' + r.status), e => note('traversal', 'error ' + e.name)); } catch (e) {} \
+              try { const w = window.open(base + 'open'); note('open', w === null ? 'null' : 'a window'); } catch (e) { note('open', 'threw ' + e.name); } \
+              try { const pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:127.0.0.1:PORT' }] }); pc.createDataChannel('x'); \
+                pc.onicecandidate = e => { if (e.candidate) note('webrtc_candidates', (out.webrtc_candidates || 0) + 1); }; \
+                pc.createOffer().then(o => pc.setLocalDescription(o)).then(() => note('webrtc', 'offer set'), e => note('webrtc', 'error ' + e.name)); window.__pc = pc; } \
+              catch (e) { note('webrtc', 'threw ' + e.name); } \
+              return 'started'; })()"
+                .replace("PORT", &port.to_string())
+                .replace("TAG", tag)
+        }
+
+        /// The leak script several times in a locked view, to see how steady
+        /// the 403 filter is.
+        pub async fn mediablock(this: &This, cx: &mut Cx) {
+            let c = cfg(this, cx);
+            let (folder, _) = media_dirs(&c.out);
+            let mut o = BrowserOptions::new(c.profile("Media"));
+            o.local = Some(LocalFolder::new(MEDIA_HOST, folder));
+            o.settings.muted = true;
+            let p = add(this, cx, "Local media (locked)", o, 0);
+            if !created(this, cx, p).await {
+                return;
+            }
+            for (i, file) in ["clip.mp4", "still.png", "tone.wav", "clip.mp4", "doc.pdf", "still.png"].into_iter().enumerate() {
+                slog!("ROUND {i} {file}: {}", open_local(this, cx, p, file).await);
+                sleep(cx, 1500).await;
+                let tag = format!("r{i}");
+                let hits_before = support::hits().len();
+                let udp_before = support::udp_packets();
+                let m = mark(this, cx);
+                slog!("ROUND {i} script: {}", script(this, cx, p, &leak_script(c.port, &tag)).await);
+                sleep(cx, 3000).await;
+                let blocked: Vec<String> = guarded(this, cx, p, m)
+                    .into_iter()
+                    .filter_map(|l| l.split(&format!("{tag}-")).nth(1).map(|r| r.split(' ').next().unwrap_or("").to_string()))
+                    .collect();
+                let reached: Vec<String> = leak_hits(hits_before)
+                    .into_iter()
+                    .filter_map(|h| h.split(&format!("{tag}-")).nth(1).map(str::to_string))
+                    .collect();
+                slog!(
+                    "ROUND {i} {file}: filter saw {blocked:?}; server got {reached:?}; udp datagrams {}",
+                    support::udp_packets() - udp_before
+                );
+                slog!("ROUND {i} page: {}", script(this, cx, p, "JSON.stringify(window.__leak)").await);
+                slog!("ROUND {i} probe: {}", script(this, cx, p, PROBE).await);
+            }
+        }
+
+        pub async fn media(this: &This, cx: &mut Cx) {
+            let c = cfg(this, cx);
+            let (folder, _outside) = media_dirs(&c.out);
+            let media_profile = c.profile("Media");
+            let mut o = BrowserOptions::new(media_profile.clone());
+            o.local = Some(LocalFolder::new(MEDIA_HOST, folder.clone()));
+            // No sound on this machine; WebView2 still reports playback
+            // (IsDocumentPlayingAudio is true while muted).
+            o.settings.muted = true;
+            let t0 = Instant::now();
+            let p = add(this, cx, "Local media (locked)", o, 0);
+            if !created(this, cx, p).await {
+                log_view(this, cx, p, "creation failed");
+                return;
+            }
+            slog!("locked view created in {} ms", t0.elapsed().as_millis());
+            stall_report(this, cx, "creating the locked view");
+
+            // 1. Video: the built-in player, as it comes up (it would autoplay;
+            // the view pauses it while muted).
+            slog!("VIDEO clip.mp4: {}", open_local(this, cx, p, "clip.mp4").await);
+            for wait in [300u64, 1200] {
+                sleep(cx, wait).await;
+                let audio = read_view(this, cx, p, |v| v.is_playing_audio()).flatten();
+                slog!("VIDEO probe +{wait} ms: {} playing_audio={audio:?}", script(this, cx, p, PROBE).await);
+            }
+            log_view(this, cx, p, "video");
+            shot(this, cx, "media-video").await;
+            stall_report(this, cx, "opening the video");
+            let dir = media_profile.data_dir.clone();
+            for line in cx.background_executor().spawn(async move { memory_report(&dir) }).await {
+                slog!("MEMORY one locked view with the video: {line}");
+            }
+            // Start playback through the test hook (no user gesture).
+            let asked = script(
+                this,
+                cx,
+                p,
+                "(() => { const v = document.querySelector('video'); window.__play = 'pending'; \
+                 v.play().then(() => window.__play = 'playing', e => window.__play = 'refused ' + e.name); return 'asked'; })()",
+            )
+            .await;
+            sleep(cx, 1500).await;
+            let state = script(this, cx, p, "({ play: window.__play, t: document.querySelector('video').currentTime })").await;
+            let audio = read_view(this, cx, p, |v| v.is_playing_audio()).flatten();
+            slog!("VIDEO play() through the test hook: {asked} -> {state} playing_audio={audio:?}");
+            sleep(cx, 1000).await;
+            slog!("VIDEO probe 1 s later: {}", script(this, cx, p, PROBE).await);
+            shot(this, cx, "media-video-playing").await;
+
+            // The mute while a file loads, with the mute setting off: a
+            // silent WAV, so nothing can sound even if the pause failed.
+            on_view(this, cx, p, |v, _, cx| {
+                let s = BrowserSettings { muted: false, ..v.settings() };
+                v.apply_settings(s, cx);
+            });
+            slog!("QUIET setting muted=false, page muted now: {:?}", read_view(this, cx, p, |v| v.is_muted()).flatten());
+            slog!("QUIET silence.wav: {}", open_local(this, cx, p, "silence.wav").await);
+            for wait in [0u64, 300, 1200] {
+                sleep(cx, wait).await;
+                let muted = read_view(this, cx, p, |v| v.is_muted()).flatten();
+                slog!("QUIET probe +{wait} ms: page_muted={muted:?} {}", script(this, cx, p, PROBE).await);
+            }
+            on_view(this, cx, p, |v, _, cx| {
+                let s = BrowserSettings { muted: true, ..v.settings() };
+                v.apply_settings(s, cx);
+            });
+            slog!("QUIET setting muted=true again, page muted now: {:?}", read_view(this, cx, p, |v| v.is_muted()).flatten());
+
+            // What WebView2's own mapping does with hostile paths on the
+            // virtual host (same-origin requests never reach the 403 filter).
+            slog!("SAME HOST back to the video: {}", open_local(this, cx, p, "clip.mp4").await);
+            let same = "(() => { window.__same = {}; const list = ['/clip.mp4', '/STILL.PNG', '/still.png.', '/still.png%20', \
+                '/notes.txt', '/page.html', '/outside/outside.png', '/..%2Foutside%2Foutside.png', '/..%5Coutside%5Coutside.png', \
+                '/%2e%2e%5Coutside%5Coutside.png', '/..%255Coutside%255Coutside.png', '/%5C..%5Coutside%5Coutside.png', \
+                '/C:%5CWindows%5Cwin.ini', '/C%3A%5CWindows%5Cwin.ini', '/%5C%5Clocalhost%5CC%24%5CWindows%5Cwin.ini', \
+                '/still.png::%24DATA', '/still.png%3A%3A%24DATA']; \
+                for (const p of list) fetch(p).then(r => window.__same[p] = r.status, e => window.__same[p] = e.name); return list.length; })()";
+            script(this, cx, p, same).await;
+            sleep(cx, 1500).await;
+            slog!("SAME HOST fetch results: {}", script(this, cx, p, "JSON.stringify(window.__same)").await);
+
+            // The response headers the virtual host sends (caching).
+            script(
+                this,
+                cx,
+                p,
+                "(() => { window.__h = 'pending'; fetch('/still.png').then(r => { window.__h = r.status + ' ' + \
+                 [...r.headers].map(([k, v]) => k + ': ' + v).join('; '); }, e => window.__h = 'error ' + e.name); return 1; })()",
+            )
+            .await;
+            sleep(cx, 600).await;
+            slog!("HEADERS of https://{MEDIA_HOST}/still.png: {}", script(this, cx, p, "window.__h").await);
+
+            // 2. Requests that would send a file away, from the video page.
+            let hits_before = support::hits().len();
+            let udp_before = support::udp_packets();
+            let m = mark(this, cx);
+            slog!("LEAK script in the locked view: {}", script(this, cx, p, &leak_script(c.port, "locked")).await);
+            sleep(cx, 3500).await;
+            slog!("LEAK results in the page: {}", script(this, cx, p, "JSON.stringify(window.__leak)").await);
+            slog!("LEAK requests the server received: {:?}", leak_hits(hits_before));
+            slog!("LEAK udp datagrams received: {}", support::udp_packets() - udp_before);
+            for line in guarded(this, cx, p, m) {
+                slog!("LEAK guard: {line}");
+            }
+            // Top-level moves away: by script, by a form.
+            let m = mark(this, cx);
+            let hits_before = support::hits().len();
+            let nav = format!("location.href = 'http://127.0.0.1:{}/leak?locked-nav'; 'moved'", c.port);
+            slog!("LEAK script navigation: {}", script(this, cx, p, &nav).await);
+            sleep(cx, 800).await;
+            let form = format!(
+                "(() => {{ const f = document.createElement('form'); f.method = 'POST'; \
+                 f.action = 'http://127.0.0.1:{}/leak?locked-form'; document.documentElement.appendChild(f); f.submit(); return 'submitted'; }})()",
+                c.port
+            );
+            slog!("LEAK form post: {}", script(this, cx, p, &form).await);
+            sleep(cx, 1200).await;
+            slog!("LEAK navigation requests the server received: {:?}", leak_hits(hits_before));
+            for line in guarded(this, cx, p, m) {
+                slog!("LEAK guard: {line}");
+            }
+            log_view(this, cx, p, "after the leak tries");
+
+            // Page script is off: a script element added to the page does not
+            // run (the hook itself runs, as WebView2 documents).
+            let js = "(() => { window.__ran = false; const s = document.createElement('script'); \
+                s.textContent = 'window.__ran = true'; document.documentElement.appendChild(s); \
+                const i = document.createElement('img'); i.setAttribute('onerror', 'window.__handler = true'); \
+                i.src = 'data:,x'; document.documentElement.appendChild(i); return 'added'; })()";
+            script(this, cx, p, js).await;
+            sleep(cx, 500).await;
+            slog!("SCRIPT OFF in the locked view: {}", script(this, cx, p, "({ script_ran: window.__ran, handler_ran: window.__handler === true })").await);
+            // A download (a link with the download attribute): refused.
+            let m = mark(this, cx);
+            let js = "(() => { const a = document.createElement('a'); a.href = '/clip.mp4'; a.download = 'copy.mp4'; \
+                document.documentElement.appendChild(a); a.click(); return 'clicked'; })()";
+            slog!("DOWNLOAD in the locked view: {}", script(this, cx, p, js).await);
+            wait_event(this, cx, p, m, 5_000, "download", |e| matches!(e, BrowserEvent::DownloadRequested { .. })).await;
+            for line in guarded(this, cx, p, m) {
+                slog!("DOWNLOAD guard: {line}");
+            }
+
+            // 3. Every allowed type: does it play or show?
+            for name in [
+                "clip.webm", "clip.m4v", "clip.mov", "clip.mkv", "clip-vp9.mkv", "tone.mp3", "tone.m4a", "tone.aac",
+                "tone.flac", "tone.ogg", "tone.opus", "still.jpg", "anim.gif", "still.webp", "still.bmp", "still.avif",
+            ] {
+                if !folder.join(name).exists() {
+                    slog!("FORMAT {name}: no file (not made)");
+                    continue;
+                }
+                let m = mark(this, cx);
+                let opened = open_local(this, cx, p, name).await;
+                sleep(cx, 900).await;
+                slog!("FORMAT {name}: {opened}");
+                slog!("FORMAT {name} probe: {}", script(this, cx, p, PROBE).await);
+                for line in guarded(this, cx, p, m) {
+                    slog!("FORMAT {name} guard: {line}");
+                }
+            }
+
+            // 4. Audio, as it comes up.
+            slog!("AUDIO tone.wav: {}", open_local(this, cx, p, "tone.wav").await);
+            for wait in [300u64, 1200] {
+                sleep(cx, wait).await;
+                let audio = read_view(this, cx, p, |v| v.is_playing_audio()).flatten();
+                slog!("AUDIO probe +{wait} ms: {} playing_audio={audio:?}", script(this, cx, p, PROBE).await);
+            }
+            shot(this, cx, "media-audio").await;
+
+            // 5. Image, a Japanese name with a space, # and %, a PDF.
+            slog!("IMAGE still.png: {}", open_local(this, cx, p, "still.png").await);
+            sleep(cx, 500).await;
+            slog!("IMAGE probe: {}", script(this, cx, p, PROBE).await);
+            shot(this, cx, "media-image").await;
+            let name = "テスト 動画 #1 100%.mp4";
+            slog!("NAME {name:?}: {}", open_local(this, cx, p, name).await);
+            sleep(cx, 1200).await;
+            slog!("NAME probe: {}", script(this, cx, p, PROBE).await);
+            log_view(this, cx, p, "japanese name");
+            shot(this, cx, "media-name").await;
+            let m = mark(this, cx);
+            slog!("PDF doc.pdf: {}", open_local(this, cx, p, "doc.pdf").await);
+            sleep(cx, 2000).await;
+            slog!("PDF probe: {}", script(this, cx, p, PROBE).await);
+            for line in guarded(this, cx, p, m) {
+                slog!("PDF guard: {line}");
+            }
+            shot(this, cx, "media-pdf").await;
+            let m = mark(this, cx);
+            let hits_before = support::hits().len();
+            slog!("PDF hostile.pdf: {}", open_local(this, cx, p, "hostile.pdf").await);
+            sleep(cx, 3000).await;
+            slog!("PDF hostile probe: {}", script(this, cx, p, PROBE).await);
+            slog!("PDF hostile requests the server received: {:?}", leak_hits(hits_before));
+            for line in guarded(this, cx, p, m) {
+                slog!("PDF hostile guard: {line}");
+            }
+
+            // 6. Refused: scriptable files, paths out of the folder, sites.
+            let hits_before = support::hits().len();
+            for name in ["page.html", "pic.svg", "notes.txt"] {
+                let m = mark(this, cx);
+                let by_path = on_view(this, cx, p, |v, _, cx| v.show_local(name, cx));
+                let url = format!("https://{MEDIA_HOST}/{name}");
+                let by_url = on_view(this, cx, p, |v, _, cx| v.load_url(&url, cx));
+                slog!("REFUSED {name}: show_local -> {by_path:?}, load_url -> {by_url:?}");
+                if name == "page.html" {
+                    sleep(cx, 400).await;
+                    shot(this, cx, "media-refused-html").await;
+                }
+                // The same file reached by a page script navigation.
+                let js = format!("location.href = '{url}'; 'moved'");
+                script(this, cx, p, &js).await;
+                sleep(cx, 800).await;
+                for line in guarded(this, cx, p, m) {
+                    slog!("REFUSED {name} guard: {line}");
+                }
+            }
+            slog!("REFUSED files: requests the server received: {:?}", leak_hits(hits_before));
+            log_view(this, cx, p, "after the refused files");
+            for path in [
+                "../outside/outside.png",
+                "..\\outside\\outside.png",
+                "media-files/../../outside/outside.png",
+                "C:\\Windows\\Web\\Wallpaper\\Windows\\img0.jpg",
+                "C:/Windows/Web/Wallpaper/Windows/img0.jpg",
+                "\\\\localhost\\C$\\Windows\\Web\\Wallpaper\\Windows\\img0.jpg",
+                "\\\\?\\C:\\Windows\\Web\\Wallpaper\\Windows\\img0.jpg",
+                "/outside.png",
+                "still.png:hidden.png",
+                "still.png.",
+                "CON.mp4",
+            ] {
+                let r = on_view(this, cx, p, |v, _, cx| v.show_local(path, cx));
+                slog!("TRAVERSAL show_local({path:?}) -> {r:?}");
+            }
+            shot(this, cx, "media-refused-path").await;
+            let m = mark(this, cx);
+            for url in [
+                format!("https://{MEDIA_HOST}/..%2Foutside%2Foutside.png"),
+                format!("https://{MEDIA_HOST}/..%5Coutside%5Coutside.png"),
+                format!("https://{MEDIA_HOST}/%2e%2e/outside/outside.png"),
+                format!("https://{MEDIA_HOST}/C%3A%5CWindows%5Cwin.ini"),
+            ] {
+                let r = on_view(this, cx, p, |v, _, cx| v.load_url(&url, cx));
+                slog!("TRAVERSAL load_url({url}) -> {r:?}");
+                // By a page script, so it reaches WebView2's navigation event.
+                let js = format!("location.href = '{url}'; 'moved'");
+                script(this, cx, p, &js).await;
+                sleep(cx, 900).await;
+                log_view(this, cx, p, &format!("after the script navigation to {url}"));
+            }
+            for line in guarded(this, cx, p, m) {
+                slog!("TRAVERSAL guard: {line}");
+            }
+            slog!("IMAGE again in the locked view: {}", open_local(this, cx, p, "still.png").await);
+            let m = mark(this, cx);
+            let r = on_view(this, cx, p, |v, _, cx| v.load_url("https://example.com/", cx));
+            slog!("SITE load_url(https://example.com/) -> {r:?}");
+            let r = on_view(this, cx, p, |v, _, cx| v.navigate("www.wikipedia.org", cx));
+            slog!("SITE navigate(www.wikipedia.org) -> {r:?}");
+            let r = on_view(this, cx, p, |v, _, cx| v.load_url(&format!("http://{MEDIA_HOST}/still.png"), cx));
+            slog!("SITE load_url(http://{MEDIA_HOST}/still.png) -> {r:?}");
+            sleep(cx, 400).await;
+            for line in guarded(this, cx, p, m) {
+                slog!("SITE guard: {line}");
+            }
+            log_view(this, cx, p, "after the outside sites");
+            shot(this, cx, "media-refused-site").await;
+
+            // 7. Normal views must not reach the virtual host: one in the
+            // same profile (same browser, same cache), one in another.
+            let mut normal = Vec::new();
+            for (label, profile) in [("same profile", media_profile.clone()), ("another profile", c.profile("Main"))] {
+                let mut o = BrowserOptions::new(profile);
+                o.start_url = Some(c.local("/start"));
+                o.settings.muted = true;
+                // The control below must not leave its page through window.open.
+                o.new_window = NewWindowAction::Ignore;
+                let q = add(this, cx, &format!("Normal view, {label}"), o, 0);
+                if !created(this, cx, q).await {
+                    continue;
+                }
+                loaded(this, cx, q, 0, 10_000).await;
+                for url in [format!("https://{MEDIA_HOST}/still.png"), format!("http://{MEDIA_HOST}/still.png")] {
+                    let m = mark(this, cx);
+                    let r = on_view(this, cx, q, |v, _, cx| v.load_url(&url, cx));
+                    let done = wait_event(this, cx, q, m, 15_000, "isolation load", |e| {
+                        matches!(e, BrowserEvent::LoadingFinished { .. })
+                    })
+                    .await;
+                    sleep(cx, 300).await;
+                    slog!("ISOLATION {label}: load_url({url}) -> {r:?} -> {done:?}");
+                    slog!("ISOLATION {label} probe: {}", script(this, cx, q, PROBE).await);
+                    log_view(this, cx, q, &format!("isolation {label} {url}"));
+                }
+                let m = mark(this, cx);
+                on_view(this, cx, q, |v, _, cx| v.navigate(&c.local(&format!("/probe-local?host={MEDIA_HOST}")), cx));
+                let probe = wait_event(this, cx, q, m, 15_000, "probe title", |e| {
+                    matches!(e, BrowserEvent::TitleChanged(t) if t.matches('=').count() >= 3)
+                })
+                .await;
+                slog!("ISOLATION {label}: a normal page reading https://{MEDIA_HOST}/still.png -> {probe:?}");
+                normal.push(q);
+            }
+            shot(this, cx, "media-isolation").await;
+            // A service worker of a normal page in the locked view's profile.
+            if let Some(&q) = normal.first() {
+                let m = mark(this, cx);
+                on_view(this, cx, q, |v, _, cx| v.navigate(&c.local(&format!("/sw-probe?host={MEDIA_HOST}")), cx));
+                let sw = wait_event(this, cx, q, m, 15_000, "service worker probe", |e| {
+                    matches!(e, BrowserEvent::TitleChanged(t) if t.starts_with("sw ") && (t.contains("failed") || t.matches('=').count() >= 3))
+                })
+                .await;
+                slog!("ISOLATION same profile: a service worker reading https://{MEDIA_HOST}/ -> {sw:?}");
+            }
+            // The same page in a normal view: its script runs.
+            if let Some(&q) = normal.first() {
+                let js = "(() => { window.__ran = false; const s = document.createElement('script'); \
+                    s.textContent = 'window.__ran = true'; document.documentElement.appendChild(s); return window.__ran; })()";
+                slog!("SCRIPT ON in a normal view (control): {}", script(this, cx, q, js).await);
+            }
+
+            // 8. Control: the same leak script from a normal page reaches the
+            // server, so the locked result above means something.
+            if let Some(&q) = normal.first() {
+                let m = mark(this, cx);
+                on_view(this, cx, q, |v, _, cx| v.navigate(&c.local("/start"), cx));
+                loaded(this, cx, q, m, 10_000).await;
+                let hits_before = support::hits().len();
+                let udp_before = support::udp_packets();
+                slog!("CONTROL leak script in a normal view: {}", script(this, cx, q, &leak_script(c.port, "control")).await);
+                sleep(cx, 3500).await;
+                slog!("CONTROL results in the page: {}", script(this, cx, q, "JSON.stringify(window.__leak)").await);
+                slog!("CONTROL requests the server received: {:?}", leak_hits(hits_before));
+                slog!("CONTROL udp datagrams received: {}", support::udp_packets() - udp_before);
+            }
+            log_windows(this, cx, "end of media");
+            stall_report(this, cx, "the media scenario");
         }
     }
 }

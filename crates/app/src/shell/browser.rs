@@ -3,6 +3,10 @@
 //! holds one per column, side by side. Windows only for now; elsewhere the
 //! panes keep their placeholders.
 //!
+//! A Preview pane showing a video, a sound or a PDF holds one more: a
+//! locked view that can show files of the open folder and nothing else. It
+//! runs no page script, has no network and starts every file paused.
+//!
 //! A web page is a native child window, so it draws over everything GPUI
 //! draws. Two things follow. The window root renders the layer's tracker,
 //! which hides pages a frame did not paint (another section, a closed
@@ -72,9 +76,10 @@ mod on_windows {
     };
     use gpui_kit::prelude::FluentBuilder as _;
     use gpui_kit::*;
+    use web_pane::local::{MediaKind, media_kind};
     use web_pane::{
-        BrowserEvent, BrowserOptions, BrowserView, ColorScheme, NewWindowAction, OverlayKind,
-        OverlayToken, Profile, ReservedShortcut, WebLayer,
+        BrowserEvent, BrowserOptions, BrowserView, ColorScheme, LocalFolder, NewWindowAction,
+        OverlayKind, OverlayToken, Profile, ReservedShortcut, WebLayer,
     };
 
     use super::super::Shell;
@@ -95,6 +100,9 @@ mod on_windows {
     const HOME_PAGE: &str = "https://www.google.com/";
     /// A tab's name until its page has a title.
     const NEW_TAB_TITLE: &str = "New Tab";
+    /// The made-up host the open folder is served under inside a media
+    /// view. It ends in a reserved name, so it can never be a real site.
+    const MEDIA_HOST: &str = "workspace-files.invalid";
     /// Key context of gpui-kit's popup menus (menu bar, context menus).
     const POPUP_MENU_CONTEXT: &str = "PopupMenu";
 
@@ -107,6 +115,16 @@ mod on_windows {
         _events: Subscription,
     }
 
+    /// The locked view of a Preview pane that plays a file.
+    struct MediaPane {
+        view: Entity<BrowserView>,
+        /// The folder it can show files of.
+        root: PathBuf,
+        /// The file it shows, as a path inside the folder.
+        shown: String,
+        _events: Subscription,
+    }
+
     /// The window's web views and what guards overlays against them.
     pub struct Web {
         layer: WebLayer,
@@ -115,6 +133,8 @@ mod on_windows {
         tabs: HashMap<(u32, u32), TabSet>,
         /// The address a page starts at, until its browser opens.
         start_urls: HashMap<Key, String>,
+        /// The media views, by (section id, pane id) of their Preview pane.
+        media: HashMap<(u32, u32), MediaPane>,
         /// Held while native UI shows over the panes: pages are pictures.
         guard: Option<OverlayToken>,
         /// The profile's data folder; `None` when the system names no place
@@ -143,6 +163,7 @@ mod on_windows {
                 panes: HashMap::new(),
                 tabs: HashMap::new(),
                 start_urls: HashMap::new(),
+                media: HashMap::new(),
                 guard: None,
                 profile_dir: base.map(|base| base.join("browser").join("profiles").join("main")),
                 next_url: None,
@@ -502,6 +523,7 @@ mod on_windows {
             for (key, site) in missing {
                 self.open_browser(key, site, window, cx);
             }
+            self.sync_media(window, cx);
 
             // Changing the guard refreshes the window, so it waits until
             // this frame is drawn.
@@ -512,6 +534,127 @@ mod on_windows {
                     let _ = shell.update(cx, |shell, cx| shell.guard_pages(window, cx));
                 });
             }
+        }
+
+        /// The file the Preview panes play in a media view, with the folder
+        /// it is in: a video, a sound or a PDF the view can show. Images
+        /// are drawn by the app itself, and other files have no viewer.
+        fn playable(&self, cx: &App) -> Option<(PathBuf, String)> {
+            let file = self.opened.preview.as_ref()?;
+            let root = PathBuf::from(self.file_tree.read(cx).folder()?);
+            let plays = matches!(
+                media_kind(&file.name),
+                Some(MediaKind::Video | MediaKind::Audio | MediaKind::Pdf)
+            );
+            // Asked of the view's own rule too: one place decides.
+            let allowed = LocalFolder::new(MEDIA_HOST, root.clone()).url_of(&file.rel).is_ok();
+            (plays && allowed).then(|| (root, file.rel.clone()))
+        }
+
+        /// Keeps a media view in every Preview pane of the active section
+        /// while the opened file is one it plays, showing that file; closes
+        /// the views of panes that are gone or have nothing to play.
+        fn sync_media(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+            let playable = self.playable(cx);
+            let preview_panes = |section: &crate::sections::Section| {
+                let id = section.id;
+                section
+                    .panes
+                    .leaf_ids()
+                    .into_iter()
+                    .filter(|pane| section.panes.kind_of(*pane) == Some(PaneKind::Preview))
+                    .map(move |pane| (id, pane))
+                    .collect::<Vec<_>>()
+            };
+            let live: HashSet<(u32, u32)> = match &playable {
+                Some(_) => self.sections.items().iter().flat_map(preview_panes).collect(),
+                None => HashSet::new(),
+            };
+            // Dropping a view closes its page; one made for another folder
+            // cannot show this one.
+            self.web
+                .media
+                .retain(|key, pane| live.contains(key) && playable.as_ref().is_some_and(|(root, _)| *root == pane.root));
+            let Some((root, rel)) = playable else {
+                return;
+            };
+            for key in preview_panes(self.sections.active()) {
+                match self.web.media.get_mut(&key) {
+                    Some(pane) if pane.shown == rel => {}
+                    Some(pane) => {
+                        pane.shown = rel.clone();
+                        pane.view.update(cx, |view, cx| {
+                            let _ = view.show_local(&rel, cx);
+                        });
+                    }
+                    None => self.open_media(key, &root, &rel, window, cx),
+                }
+            }
+        }
+
+        /// Opens a locked view on `root` in a Preview pane, showing `rel`.
+        fn open_media(
+            &mut self,
+            key: (u32, u32),
+            root: &std::path::Path,
+            rel: &str,
+            window: &mut Window,
+            cx: &mut Context<Self>,
+        ) {
+            let Some(folder) = self.web.profile_dir.clone() else {
+                return;
+            };
+            let mut options = BrowserOptions::new(Profile::new(PROFILE_NAME, folder));
+            options.local = Some(LocalFolder::new(MEDIA_HOST, root));
+            // The pane's own heading names the file.
+            options.show_toolbar = false;
+            options.settings.color_scheme = ColorScheme::Dark;
+            options.reserved = reserved_shortcuts();
+            options.card_radius = ui::CARD_RADIUS;
+            options.card_border = ui::CARD_BORDER;
+            options.page_background = page_background(cx);
+            let layer = self.web.layer.clone();
+            let view = cx.new(|cx| BrowserView::new(&layer, options, window, cx));
+            view.update(cx, |view, cx| {
+                let _ = view.show_local(rel, cx);
+            });
+            let events = cx.subscribe_in(
+                &view,
+                window,
+                |shell, view, event: &BrowserEvent, window, cx| {
+                    shell.on_browser_event(view, event, window, cx);
+                },
+            );
+            self.web.media.insert(
+                key,
+                MediaPane {
+                    view,
+                    root: root.to_path_buf(),
+                    shown: rel.to_string(),
+                    _events: events,
+                },
+            );
+        }
+
+        /// The media view of a Preview pane under the file's heading, as
+        /// the pane's body. `None` when the pane has nothing to play.
+        pub(in super::super) fn media_view(&self, section: u32, pane: u32, cx: &App) -> Option<AnyElement> {
+            let media = self.web.media.get(&(section, pane))?;
+            let file = self.opened.preview.as_ref()?;
+            Some(
+                v_flex()
+                    .size_full()
+                    .child(
+                        div()
+                            .flex_none()
+                            .px_4()
+                            .pt_3()
+                            .pb_2()
+                            .child(crate::views::file_heading(file, cx)),
+                    )
+                    .child(div().flex_1().min_h_0().child(media.view.clone()))
+                    .into_any_element(),
+            )
         }
 
         /// Opens the browser for `key`. `site`: the fixed address of an SNS
@@ -576,6 +719,10 @@ mod on_windows {
                 .iter()
                 .find(|(_, pane)| pane.view == *view)
                 .map(|(key, _)| (key.0, key.1))
+                .or_else(|| {
+                    let media = self.web.media.iter().find(|(_, pane)| pane.view == *view);
+                    media.map(|(key, _)| *key)
+                })
         }
 
         fn on_browser_event(
@@ -925,6 +1072,10 @@ mod elsewhere {
         pub(in super::super) fn sync_browsers(&mut self, _window: &mut Window, _cx: &mut Context<Self>) {}
 
         pub(in super::super) fn social_tabs(&self) -> Option<Vec<PageTab>> {
+            None
+        }
+
+        pub(in super::super) fn media_view(&self, _section: u32, _pane: u32, _cx: &App) -> Option<AnyElement> {
             None
         }
 
