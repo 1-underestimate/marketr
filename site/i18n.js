@@ -5,6 +5,17 @@ window.I18N = {
     title: '{name} — SNS の仕事をするためのデスクトップアプリ',
     descriptor: 'SNS の仕事をするためのデスクトップアプリ。Windows 版のベータを準備しています。',
     cue: 'スクロール',
+    gallery: {
+      title: 'このアプリで作ったもの',
+      lead: '実際の仕事で作った、投稿の下書き、リサーチのまとめ、台本、絵コンテ。',
+      empty: '作例はこれから載せます',
+      items: [
+        { key: 'post', tab: '投稿の下書き', cap: 'フィードで見たものをクリップして、そのメモから下書きを書く。' },
+        { key: 'research', tab: 'リサーチ', cap: 'クリップとメモをリンクでつないで、1 つの調べものにまとめる。' },
+        { key: 'script', tab: '台本', cap: 'クリップした引用を並べて、短い動画の台本にする。' },
+        { key: 'storyboard', tab: '絵コンテ', cap: '台本をコマに割って、撮る順に並べる。' }
+      ]
+    },
     /* Small labels that land around each figure's copy. */
     tags: [['340px', 'タブ', '自分でログイン'], ['clips/', '.md', '上書きしない'], ['[[リンク]]', '逆リンク', 'グラフ'], ['Markdown', '手元のディスク'], ['白', '黒', '70MB']],
     closing: 'ここまでが、いま動いているものです。次は、列からのクリップと、脚本・絵コンテ。',
@@ -36,6 +47,17 @@ window.I18N = {
     title: '{name} — a desktop app for doing social media work',
     descriptor: 'A desktop app for doing social media work. The Windows beta is being prepared.',
     cue: 'Scroll',
+    gallery: {
+      title: 'Made with the app',
+      lead: 'Drafts of posts, research write-ups, scripts and storyboards from real work.',
+      empty: 'Examples will be added here',
+      items: [
+        { key: 'post', tab: 'Post drafts', cap: 'Clip what you saw in a feed, then write the draft from that note.' },
+        { key: 'research', tab: 'Research', cap: 'Clips and notes, linked into one piece of research.' },
+        { key: 'script', tab: 'Scripts', cap: 'Line up the quotes you clipped into the script of a short video.' },
+        { key: 'storyboard', tab: 'Storyboards', cap: 'Cut the script into panels and put them in shooting order.' }
+      ]
+    },
     tags: [['340px', 'tabs', 'your login'], ['clips/', '.md', 'never replaced'], ['[[link]]', 'backlinks', 'graph'], ['Markdown', 'your disk'], ['light', 'dark', '70 MB']],
     closing: 'That is what works today. Next: clipping straight from a column, then scripts and storyboards.',
     footer: '{name} is a provisional name. Instagram, X, TikTok, Threads and YouTube are trademarks of their owners, shown only to say which sites the app can display. © 2026',

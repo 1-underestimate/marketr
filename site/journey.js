@@ -1,10 +1,11 @@
-/* journey.js: the scroll drives a camera. The window starts flat and usable;
-   it leans back onto a board and unfolds into its layers; then, one part at
-   a time, a copy of the part is pulled out and set beside the window, and
-   the caption speaks from that copy. The copies stand in a row, tied to one
-   another, and the camera travels sideways along them; at the end it steps
-   back to see the whole row, and everything folds into the flat window.
-   Tune: DETAILS (where each copy stands), SHOTS (how the camera frames it),
+/* journey.js: the scroll drives a camera. On load the window assembles
+   itself from its pieces and lies flat, usable. On scroll it leans back onto
+   a board and unfolds into its layers; then, one part at a time, a copy of
+   the part stands beside the window and the caption speaks from that copy.
+   There is one place for the copy: the first flies out of its part, the
+   later ones turn in place, so the eye never has to chase anything. At the
+   end the copy goes home and the window folds flat again.
+   Tune: STAND (where the copy stands), SHOTS (angle and lens per figure),
    STAGGER and HINGE (the unfolding), LAG (how the camera follows). */
 (function () {
   'use strict';
@@ -19,12 +20,12 @@
   var still = S.reduced || window.innerWidth < 900;
   document.documentElement.classList.toggle('still', still);
 
-  /* Experimental effects, on trial. Add ?fx=0 to the address to see the page without them.
+  /* Experimental effects, on trial. Off unless ?fx=1 is added to the address: the owner found them poor as they are.
      12 heat afterimage: what moved leaves a pink trail with a blue bleed.
      13 time streaks: vertical lines of light where a copy lands.
      14 flowing stripes: pale blue stripes run through a copy as it lands, and
         a red ellipse follows whatever is moving. */
-  var FX = !/[?&]fx=0/.test(window.location.search) && !S.reduced;
+  var FX = /[?&]fx=1/.test(window.location.search) && !S.reduced;
   var overlay = document.createElement('div');
   overlay.className = 'fx';
   stage.appendChild(overlay);
@@ -62,58 +63,42 @@
   }
   var moving = null;                               /* the thing in flight, if any */
 
-  /* ---------- where the copies stand: a row to the right of the window ---------- */
-  var DETAILS = [
-    { x: 1640, y: 56, z: 150, scale: 1 },       /* the SNS Columns pane */
-    { x: 2480, y: 210, z: 220, scale: 1 },      /* the clip, as the file it became */
-    { x: 3200, y: 40, z: 160, scale: 1.25 },    /* the Notes pane with the graph */
-    { x: 3880, y: 170, z: 110, scale: .62 },    /* the folder */
-    { x: 4900, y: 90, z: 60, scale: .8 }        /* the window in the other theme */
-  ];
-  /* The camera for each figure: it comes in at `a` and leaves at `b`, moving
-     sideways in between. dx: how far it travels past the copy's centre. */
-  /* No two figures share an angle. persp is the lens: a small number is a
-     wide lens held close (strong perspective, like leaning into a screen),
-     a large one is a long lens from far away (flat, like a drawing).
-     rx: how far the camera leans back (75 looks across the board, 35 looks
-     down on it). rz: which side it stands on. */
+  /* ---------- the stand: the one place beside the window where a copy shows ---------- */
+  var STAND = { x: 1993, y: 450, z: 150 };      /* its centre, in the window's own plane */
+  var BASE = [[706, 788], [600, 430], [422, 788], [1440, 900], [1440, 900]];
+  var SCALE = [1, 1, 1, .5, .5];                /* the folder and the whole window are shown at half size */
+  function size(i) { return { w: BASE[i][0] * SCALE[i], h: BASE[i][1] * SCALE[i] }; }
+  var DETAILS = BASE.map(function (b, i) { var z = size(i); return { x: STAND.x - z.w / 2, y: STAND.y - z.h / 2, z: STAND.z, scale: SCALE[i] }; });
+  /* The camera keeps the same subject (window on the left, stand on the
+     right) and only changes how it looks at it: rx is how far it leans back,
+     rz which way it is turned, persp the lens (small is close and wide,
+     strong perspective). dx: how far it drifts sideways during a figure. */
   var SHOTS = [
-    { rx: 66, rx2: 53, rz: -27, rz2: -9, dx: 170, fill: .5, persp: 1300 },    /* low and close, sweeping past */
-    { rx: 52, rx2: 58, rz: 20, rz2: 7, dx: 130, fill: .44, persp: 1900 },     /* from the other side */
-    { rx: 36, rx2: 54, rz: -34, rz2: -20, dx: 150, fill: .44, persp: 2600 },  /* from above, then leaning in */
-    { rx: 72, rx2: 56, rz: -22, rz2: -6, dx: 190, fill: .56, persp: 1300 },   /* along the board, very close */
-    { rx: 57, rx2: 60, rz: 16, rz2: -14, dx: 220, fill: .6, persp: 1700 }     /* a slow turn around the pair */
+    { rx: 66, rx2: 53, rz: -27, rz2: -9, dx: 170, persp: 1300 },
+    { rx: 54, rx2: 51, rz: -11, rz2: -17, dx: 60, persp: 1700 },
+    { rx: 51, rx2: 56, rz: -18, rz2: -10, dx: 60, persp: 1500 },
+    { rx: 56, rx2: 52, rz: -9, rz2: -19, dx: 60, persp: 1900 },
+    { rx: 52, rx2: 55, rz: -20, rz2: -12, dx: 60, persp: 1600 }
   ];
-  var SPAN = [[.19, .30], [.35, .46], [.51, .61], [.66, .76], [.80, .895]];   /* each figure's share of the scroll */
-  var LAND = .955;        /* from here everything folds back into the flat window */
+  var SPAN = [[.19, .32], [.36, .48], [.52, .64], [.68, .79], [.83, .93]];   /* each figure's share of the scroll */
+  var LAND = .945;        /* from here the copy goes home and the window folds flat */
   var LAG = 6.5;          /* how quickly the camera catches the scroll (1/s) */
-  var RISE = 520;         /* px the window lifts to show the folder under it */
   var STAGGER = .075;     /* each layer starts to lift this much later than the one before */
   var HINGE = 15;         /* degrees a pane swings while it unfolds */
   var SLOT = { x: .05, y: .6 };   /* where the caption plate sits, as shares of the viewport */
 
   var FLAT = { rx: 0, rz: 0, s: 1, px: 720, py: 450, tx: .5, ty: .478, lift: 0, rise: 0, persp: 4200 };
   function key(at, fig, o) { var k = { at: at, fig: fig }; for (var n in FLAT) k[n] = o && o[n] != null ? o[n] : FLAT[n]; return k; }
-  function size(i) {      /* the size a copy has where it stands */
-    var base = [[706, 788], [600, 430], [422, 788], [1440, 900], [1440, 900]][i];
-    return { w: base[0] * DETAILS[i].scale, h: base[1] * DETAILS[i].scale };
-  }
   function shot(i, late) {
-    var d = DETAILS[i], z = size(i), sh = SHOTS[i];
-    return { rx: late ? sh.rx2 : sh.rx, rz: late ? sh.rz2 : sh.rz, s: S.clamp(sh.fill * W / z.w, .42, 1.15), px: d.x + z.w / 2 + (late ? sh.dx : -sh.dx), py: d.y + z.h / 2, tx: .6, ty: .5, lift: 1, persp: sh.persp };
+    var sh = SHOTS[i];
+    return { rx: late ? sh.rx2 : sh.rx, rz: late ? sh.rz2 : sh.rz, s: 1.02, px: STAND.x + (late ? sh.dx : -sh.dx), py: STAND.y, tx: .6, ty: .5, lift: 1, persp: sh.persp };
   }
   var OVER = { rx: 58, rz: -26, s: .9, tx: .5, ty: .52, lift: 1, persp: 1700 };
-  var UNDER = { rx: 64, rz: -30, s: .6, px: 720, py: 450, tx: .5, ty: .72, lift: 1, rise: 1, persp: 1500 };
-  var ROW = { rx: 62, rz: -18, s: .22, px: 2850, py: 450, tx: .5, ty: .52, lift: 1, persp: 1500 };
+  /* How the page first appears: its pieces apart, seen from the side, before they come together. */
+  var APART = key(0, -1, { rx: 60, rz: -34, s: .72, tx: .5, ty: .54, lift: 1, persp: 1500 });
   var KEYS = [key(0, -1), key(.04, -1), key(.125, -1, OVER)];
-  SPAN.forEach(function (sp, i) {
-    if (i === 3) {      /* the folder: first under the lifted window, then its copy in the row */
-      KEYS.push(key(sp[0], 3, UNDER), key(sp[0] + .035, 3, UNDER));
-      var late = shot(3, true); late.rise = 1;
-      KEYS.push(key(sp[1] - .02, 3, late), key(sp[1], -1, late));
-    } else KEYS.push(key(sp[0], i, shot(i, false)), key(sp[1], -1, shot(i, true)));
-  });
-  KEYS.push(key(.93, -1, ROW), key(LAND, -1, ROW), key(.992, -1), key(1, -1));
+  SPAN.forEach(function (sp, i) { KEYS.push(key(sp[0], i, shot(i, false)), key(sp[1], -1, shot(i, true))); });
+  KEYS.push(key(LAND, -1, OVER), key(.992, -1), key(1, -1));
 
   var vw = 0, vh = 0, fit = 1;
   function measure() {
@@ -171,14 +156,15 @@
       from: Math.min(i, 7) * STAGGER, to: Math.min(i, 7) * STAGGER + (1 - 7 * STAGGER),
       spring: new S.Spring(0, { stiffness: 130, damping: 12.5, precision: .002, onUpdate: function (v) {
         host.style.setProperty('--lift', v.toFixed(3));
-        if (pane) host.style.setProperty('--hinge', (Math.sin(Math.PI * S.clamp(v, 0, 1)) * HINGE * dir).toFixed(2));
+        if (pane) host.style.setProperty('--hinge', (-Math.sin(Math.PI * S.clamp(v, 0, 1)) * HINGE * (dir > 0 ? 1 : .6)).toFixed(2));
       } })
     };
   });
   function unfold(lift) {
     layers.forEach(function (l) {
       var want = S.smooth(l.from, l.to, lift);
-      if (Math.abs(want - l.spring.target) > .004) l.spring.set(want);
+      if (want < .004) want = 0; else if (want > .996) want = 1;
+      if (want !== l.spring.target && (Math.abs(want - l.spring.target) > .004 || want === 0 || want === 1)) l.spring.set(want);
     });
   }
 
@@ -201,7 +187,7 @@
     function () { return app.pane('social'); },
     function () { return S.qs('#clipsRow'); },
     function () { return app.pane('notes'); },
-    function () { return under; },
+    function () { return S.qs('#tree'); },
     function () { return S.qs('.base', win); }
   ];
   function content(i) {
@@ -238,52 +224,48 @@
       onRest: function (p) { if (p < .01 && dt.el) { dt.el.remove(); dt.shadow.remove(); dt.el = dt.shadow = null; } } });
     return true;
   }
-  /* A copy leaves its part, arcs over the board and lands in its place. */
+  /* A copy either leaves its part, arcs over the board and lands on the
+     stand (the first one, and the last one going home), or turns in place
+     like a page (one copy giving way to the next). */
   function pose(dt) {
     if (!dt.el) return;
     var d = DETAILS[dt.i], z = size(dt.i), f = dt.from, p = dt.p, q = S.clamp(p, 0, 1);
-    var k = S.lerp(Math.min(f.w / z.w, f.h / z.h, 1), 1, p);
-    var x = S.lerp(f.x, d.x, p), y = S.lerp(f.y, d.y, p), zz = S.lerp(70, d.z, p) + Math.sin(Math.PI * q) * 240;
-    dt.el.style.transform = 'translate3d(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px,' + zz.toFixed(1) + 'px) rotateZ(' + ((1 - p) * -7).toFixed(2) + 'deg) scale(' + k.toFixed(4) + ')';
-    dt.el.style.opacity = S.clamp(p * 5, 0, 1).toFixed(3);
-    dt.shadow.style.transform = 'translate3d(' + (x + 26).toFixed(1) + 'px,' + (y + 44).toFixed(1) + 'px,-3px) scale(' + k.toFixed(4) + ')';
-    dt.shadow.style.opacity = (S.clamp(p, 0, 1) * (1 - Math.sin(Math.PI * q) * .55)).toFixed(3);
+    if (dt.turn) {
+      dt.el.style.transform = 'translate3d(' + (d.x + z.w / 2).toFixed(1) + 'px,' + d.y.toFixed(1) + 'px,' + d.z + 'px) rotateY(' + ((1 - q) * -92).toFixed(2) + 'deg) translateX(' + (-z.w / 2).toFixed(1) + 'px)';
+      dt.el.style.opacity = S.clamp(q * 3, 0, 1).toFixed(3);
+      dt.shadow.style.transform = 'translate3d(' + (d.x + 26).toFixed(1) + 'px,' + (d.y + 44).toFixed(1) + 'px,-3px)';
+      dt.shadow.style.opacity = q.toFixed(3);
+    } else {
+      var k = S.lerp(Math.min(f.w / z.w, f.h / z.h, 1), 1, p);
+      var x = S.lerp(f.x, d.x, p), y = S.lerp(f.y, d.y, p), zz = S.lerp(70, d.z, p) + Math.sin(Math.PI * q) * 240;
+      dt.el.style.transform = 'translate3d(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px,' + zz.toFixed(1) + 'px) rotateZ(' + ((1 - p) * -7).toFixed(2) + 'deg) scale(' + k.toFixed(4) + ')';
+      dt.el.style.opacity = S.clamp(p * 5, 0, 1).toFixed(3);
+      dt.shadow.style.transform = 'translate3d(' + (x + 26).toFixed(1) + 'px,' + (y + 44).toFixed(1) + 'px,-3px) scale(' + k.toFixed(4) + ')';
+      dt.shadow.style.opacity = (q * (1 - Math.sin(Math.PI * q) * .55)).toFixed(3);
+      var flight = dt.spring && dt.spring.active && q > .04 && q < .93;
+      if (flight && Math.abs(p - (dt.ghostAt || 0)) > .075) { dt.ghostAt = p; ghost(rig, dt.el.style.transform, z.w, z.h); }
+      if (flight) moving = dt.el; else if (moving === dt.el) moving = null;
+    }
     dt.el.classList.toggle('on', p > .8);
-    /* In flight: a trail behind it, and the ellipse on it. Landing: streaks and stripes. */
-    var flight = dt.spring && dt.spring.active && q > .04 && q < .93;
-    if (flight && Math.abs(p - (dt.ghostAt || 0)) > .075) { dt.ghostAt = p; ghost(rig, dt.el.style.transform, z.w, z.h); }
-    if (flight) moving = dt.el; else if (moving === dt.el) moving = null;
-    if (p > .93 && !dt.landed && dt.on) { dt.landed = true; streaks(dt.el); dt.el.classList.add('scan'); }
+    if (p > .93 && !dt.landed && dt.on) { dt.landed = true; streaks(dt.el); if (FX) dt.el.classList.add('scan'); }
     if (p < .5) { dt.landed = false; dt.el.classList.remove('scan'); }
   }
-  function setDetail(dt, on) {
+  /* turn: another copy is on the stand, so this one turns in place. */
+  function setDetail(dt, on, turn) {
     if (on === dt.on) return;
     if (on && !dt.el && !build(dt)) return;
-    dt.on = on;
-    if (dt.spring) dt.spring.set(on ? 1 : 0);
+    dt.on = on; dt.turn = turn;
+    if (!dt.spring) return;
+    if (on && turn) window.setTimeout(function () { if (dt.on) dt.spring.set(1); }, 170);   /* after the other has turned away */
+    else dt.spring.set(on ? 1 : 0);
   }
 
-  /* ---------- the lines: part to copy (dashed), copy to copy (the row) ---------- */
+  /* ---------- the line from a part to its copy (dashed) ---------- */
   var lineEls = [];
   function centre(el, st) { var r = el.getBoundingClientRect(); return [(r.left + r.right) / 2 - st.left, (r.top + r.bottom) / 2 - st.top]; }
-  /* The track on the board: from the window to the first copy, then copy to
-     copy. Each piece draws itself toward the next copy as that copy lands. */
-  var rails = DETAILS.map(function (d, i) {
-    var a = i ? [DETAILS[i - 1].x + size(i - 1).w / 2, DETAILS[i - 1].y + size(i - 1).h / 2] : [W - 40, H / 2];
-    var z = size(i), b = [d.x + z.w / 2, d.y + z.h / 2];
-    var el = document.createElement('div');
-    el.className = 'rail';
-    el.style.width = Math.hypot(b[0] - a[0], b[1] - a[1]).toFixed(1) + 'px';
-    el.dataset.at = 'translate3d(' + a[0].toFixed(1) + 'px,' + a[1].toFixed(1) + 'px,-3px) rotate(' + (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI).toFixed(2) + 'deg)';
-    rig.insertBefore(el, win);
-    return el;
-  });
   function drawLinks(alpha, fig) {
     var st = stage.getBoundingClientRect(), need = [];
     details.forEach(function (dt) {
-      var p = dt.el ? S.clamp(dt.p, 0, 1) : 0;
-      rails[dt.i].style.transform = rails[dt.i].dataset.at + ' scaleX(' + p.toFixed(3) + ')';
-      rails[dt.i].style.opacity = (p * alpha).toFixed(3);
       if (!dt.el || dt.p < .5 || dt.i !== fig) return;
       var src = SOURCES[dt.i]();
       if (src) need.push({ a: centre(src, st), b: centre(S.qs('.d-body', dt.el), st), cls: 'link', o: S.clamp((dt.p - .5) * 2, 0, 1) });
@@ -373,7 +355,12 @@
   win.addEventListener('click', function () { window.setTimeout(function () { if (auraOn) auraStep(); }, 60); });
 
   /* ---------- the camera ---------- */
-  var cam = key(0, -1), pointer = { x: 0, y: 0 }, clock = 0;
+  var cam = key(0, -1), pointer = { x: 0, y: 0 }, clock = 0, showing = -1;
+  /* The opening: 1 while the pieces are apart, 0 once they have come together. */
+  var apart = 1;
+  for (var c0 in FLAT) cam[c0] = APART[c0];
+  var opening = new S.Spring(1, { stiffness: 22, damping: 8.5, precision: .002, onUpdate: function (v) { apart = v; } });
+  window.setTimeout(function () { opening.set(0); }, 380);
   function target(p) {
     var a = KEYS[0], b = KEYS[KEYS.length - 1];
     for (var i = 0; i < KEYS.length - 1; i++) if (p >= KEYS[i].at && p <= KEYS[i + 1].at) { a = KEYS[i]; b = KEYS[i + 1]; break; }
@@ -388,11 +375,19 @@
   function frame(dt) {
     clock += dt;
     var p = progress(), goal = target(p), k = 1 - Math.exp(-dt * LAG);
+    if (apart > .002 && p < .02) { var a = S.clamp(apart, 0, 1.2); for (var m in FLAT) goal[m] = S.lerp(goal[m], APART[m], a); k = 1; }
     for (var n in FLAT) cam[n] += (goal[n] - cam[n]) * k;
     if (goal.fig !== shownFig) { shownFig = goal.fig; if (shownFig >= 0) enter(shownFig); else if (p < SPAN[0][0] || p > LAND) delete win.dataset.focus; }
 
     unfold(goal.lift);
-    details.forEach(function (d) { setDetail(d, entered[d.i] && p >= SPAN[d.i][0] + (d.i === 3 ? .045 : .012) && p < LAND); });
+    /* One copy at a time: the one of the latest figure the scroll has reached. */
+    var want = -1;
+    if (p < LAND) SPAN.forEach(function (sp, i) { if (p >= sp[0] + .012 && entered[i]) want = i; });
+    if (want !== showing) {
+      var turn = want >= 0 && showing >= 0;
+      details.forEach(function (d) { setDetail(d, d.i === want, turn); });
+      showing = want;
+    }
 
     /* The camera never quite stops: a slow drift, and a little give to the pointer. */
     var alive = S.clamp(cam.lift, 0, 1);
@@ -401,9 +396,7 @@
     rig.style.transformOrigin = cam.px.toFixed(1) + 'px ' + cam.py.toFixed(1) + 'px';
     rig.style.transform = 'translate3d(' + (cam.tx * vw - cam.px).toFixed(1) + 'px,' + (cam.ty * vh - cam.py).toFixed(1) + 'px,0) rotateX(' + rx.toFixed(3) + 'deg) rotateZ(' + rz.toFixed(3) + 'deg) scale(' + (fit * cam.s).toFixed(4) + ')';
     stage.style.perspective = cam.persp.toFixed(0) + 'px';
-    win.style.transform = cam.rise > .002 ? 'translateZ(' + (cam.rise * RISE).toFixed(1) + 'px)' : '';
     board.style.opacity = glow.style.opacity = veil.style.opacity = alive.toFixed(3);
-    under.style.opacity = S.clamp(cam.rise * 1.6, 0, 1).toFixed(3);
     var flat = 1 - S.smooth(0, .5, cam.lift);
     descriptor.style.opacity = p > .97 ? '0' : flat.toFixed(3);
     cue.style.opacity = p > .97 ? '0' : flat.toFixed(3);

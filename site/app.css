@@ -35,6 +35,8 @@
 }
 .card.L { box-shadow: calc(var(--lift, 0) * -14px) calc(var(--lift, 0) * 22px) calc(var(--lift, 0) * 34px) rgba(70, 32, 0, calc(var(--lift, 0) * .16)); }
 
+/* The base sits a hair behind everything else, so nothing ever fights it for the same plane. */
+.base.L { transform: translateZ(-1px); }
 .base {
   position: absolute; inset: 0; background: var(--canvas); border-radius: 10px;
   box-shadow: 0 0 0 1px var(--line), 0 50px 90px -40px rgba(70, 32, 0, .34);
