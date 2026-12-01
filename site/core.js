@@ -99,6 +99,7 @@
     root.setAttribute('lang', lang);
     qsa('[data-i18n]').forEach(function (el) { el.textContent = t(el.getAttribute('data-i18n')) || ''; });
     qsa('[data-lang]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-lang') === lang)); });
+    qsa('[data-brand="name"]').forEach(function (el) { el.textContent = BRAND.name; });
     document.title = t('title') || BRAND.name;
     var meta = qs('meta[name="description"]');
     if (meta) meta.setAttribute('content', t('descriptor') || '');

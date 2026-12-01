@@ -5,6 +5,12 @@ window.I18N = {
     title: '{name} — SNS の仕事をするためのデスクトップアプリ',
     descriptor: 'SNS の仕事をするためのデスクトップアプリ。Windows 版のベータを準備しています。',
     cue: 'スクロール',
+    problem: '調べたものが、タブと、スクショと、どこかのメモに散らばる。',
+    end: {
+      words: ['並べる', 'クリップする', 'つなぐ', '手元に残す'],
+      line: 'SNS の仕事をするためのデスクトップアプリ。',
+      status: 'Windows 版のベータを準備しています。'
+    },
     gallery: {
       title: 'このアプリで作ったもの',
       lead: '実際の仕事で作った、投稿の下書き、リサーチのまとめ、台本、絵コンテ。',
@@ -48,6 +54,12 @@ window.I18N = {
     title: '{name} — a desktop app for doing social media work',
     descriptor: 'A desktop app for doing social media work. The Windows beta is being prepared.',
     cue: 'Scroll',
+    problem: 'What you looked up ends up scattered across tabs, screenshots and a note somewhere.',
+    end: {
+      words: ['Line up', 'Clip', 'Link', 'Keep'],
+      line: 'A desktop app for doing social media work.',
+      status: 'The Windows beta is being prepared.'
+    },
     gallery: {
       title: 'Made with the app',
       lead: 'Drafts of posts, research write-ups, scripts and storyboards from real work.',

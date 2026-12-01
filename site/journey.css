@@ -11,7 +11,7 @@ body {
   font: 15px/1.6 "Segoe UI Variable Text", "Segoe UI", "Yu Gothic UI", "Hiragino Sans", system-ui, sans-serif;
 }
 
-.journey { position: relative; height: 820vh; }
+.journey { position: relative; height: 920vh; }
 .stage { position: sticky; top: 0; height: 100vh; overflow: hidden; perspective: 4200px; perspective-origin: 50% 46%; }
 .rig { position: absolute; left: 0; top: 0; width: 1440px; height: 900px; transform-style: preserve-3d; will-change: transform; }
 .rig > .win { position: absolute; left: 0; top: 0; }
@@ -143,6 +143,32 @@ body {
 .scroll-cue { position: absolute; right: 28px; bottom: 16px; display: flex; align-items: center; gap: 10px; font: 12px/1.5 var(--mono); color: var(--text-muted); }
 .scroll-cue i { width: 1px; height: 22px; background: var(--text-muted); transform-origin: top; animation: cue 1.8s ease-in-out infinite; }
 @keyframes cue { 0%, 100% { transform: scaleY(.25); } 50% { transform: scaleY(1); } }
+
+.margin-line.problem { opacity: 0; font-size: 15px; color: var(--text); left: 20px; right: auto; bottom: 12px; padding: 7px 12px; border: 1px solid var(--line); border-radius: 3px; background: color-mix(in srgb, var(--page) 92%, transparent); }
+
+/* The closing card. The ground is one solid colour with a dashed grid; the
+   words are white labels pushed in from the left and the right, one at a
+   time, the one just pushed in full strength and the earlier ones stepped
+   back; then the name holds. The window, shrunk to a tile, sits above. */
+.endcard {
+  position: absolute; inset: 0; opacity: 0; visibility: hidden; overflow: hidden; background-color: var(--primary); color: #fff;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='72' height='72'><path d='M0 .5H72M.5 0V72' fill='none' stroke='white' stroke-opacity='.5' stroke-dasharray='5 7'/></svg>");
+}
+.e-words { position: absolute; left: 0; right: 0; top: 47%; display: grid; gap: 14px; justify-items: center; }
+.e-word {
+  padding: .12em .42em .16em; background: #fff; color: #2B1608; font-weight: 700; letter-spacing: -.02em; line-height: 1.1;
+  font-size: clamp(30px, 5.4vw, 78px); opacity: 0; transition: transform .65s cubic-bezier(.2, .9, .2, 1), opacity .4s;
+}
+.e-word.l { transform: translateX(-70vw); justify-self: start; margin-left: 12vw; }
+.e-word.r { transform: translateX(70vw); justify-self: end; margin-right: 12vw; }
+.e-word.in { transform: none; opacity: .38; }
+.e-word.in.now { opacity: 1; }
+.e-mark { position: absolute; left: 0; right: 0; top: 50%; display: grid; gap: 12px; justify-items: center; text-align: center; opacity: 0; transform: translateY(18px); transition: opacity .5s, transform .7s cubic-bezier(.2, .9, .2, 1); }
+.e-mark b { font-size: clamp(64px, 12vw, 190px); line-height: .95; letter-spacing: -.045em; font-weight: 700; }
+.e-mark span { font-size: clamp(16px, 1.6vw, 22px); }
+.e-mark em { font: 13px/1.5 var(--mono); font-style: normal; padding: 6px 12px; border: 1px dashed rgba(255, 255, 255, .7); border-radius: 999px; }
+.endcard.held .e-mark { opacity: 1; transform: none; }
+.still .endcard, .still .problem { display: none; }
 
 .plates { display: none; }
 

@@ -26,6 +26,11 @@
      time, then the window again. -->
 <main class="journey" id="journey">
   <div class="stage" id="stage">
+    <!-- The closing card's ground: a solid colour with a dashed grid, behind the window. -->
+    <div class="endcard" id="endcard" aria-hidden="true">
+      <div class="e-words" id="eWords"></div>
+      <div class="e-mark"><b data-brand="name"></b><span data-i18n="end.line"></span><em data-i18n="end.status"></em></div>
+    </div>
     <div class="rig" id="rig">
       <div class="board" id="board" aria-hidden="true"></div>
       <div class="glow" id="glow" aria-hidden="true"></div>
@@ -45,6 +50,7 @@
     </div>
 
     <p class="margin-line" id="descriptor" data-i18n="descriptor"></p>
+    <p class="margin-line problem" id="problem" data-i18n="problem"></p>
     <p class="margin-line closing" id="closing" data-i18n="closing"></p>
     <div class="scroll-cue" id="cue" aria-hidden="true"><span data-i18n="cue"></span><i></i></div>
   </div>

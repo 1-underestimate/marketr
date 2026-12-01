@@ -15,6 +15,7 @@
   var board = S.qs('#board'), glow = S.qs('#glow'), veil = S.qs('#veil'), under = S.qs('#under'), links = S.qs('#links');
   var caption = S.qs('#caption'), leader = S.qs('#leader'), line = S.qs('#leaderLine'), end = S.qs('#leaderEnd');
   var descriptor = S.qs('#descriptor'), closing = S.qs('#closing'), cue = S.qs('#cue');
+  var problem = S.qs('#problem'), endcard = S.qs('#endcard'), words = [], endAt = -1;
   var W = 1440, H = 900, NS = 'http://www.w3.org/2000/svg';
 
   var still = S.reduced || window.innerWidth < 900;
@@ -80,8 +81,9 @@
     { rx: 56, rx2: 52, rz: -9, rz2: -19, dx: 60, persp: 1900 },
     { rx: 52, rx2: 55, rz: -20, rz2: -12, dx: 60, persp: 1600 }
   ];
-  var SPAN = [[.19, .32], [.36, .48], [.52, .64], [.68, .79], [.83, .93]];   /* each figure's share of the scroll */
-  var LAND = .945;        /* from here the copy goes home and the window folds flat */
+  var SPAN = [[.17, .285], [.32, .43], [.465, .575], [.61, .71], [.745, .84]];   /* each figure's share of the scroll */
+  var LAND = .855;        /* from here the copy goes home and the window folds flat */
+  var CLOSE = .925;       /* from here the flat window turns into the closing card */
   var LAG = 6.5;          /* how quickly the camera catches the scroll (1/s) */
   var STAGGER = .075;     /* each layer starts to lift this much later than the one before */
   var HINGE = 15;         /* degrees a pane swings while it unfolds */
@@ -98,7 +100,9 @@
   var APART = key(0, -1, { rx: 60, rz: -34, s: .72, tx: .5, ty: .54, lift: 1, persp: 1500 });
   var KEYS = [key(0, -1), key(.04, -1), key(.125, -1, OVER)];
   SPAN.forEach(function (sp, i) { KEYS.push(key(sp[0], i, shot(i, false)), key(sp[1], -1, shot(i, true))); });
-  KEYS.push(key(LAND, -1, OVER), key(.992, -1), key(1, -1));
+  /* The end has no cut: the flat window shrinks to a tile on the closing card. */
+  var TILE = { s: .2, ty: .25 };
+  KEYS.push(key(LAND, -1, OVER), key(.895, -1), key(CLOSE, -1), key(.975, -1, TILE), key(1, -1, TILE));
 
   var vw = 0, vh = 0, fit = 1;
   function measure() {
@@ -118,7 +122,7 @@
 
   /* ---------- captions ---------- */
   function figures() { return S.t('figures') || []; }
-  function num(i) { return 'FIG. ' + (i + 1); }
+  function num(i) { return 'STEP ' + (i + 1) + ' / ' + figures().length; }
   function drawPlates() {
     S.qs('#plates').innerHTML = figures().map(function (f, i) {
       return '<article><div class="cap-num">' + num(i) + '</div><h2 class="cap-title"></h2><p class="cap-body"></p></article>';
@@ -398,11 +402,25 @@
     rig.style.transform = 'translate3d(' + (cam.tx * vw - cam.px).toFixed(1) + 'px,' + (cam.ty * vh - cam.py).toFixed(1) + 'px,0) rotateX(' + rx.toFixed(3) + 'deg) rotateZ(' + rz.toFixed(3) + 'deg) scale(' + (fit * cam.s).toFixed(4) + ')';
     stage.style.perspective = cam.persp.toFixed(0) + 'px';
     board.style.opacity = glow.style.opacity = veil.style.opacity = alive.toFixed(3);
-    var flat = 1 - S.smooth(0, .5, cam.lift);
-    descriptor.style.opacity = p > .97 ? '0' : flat.toFixed(3);
-    cue.style.opacity = p > .97 ? '0' : flat.toFixed(3);
-    closing.style.opacity = p > .97 ? flat.toFixed(3) : '0';
-    setAura(cam.lift < .03 && goal.lift < .03);
+    var flat = 1 - S.smooth(0, .5, cam.lift), early = p < .5;
+    descriptor.style.opacity = early ? flat.toFixed(3) : '0';
+    cue.style.opacity = early ? flat.toFixed(3) : '0';
+    closing.style.opacity = '0';
+    /* The problem, said once, while the window comes apart (before the first step). */
+    problem.style.opacity = (S.smooth(.05, .085, p) * (1 - S.smooth(.14, .17, p))).toFixed(3);
+    setAura(cam.lift < .03 && goal.lift < .03 && p < CLOSE);
+
+    /* The closing card: the ground comes up behind the shrinking window, the
+       words are pushed in one at a time, then the name holds. */
+    var e = S.smooth(CLOSE + .008, .99, p);
+    endcard.style.opacity = S.smooth(0, .12, e).toFixed(3);
+    endcard.style.visibility = e > .001 ? 'visible' : 'hidden';
+    var at = e < .1 ? -1 : e > .82 ? words.length : Math.min(words.length - 1, Math.floor((e - .1) / (.72 / words.length)));
+    if (at !== endAt) {
+      endAt = at;
+      words.forEach(function (w, i) { w.classList.toggle('in', i <= at && at < words.length); w.classList.toggle('now', i === at); });
+      endcard.classList.toggle('held', at >= words.length);
+    }
 
     /* The plate speaks from the copy once it has landed; until then, from the part. */
     var fig = goal.fig, span = fig >= 0 ? SPAN[fig] : null, share = span ? (p - span[0]) / (span[1] - span[0]) : 0;
@@ -427,7 +445,19 @@
     }
   }
 
-  S.onLang(function () { shown = -2; drawPlates(); drawUnder(); });
+  function drawWords() {
+    var host = S.qs('#eWords');
+    host.innerHTML = '';
+    words = ((S.t('end') || {}).words || []).map(function (text, i) {
+      var w = document.createElement('span');
+      w.className = 'e-word ' + (i % 2 ? 'r' : 'l');
+      w.textContent = text;
+      host.appendChild(w);
+      return w;
+    });
+    endAt = -2;
+  }
+  S.onLang(function () { shown = -2; drawPlates(); drawUnder(); drawWords(); });
   window.addEventListener('resize', function () {
     var was = still;
     still = S.reduced || window.innerWidth < 900;
@@ -442,6 +472,7 @@
   S.applyLang();
   drawPlates();
   drawUnder();
+  drawWords();
   measure();
   if (still) setAura(true); else S.ticker.add(frame);
 })();
