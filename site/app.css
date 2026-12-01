@@ -6,19 +6,32 @@
 
 .win {
   position: relative; width: var(--window-width); height: var(--window-height);
-  display: flex; flex-direction: column;
-  font: 13px/1.35 "Segoe UI Variable Text", "Segoe UI", "Yu Gothic UI", "Hiragino Sans", system-ui, sans-serif;
-  color: var(--text); transform-style: preserve-3d; user-select: none; -webkit-font-smoothing: antialiased;
+  display: flex; flex-direction: column; transform-style: preserve-3d;
 }
-.win *, .win *::before, .win *::after { box-sizing: border-box; }
-:where(.win) button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
-:where(.win) .ic { width: 16px; height: 16px; flex: none; display: block; }
+/* The look of anything that is a piece of the window: the window itself and
+   the copies the journey pulls out of it. */
+.skin {
+  font: 13px/1.35 "Segoe UI Variable Text", "Segoe UI", "Yu Gothic UI", "Hiragino Sans", system-ui, sans-serif;
+  color: var(--text); user-select: none; -webkit-font-smoothing: antialiased;
+}
+.skin *, .skin *::before, .skin *::after { box-sizing: border-box; }
+:where(.skin) button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+:where(.skin) .ic { width: 16px; height: 16px; flex: none; display: block; }
 
 /* A layer of the window. Flat until the journey lifts it: --lift runs 0 to 1
    and --z is the layer's height in the exploded view. */
 .L {
   transform: translateZ(calc(var(--lift, 0) * var(--z, 0) * 1px));
   transition: opacity .3s, filter .3s;
+}
+.pane.L {
+  transform: translateZ(calc(var(--lift, 0) * var(--z, 0) * 1px)) rotateX(calc(var(--hinge, 0) * 1deg));
+  transform-origin: 50% 100%;
+}
+.slot::before {
+  content: ""; position: absolute; inset: calc(var(--gap) / 2); border-radius: var(--card-radius); pointer-events: none;
+  background: color-mix(in srgb, var(--line) 82%, var(--text) 10%); opacity: var(--lift, 0);
+  transform: translateZ(calc(var(--lift, 0) * var(--zs, 50) * 1px - 8px)) rotateX(calc(var(--hinge, 0) * 1deg)); transform-origin: 50% 100%;
 }
 .card.L { box-shadow: calc(var(--lift, 0) * -14px) calc(var(--lift, 0) * 22px) calc(var(--lift, 0) * 34px) rgba(70, 32, 0, calc(var(--lift, 0) * .16)); }
 
@@ -78,7 +91,7 @@
 .rail button.on { background: color-mix(in srgb, var(--primary) 22%, transparent); color: var(--primary); }
 .rail hr { width: calc(100% - 2 * var(--nav-divider-inset)); border: 0; border-top: 1px solid var(--line); margin: 3px 0 4px; }
 .cards { flex: 1; min-width: 0; display: flex; padding: calc(var(--gap) / 2); transform-style: preserve-3d; }
-.slot { padding: calc(var(--gap) / 2); min-width: 0; display: flex; transform-style: preserve-3d; }
+.slot { position: relative; padding: calc(var(--gap) / 2); min-width: 0; display: flex; transform-style: preserve-3d; }
 .slot.side { width: var(--sidebar-width); flex: none; }
 .panes { flex: 1; min-width: 0; display: none; transform-style: preserve-3d; }
 .panes.on { display: flex; }
@@ -86,9 +99,10 @@
 .panes > .slot.wide { flex: 1.62; }
 
 .card {
-  flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden;
+  flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; position: relative;
   background: var(--card); border: var(--card-border) solid var(--line); border-radius: var(--card-radius);
 }
+.card.pane { overflow: visible; transform-style: preserve-3d; }
 .card.focus { border-color: color-mix(in srgb, var(--primary) calc(var(--focus-border-alpha) * 100%), transparent); }
 
 /* ---- the file tree (sidebar.rs, file_tree/render.rs) ---- */
@@ -112,8 +126,10 @@
 
 /* ---- a pane's tab strip and tabs (tiles.rs, ui.rs: current_tab_layers) ---- */
 .strip {
-  height: var(--tab-strip-height); flex: none; display: flex; align-items: flex-end;
+  height: var(--tab-strip-height); flex: none; display: flex; align-items: flex-end; overflow: hidden;
   padding: 0 var(--tab-strip-padding-x); background: var(--strip);
+  border-radius: calc(var(--card-radius) - 1px) calc(var(--card-radius) - 1px) 0 0;
+  transform: translateZ(calc(var(--lift, 0) * 26px));
 }
 .tab {
   position: relative; height: var(--tab-height); min-width: 0; max-width: var(--tab-max-width);
@@ -125,7 +141,8 @@
 .tab:hover { color: var(--text); }
 .tab > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tab .mark { width: 14px; height: 14px; opacity: var(--tab-mark-idle-opacity); color: var(--text); }
-:root[data-theme="dark"] .tab .mark { color: var(--accent, var(--text)); }
+:root[data-theme="dark"] .tab .mark, .theme-dark .tab .mark { color: var(--accent, var(--text)); }
+.theme-light .tab .mark { color: var(--text); }
 .tab .close { width: var(--tab-close-width); height: var(--tab-close-width); border-radius: 50%; display: grid; place-items: center; opacity: 0; flex: none; }
 .tab .close .ic { width: 12px; height: 12px; }
 .tab:hover .close { opacity: 1; }
@@ -154,7 +171,7 @@
 .strip .ctl .ic { width: 14px; height: 14px; }
 .strip .ctl.on { background: var(--primary); color: var(--primary-foreground); }
 .strip .grow { flex: 1; }
-.body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; background: var(--card); border-radius: 0 0 calc(var(--card-radius) - 1px) calc(var(--card-radius) - 1px); }
 
 /* ---- SNS Columns (browser.rs: social_columns, render_column_header) ---- */
 .columns { flex: 1; min-height: 0; display: flex; }
@@ -188,7 +205,8 @@
 .clipbtn.press { background: var(--fill-active); }
 .clipbtn .ic { width: 13px; height: 13px; }
 .webpage { flex: 1; min-height: 0; overflow: hidden; padding: 34px 44px; background: #fff; color: #1b1b1f; user-select: text; }
-:root[data-theme="dark"] .webpage { background: #202124; color: #e8eaed; }
+:root[data-theme="dark"] .webpage, .theme-dark .webpage { background: #202124; color: #e8eaed; }
+.theme-light .webpage { background: #fff; color: #1b1b1f; }
 .webpage small { font-size: 12px; opacity: .6; letter-spacing: .02em; }
 .webpage h1 { font-size: 27px; line-height: 1.25; margin: 10px 0 18px; font-weight: 700; }
 .webpage p { font-size: 16px; line-height: 1.75; margin: 0 0 14px; max-width: 34em; }

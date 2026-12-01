@@ -5,6 +5,8 @@ window.I18N = {
     title: '{name} — SNS の仕事をするためのデスクトップアプリ',
     descriptor: 'SNS の仕事をするためのデスクトップアプリ。Windows 版のベータを準備しています。',
     cue: 'スクロール',
+    /* Small labels that land around each figure's copy. */
+    tags: [['340px', 'タブ', '自分でログイン'], ['clips/', '.md', '上書きしない'], ['[[リンク]]', '逆リンク', 'グラフ'], ['Markdown', '手元のディスク'], ['白', '黒', '70MB']],
     closing: 'ここまでが、いま動いているものです。次は、列からのクリップと、脚本・絵コンテ。',
     footer: '{name} は仮の名前です。Instagram、X、TikTok、Threads、YouTube は各社の商標で、アプリが表示できるサイトを示すためだけに載せています。© 2026',
     figures: [
@@ -34,6 +36,7 @@ window.I18N = {
     title: '{name} — a desktop app for doing social media work',
     descriptor: 'A desktop app for doing social media work. The Windows beta is being prepared.',
     cue: 'Scroll',
+    tags: [['340px', 'tabs', 'your login'], ['clips/', '.md', 'never replaced'], ['[[link]]', 'backlinks', 'graph'], ['Markdown', 'your disk'], ['light', 'dark', '70 MB']],
     closing: 'That is what works today. Next: clipping straight from a column, then scripts and storyboards.',
     footer: '{name} is a provisional name. Instagram, X, TikTok, Threads and YouTube are trademarks of their owners, shown only to say which sites the app can display. © 2026',
     figures: [

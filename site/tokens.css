@@ -161,7 +161,7 @@
   --dock-header-height: 32px;
   --section-tab-min-width: 26px;
 }
-:root, :root[data-theme="light"] {
+:root, :root[data-theme="light"], .theme-light {
   --canvas: #F9EBDD;
   --card: #FFFAF5;
   --strip: #FBEFE4;
@@ -187,7 +187,7 @@
   --highlight: #C2410C;
   --drop-target: #F973161F;
 }
-:root[data-theme="dark"] {
+:root[data-theme="dark"], .theme-dark {
   --canvas: #110803;
   --card: #21130A;
   --strip: #180C05;

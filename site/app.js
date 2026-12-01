@@ -58,7 +58,7 @@
     '<div class="work">' +
       '<aside class="L rail" id="rail" style="--z:16"></aside>' +
       '<div class="cards">' +
-        '<div class="slot side"><section class="L card tree" id="tree" style="--z:40"></section></div>' +
+        '<div class="slot side" style="--zs:40"><section class="L card tree" id="tree" style="--z:40"></section></div>' +
         SECTIONS.map(function (_, i) { return '<div class="panes" data-section="' + i + '"></div>'; }).join('') +
       '</div>' +
     '</div>' +
@@ -68,7 +68,7 @@
 
   var panes = S.qsa('.panes', win);
   function card(key, wide) {
-    return '<div class="slot' + (wide ? ' wide' : '') + '"><section class="L card pane" data-pane="' + key + '" style="--z:60"></section></div>';
+    return '<div class="slot' + (wide ? ' wide' : '') + '" style="--zs:60"><section class="L card pane" data-pane="' + key + '" style="--z:60"></section></div>';
   }
   panes[0].innerHTML = card('social', true) + card('notes');
   panes[1].innerHTML = card('storyboard', true) + card('notes');
