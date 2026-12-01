@@ -1,5 +1,5 @@
 //! The bars around the work area: the title bar (menus left, product name
-//! right) and the status bar.
+//! and the Settings button right) and the status bar.
 
 use gpui_kit::component::{
     ActiveTheme as _, Icon, Sizable as _, TitleBar,
@@ -18,6 +18,16 @@ use crate::ui;
 
 impl Shell {
     pub(super) fn render_title_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let settings = Button::new("title-settings")
+            .ghost()
+            .xsmall()
+            .icon(Icon::default().path(Command::Settings.icon_path()))
+            .tooltip_with_action(
+                "Settings",
+                actions::action(Command::Settings).as_ref(),
+                None,
+            )
+            .on_click(cx.listener(|this, _, window, cx| this.open_settings(window, cx)));
         TitleBar::new()
             .h(px(ui::TITLE_BAR_HEIGHT))
             .bg(ui::canvas(cx))
@@ -25,12 +35,27 @@ impl Shell {
             // Sized by its content: the menu bar fills its parent's width.
             .child(h_flex().min_w_0().items_center().child(self.app_menu_bar.clone()))
             .child(
-                div()
+                h_flex()
                     .flex_none()
-                    .px(px(ui::TITLE_BAR_GAP))
-                    .text_xs()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(APP_NAME),
+                    .items_center()
+                    .child(
+                        div()
+                            .pl(px(ui::TITLE_BAR_GAP))
+                            .text_xs()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(APP_NAME),
+                    )
+                    .child(
+                        div()
+                            .mx(px(ui::TITLE_BAR_SETTINGS_GAP))
+                            // The bar moves the window from a press; this
+                            // press only opens Settings.
+                            .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                                window.prevent_default();
+                                cx.stop_propagation();
+                            })
+                            .child(settings),
+                    ),
             )
     }
 

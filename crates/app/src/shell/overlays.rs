@@ -1,5 +1,6 @@
-//! Every overlay the shell opens: the command palette, the About box and
-//! the short notifications in the window's corner.
+//! Every overlay the shell opens: the command palette, the About box, the
+//! Settings dialog (its content is `settings`) and the short notifications
+//! in the window's corner.
 //!
 //! They are GPUI overlays, and a web pane will cover any of them (see
 //! docs/research/2026-11-28_webview_spike.md). So dialogs open and close
@@ -25,6 +26,7 @@ use gpui_kit::*;
 
 use super::Shell;
 use super::actions;
+use super::settings::SettingsView;
 use crate::branding::{APP_NAME, APP_VERSION};
 use crate::commands::{Command, Labels};
 use crate::fuzzy;
@@ -374,6 +376,22 @@ impl Shell {
                 .content(move |content, _, _| content.child(palette.clone()))
         });
     }
+}
+
+/// Settings (the title bar's gear, File > Settings..., Ctrl+,): a dialog
+/// holding `content`, which follows the shell. Escape and a click outside
+/// close it. The caller makes sure only one is open.
+pub(super) fn open_settings(content: Entity<SettingsView>, window: &mut Window, cx: &mut App) {
+    open(window, cx, move |dialog, _, _| {
+        dialog
+            .title("Settings")
+            .w(px(ui::SETTINGS_WIDTH))
+            .margin_top(px(ui::palette_top()))
+            .entrance(DialogEntrance::None)
+            .overlay_closable(true)
+            .keyboard(true)
+            .child(content.clone())
+    });
 }
 
 /// Help > About: the product name and the version, as in the status bar.

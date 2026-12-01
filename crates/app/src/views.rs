@@ -12,7 +12,6 @@ use gpui_kit::component::{
 };
 use gpui_kit::*;
 
-use crate::branding::APP_NAME;
 use crate::docks::{PanelSketch, PanelSpec};
 use crate::panes::PaneKind;
 use crate::ui;
@@ -29,7 +28,9 @@ pub struct ViewState<'a> {
 
 pub fn render(kind: PaneKind, state: ViewState, cx: &App) -> AnyElement {
     match kind {
-        PaneKind::Welcome => welcome(cx),
+        // The empty tab's chooser acts on the shell, so the shell draws it
+        // (`shell/new_tab.rs`); this is never shown.
+        PaneKind::Welcome => div().into_any_element(),
         PaneKind::Notes => notes(state, cx),
         PaneKind::Storyboard => storyboard(cx),
         PaneKind::Browser => browser(cx),
@@ -126,33 +127,6 @@ fn phone(label: &'static str, cx: &App) -> Div {
                     .bg(cx.theme().border),
             ),
         )
-}
-
-fn welcome(cx: &App) -> AnyElement {
-    v_flex()
-        .size_full()
-        .items_center()
-        .justify_center()
-        .gap_2()
-        .child(
-            Icon::default()
-                .path(PaneKind::Welcome.icon_path())
-                .large()
-                .text_color(cx.theme().muted_foreground),
-        )
-        .child(
-            div()
-                .text_xl()
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(APP_NAME),
-        )
-        .child(
-            div()
-                .text_sm()
-                .text_color(cx.theme().muted_foreground)
-                .child("Pick a view from the left bar. Each new view splits this area in half."),
-        )
-        .into_any_element()
 }
 
 /// A pane title with the path under it, for the opened file.

@@ -1,5 +1,6 @@
 //! The navigation rail on the left: the button that shows or hides the
-//! names, the file tree entry, then one entry per view.
+//! names, the file tree entry, New Tab, then one entry per view (a setting
+//! can leave the views out).
 
 use gpui_kit::component::{
     ActiveTheme as _, Icon,
@@ -17,8 +18,9 @@ use crate::ui;
 
 impl Shell {
     /// The navigation rail: the button that shows or hides the names, the
-    /// file tree entry, then one entry per view. The view in the focused
-    /// pane is orange; Files is filled grey while the tree shows.
+    /// file tree entry, New Tab, then one entry per view. The view in the
+    /// focused pane is orange, and New Tab while an empty tab is focused;
+    /// Files is filled grey while the tree shows.
     pub(super) fn render_nav(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let nav = self.nav;
         let focused = self.sections.active().panes.focused_kind();
@@ -51,10 +53,10 @@ impl Shell {
             .py(px(ui::NAV_PADDING_Y))
             .gap(px(ui::NAV_ENTRY_GAP))
             .child(toggle);
-        for (index, entry) in NavEntry::all().enumerate() {
+        for entry in NavEntry::listed(self.rail_views) {
             let on = entry.is_on(focused, self.file_tree_visible);
-            rail = rail.child(self.render_nav_entry(index, entry, on, cx));
-            // The panel toggles above the line, the views below it.
+            rail = rail.child(self.render_nav_entry(entry, on, cx));
+            // The panel toggles above the line; New Tab and the views below.
             if entry == NavEntry::Files {
                 rail = rail.child(divider());
             }
@@ -65,13 +67,7 @@ impl Shell {
     /// One rail entry: a square icon button when collapsed, a full-width
     /// row with the name when expanded. Its icon sits at the same place in
     /// both.
-    fn render_nav_entry(
-        &self,
-        index: usize,
-        entry: NavEntry,
-        on: bool,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    fn render_nav_entry(&self, entry: NavEntry, on: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
         let (primary, fill, fg) = (theme.primary, theme.secondary, theme.foreground);
         let content = h_flex()
@@ -95,28 +91,44 @@ impl Shell {
                         .child(entry.title()),
                 )
             });
-        let button = Button::new(SharedString::from(format!("nav-{index}")))
+        // Named by what it stands for, so it keeps its state when the views
+        // leave the rail.
+        let id = match entry {
+            NavEntry::Files => SharedString::from("nav-files"),
+            NavEntry::NewTab => SharedString::from("nav-new-tab"),
+            NavEntry::View(kind) => SharedString::from(format!("nav-view-{}", kind.id())),
+        };
+        let button = Button::new(id)
             .w_full()
             .h(px(ui::NAV_ENTRY_SIZE))
             .px(ui::nav_icon_inset())
             .rounded(px(ui::NAV_ENTRY_RADIUS))
             .accessibility_label(entry.title())
             .child(content)
-            .when(self.nav.shows_tooltips(), |button| match entry {
-                NavEntry::Files => button.tooltip_with_action(
-                    entry.title(),
-                    actions::action(Command::ToggleFileTree).as_ref(),
-                    None,
-                ),
-                NavEntry::View(_) => button.tooltip(entry.title()),
+            .when(self.nav.shows_tooltips(), |button| {
+                let command = match entry {
+                    NavEntry::Files => Some(Command::ToggleFileTree),
+                    NavEntry::NewTab => Some(Command::NewTab),
+                    NavEntry::View(_) => None,
+                };
+                match command {
+                    Some(command) => button.tooltip_with_action(
+                        entry.title(),
+                        actions::action(command).as_ref(),
+                        None,
+                    ),
+                    None => button.tooltip(entry.title()),
+                }
             })
-            .on_click(cx.listener(move |this, _, _, cx| match entry {
+            .on_click(cx.listener(move |this, _, window, cx| match entry {
                 NavEntry::Files => this.toggle_file_tree(cx),
+                NavEntry::NewTab => this.new_tab(window, cx),
                 NavEntry::View(kind) => this.open(kind, cx),
             }));
         match (entry, on) {
-            // The view shown in the focused pane is marked orange.
-            (NavEntry::View(_), true) => button.custom(
+            // The view shown in the focused pane is marked orange, and New
+            // Tab while the focused pane is an empty tab.
+            (NavEntry::View(_) | NavEntry::NewTab, true) => button.custom(
                 ButtonCustomVariant::new(cx)
                     .color(primary)
                     .foreground(primary)

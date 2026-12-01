@@ -130,6 +130,7 @@ impl Shell {
     pub fn run(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
         match command {
             Command::Open(kind) => self.open(kind, cx),
+            Command::NewTab => self.new_tab(window, cx),
             Command::ClosePane => self.close_focused(cx),
             Command::NewBrowserTab => self.new_tab_in_focused(cx),
             Command::NextTab => self.step_tab(true, cx),
@@ -153,6 +154,7 @@ impl Shell {
             Command::CloseSection => self.close_section(cx),
             Command::SwitchToSection(index) => self.switch_section(index, cx),
             Command::CommandPalette => self.open_palette(overlays::PaletteMode::Commands, window, cx),
+            Command::Settings => self.open_settings(window, cx),
             Command::ToggleDeveloperMode => self.toggle_developer_mode(window, cx),
             Command::About => overlays::open_about(window, cx),
             Command::Quit => cx.quit(),

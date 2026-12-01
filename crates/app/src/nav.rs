@@ -10,19 +10,32 @@ use crate::panes::PaneKind;
 pub enum NavEntry {
     /// Shows or hides the file tree card.
     Files,
+    /// An empty tab to pick a view in (Ctrl+T).
+    NewTab,
     /// Opens a view, splitting the focused pane.
     View(PaneKind),
 }
 
 impl NavEntry {
-    /// Every entry, top to bottom: the file tree, then the views.
+    /// Every entry, top to bottom: the file tree, New Tab, then the views.
     pub fn all() -> impl Iterator<Item = NavEntry> {
-        std::iter::once(NavEntry::Files).chain(PaneKind::OPENABLE.map(NavEntry::View))
+        [NavEntry::Files, NavEntry::NewTab]
+            .into_iter()
+            .chain(PaneKind::OPENABLE.map(NavEntry::View))
+    }
+
+    /// The entries the rail shows, top to bottom: the file tree and New
+    /// Tab always, the views only with `views` (a setting; on by default).
+    pub fn listed(views: bool) -> Vec<NavEntry> {
+        Self::all()
+            .filter(|entry| views || !matches!(entry, NavEntry::View(_)))
+            .collect()
     }
 
     pub fn title(self) -> &'static str {
         match self {
             NavEntry::Files => "Files",
+            NavEntry::NewTab => "New Tab",
             NavEntry::View(kind) => kind.title(),
         }
     }
@@ -31,15 +44,18 @@ impl NavEntry {
     pub fn icon_path(self) -> &'static str {
         match self {
             NavEntry::Files => "icons/folder-tree.svg",
+            NavEntry::NewTab => "icons/plus.svg",
             NavEntry::View(kind) => kind.icon_path(),
         }
     }
 
-    /// Whether the entry is marked: Files while the tree shows, a view while
-    /// the focused pane shows it.
+    /// Whether the entry is marked: Files while the tree shows, New Tab
+    /// while the focused pane is an empty tab, a view while the focused
+    /// pane shows it.
     pub fn is_on(self, focused: PaneKind, files_visible: bool) -> bool {
         match self {
             NavEntry::Files => files_visible,
+            NavEntry::NewTab => focused == PaneKind::Welcome,
             NavEntry::View(kind) => kind == focused,
         }
     }
@@ -93,15 +109,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn files_comes_first_then_every_view_in_order() {
+    fn files_and_new_tab_come_first_then_every_view_in_order() {
         let entries: Vec<NavEntry> = NavEntry::all().collect();
-        assert_eq!(entries[0], NavEntry::Files);
-        assert_eq!(entries.len(), 1 + PaneKind::OPENABLE.len());
-        for (entry, kind) in entries[1..].iter().zip(PaneKind::OPENABLE) {
+        assert_eq!(entries[..2], [NavEntry::Files, NavEntry::NewTab]);
+        assert_eq!(entries.len(), 2 + PaneKind::OPENABLE.len());
+        for (entry, kind) in entries[2..].iter().zip(PaneKind::OPENABLE) {
             assert_eq!(*entry, NavEntry::View(kind));
             assert_eq!(entry.title(), kind.title());
             assert_eq!(entry.icon_path(), kind.icon_path());
         }
+        assert_eq!(NavEntry::NewTab.title(), "New Tab");
+        assert_eq!(NavEntry::NewTab.icon_path(), "icons/plus.svg");
+    }
+
+    #[test]
+    fn the_views_can_leave_the_rail_and_the_rest_stays() {
+        assert_eq!(NavEntry::listed(true), NavEntry::all().collect::<Vec<_>>());
+        assert_eq!(NavEntry::listed(false), [NavEntry::Files, NavEntry::NewTab]);
     }
 
     #[test]
@@ -118,17 +142,18 @@ mod tests {
     }
 
     #[test]
-    fn files_follows_the_tree_and_a_view_follows_the_focused_pane() {
+    fn each_entry_follows_what_it_stands_for() {
         assert!(NavEntry::Files.is_on(PaneKind::Notes, true));
         assert!(!NavEntry::Files.is_on(PaneKind::Notes, false));
         let notes = NavEntry::View(PaneKind::Notes);
         assert!(notes.is_on(PaneKind::Notes, false));
         assert!(!notes.is_on(PaneKind::Storyboard, true));
-        // The Welcome pane has no entry, so nothing but Files is marked.
-        let marked = NavEntry::all()
+        assert!(!NavEntry::NewTab.is_on(PaneKind::Notes, false));
+        // With an empty tab focused, New Tab is the one entry marked.
+        let marked: Vec<NavEntry> = NavEntry::all()
             .filter(|entry| entry.is_on(PaneKind::Welcome, false))
-            .count();
-        assert_eq!(marked, 0);
+            .collect();
+        assert_eq!(marked, [NavEntry::NewTab]);
     }
 
     #[test]

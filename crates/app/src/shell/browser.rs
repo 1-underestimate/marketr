@@ -424,8 +424,8 @@ mod on_windows {
             }
         }
 
-        /// Ctrl+T: a new tab in the focused Browser pane; from any other
-        /// pane, a Browser pane.
+        /// New Browser Tab (menu and palette; no key): a new page in the
+        /// focused Browser pane; from any other pane, a Browser pane.
         pub fn new_tab_in_focused(&mut self, cx: &mut Context<Self>) {
             let active = self.sections.active();
             let (section, pane) = (active.id, active.panes.focused());

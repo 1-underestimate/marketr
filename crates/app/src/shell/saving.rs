@@ -114,6 +114,8 @@ impl Shell {
             sections: &self.sections,
             ratio: &ratio,
             nav_expanded: self.nav.is_expanded(),
+            rail_views: self.rail_views,
+            sections_fill: self.sections_fill,
             developer_mode: self.developer_mode,
             theme: self.theme,
             file_tree_visible: self.file_tree_visible,

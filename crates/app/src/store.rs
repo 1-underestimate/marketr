@@ -448,6 +448,8 @@ mod tests {
             sections: &layout.sections,
             ratio: &live_ratio,
             nav_expanded: layout.nav_expanded,
+            rail_views: layout.rail_views,
+            sections_fill: layout.sections_fill,
             developer_mode: layout.developer_mode,
             theme: layout.theme,
             file_tree_visible: layout.file_tree_visible,

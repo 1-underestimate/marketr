@@ -31,9 +31,12 @@ pub const PILL_RADIUS: f32 = 999.;
 /// Thickness of divider lines in the navigation rail.
 pub const HAIRLINE: f32 = 1.;
 
-// Title bar (menus left, product name right) and status bar.
+// Title bar (menus left, product name and Settings right) and status bar.
 pub const TITLE_BAR_HEIGHT: f32 = 38.;
 pub const TITLE_BAR_GAP: f32 = 8.;
+/// Room on each side of the Settings button, between the product name and
+/// the window buttons.
+pub const TITLE_BAR_SETTINGS_GAP: f32 = 4.;
 pub const STATUS_BAR_HEIGHT: f32 = 26.;
 pub const STATUS_DOT: f32 = 6.;
 /// Between the status dot and the section name.
@@ -231,6 +234,18 @@ pub const PALETTE_LIST_MAX_HEIGHT: f32 = 360.;
 pub const ABOUT_WIDTH: f32 = 360.;
 /// Between the About box's lines.
 pub const ABOUT_GAP: f32 = 6.;
+/// The Settings dialog; a narrow window shrinks it.
+pub const SETTINGS_WIDTH: f32 = 480.;
+/// Between its groups (Appearance, Layout, Developer) and the last line.
+pub const SETTINGS_GROUP_GAP: f32 = 18.;
+/// Between a group's name and its rows, and between rows.
+pub const SETTINGS_ROW_GAP: f32 = 2.;
+/// Above and below a row's text.
+pub const SETTINGS_ROW_PADDING_Y: f32 = 4.;
+/// Between a setting's name and the line on what it does.
+pub const SETTINGS_LABEL_GAP: f32 = 1.;
+/// Between a setting's text and its control.
+pub const SETTINGS_CONTROL_GAP: f32 = 16.;
 /// Dock panel placeholders: an input line, a list row and an avatar.
 pub const PLACEHOLDER_FIELD_HEIGHT: f32 = 28.;
 pub const PLACEHOLDER_ROW_HEIGHT: f32 = 32.;
@@ -320,6 +335,33 @@ pub const PREVIEW_PADDING_X: f32 = 12.;
 pub const PREVIEW_RADIUS: f32 = 10.;
 pub const PREVIEW_OPACITY: f32 = 0.95;
 
+// The empty tab's chooser: a column centred in the pane, a heading, then a
+// tile per view in a grid.
+/// Widest the chooser's column gets, however wide the pane.
+pub const NEW_TAB_MAX_WIDTH: f32 = 640.;
+/// Room between the pane's edges and the chooser.
+pub const NEW_TAB_PADDING: f32 = 20.;
+/// Between the heading and the tiles.
+pub const NEW_TAB_HEADING_GAP: f32 = 16.;
+/// Between the heading and the line under it.
+pub const NEW_TAB_TITLE_GAP: f32 = 2.;
+/// Narrowest a tile gets: below it the grid has a column less.
+pub const NEW_TAB_TILE_MIN_WIDTH: f32 = 168.;
+/// Most tile columns the grid has.
+pub const NEW_TAB_MAX_COLUMNS: usize = 3;
+/// Between tiles, across and down.
+pub const NEW_TAB_TILE_GAP: f32 = 10.;
+/// Inside a tile, around its content.
+pub const NEW_TAB_TILE_PADDING: f32 = 12.;
+/// Corner radius of a tile; under the pane card's, as it sits inside it.
+pub const NEW_TAB_TILE_RADIUS: f32 = 10.;
+/// Between a tile's lines: the icon row, the title and the summary.
+pub const NEW_TAB_TILE_LINE_GAP: f32 = 2.;
+/// A view's icon in its tile.
+pub const NEW_TAB_ICON_SIZE: f32 = 18.;
+/// Extra room under a tile's icon row, before the title.
+pub const NEW_TAB_ICON_GAP: f32 = 6.;
+
 // Resize handle in the gaps: a pill that shows while the pointer is on it.
 pub const HANDLE_THICKNESS: f32 = 4.;
 /// Length and opacity of the pill when hovered, pressed and dragged.
@@ -342,6 +384,15 @@ pub fn tab_width_guess(title: &str) -> f32 {
         .sum();
     let around = TAB_PADDING_LEFT + TAB_ICON_WIDTH + 2. * TAB_GAP + TAB_CLOSE_WIDTH + TAB_PADDING_RIGHT;
     (around + text).clamp(PAGE_TAB_MIN_WIDTH, TAB_MAX_WIDTH)
+}
+
+/// How many tile columns the empty tab's chooser has when its tiles get
+/// `width` across: as many as keep `NEW_TAB_TILE_MIN_WIDTH`, one at least
+/// and `NEW_TAB_MAX_COLUMNS` at most.
+pub fn new_tab_columns(width: f32) -> usize {
+    let fit = ((width + NEW_TAB_TILE_GAP) / (NEW_TAB_TILE_MIN_WIDTH + NEW_TAB_TILE_GAP)).floor();
+    // `max` also turns NaN into one column.
+    (fit.max(1.) as usize).min(NEW_TAB_MAX_COLUMNS)
 }
 
 /// Padding on each side of a card; two of them make one gap.
@@ -1265,6 +1316,31 @@ mod tests {
         let buttons = 4. * TREE_HEADER_BUTTON_SIZE + 3. * TREE_HEADER_BUTTON_GAP;
         assert!(SIDEBAR_HEADER_PADDING_X + buttons + TREE_HEADER_PADDING_RIGHT < SIDEBAR_MIN_WIDTH);
         assert!(TREE_EDIT_ERROR_MAX_WIDTH <= SIDEBAR_MAX_WIDTH);
+    }
+
+    #[test]
+    fn the_chooser_fits_its_columns_to_the_pane() {
+        // Every column at the widest, one in the smallest pane, never none.
+        assert_eq!(new_tab_columns(NEW_TAB_MAX_WIDTH), NEW_TAB_MAX_COLUMNS);
+        let smallest = crate::panes::MIN_PANE_WIDTH - GAP - 2. * CARD_BORDER - 2. * NEW_TAB_PADDING;
+        assert_eq!(new_tab_columns(smallest), 1);
+        assert_eq!(new_tab_columns(0.), 1);
+        assert_eq!(new_tab_columns(f32::NAN), 1);
+        assert_eq!(new_tab_columns(10_000.), NEW_TAB_MAX_COLUMNS);
+        // With more than one column, every tile keeps its minimum width.
+        for step in 0..=200 {
+            let width = step as f32 * 5.;
+            let columns = new_tab_columns(width);
+            assert!((1..=NEW_TAB_MAX_COLUMNS).contains(&columns));
+            if columns > 1 {
+                let tile = (width - (columns - 1) as f32 * NEW_TAB_TILE_GAP) / columns as f32;
+                assert!(tile >= NEW_TAB_TILE_MIN_WIDTH, "{width}: {columns} of {tile}");
+            }
+        }
+        // A tile's icon row fits inside its padding, and its corners inside
+        // the pane card's.
+        assert!(NEW_TAB_ICON_SIZE + 2. * NEW_TAB_TILE_PADDING < NEW_TAB_TILE_MIN_WIDTH);
+        assert!(NEW_TAB_TILE_RADIUS <= CARD_RADIUS);
     }
 
     #[test]

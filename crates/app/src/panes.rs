@@ -2,13 +2,19 @@
 //!
 //! Opening a view splits the focused pane in half ("dwindle", as tiling window
 //! managers do): side by side when the pane is wider than tall, stacked
-//! otherwise. This module is pure data, so it is tested without a window.
+//! otherwise. A tree holds at most one empty tab (`PaneKind::Welcome`), in
+//! which the user picks what it becomes; a view that opens goes into it
+//! first. This module is pure data, so it is tested without a window.
 
 use std::collections::HashMap;
 
-/// What a pane shows. Every kind is a placeholder for now.
+/// What a pane shows. Most kinds are placeholders for now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PaneKind {
+    /// The empty tab: a pane that shows nothing yet, where the user picks
+    /// the view it becomes. The only pane of an empty section is one, and
+    /// New Tab makes one among other panes. The name stays for the saved
+    /// layouts (`"welcome"`).
     Welcome,
     Notes,
     Storyboard,
@@ -37,7 +43,7 @@ impl PaneKind {
         PaneKind::Converter,
     ];
 
-    /// Every kind, Welcome first.
+    /// Every kind, the empty tab first.
     pub const ALL: [PaneKind; 11] = [
         PaneKind::Welcome,
         PaneKind::Notes,
@@ -77,7 +83,7 @@ impl PaneKind {
 
     pub fn title(self) -> &'static str {
         match self {
-            PaneKind::Welcome => "Welcome",
+            PaneKind::Welcome => "New Tab",
             PaneKind::Notes => "Notes",
             PaneKind::Storyboard => "Storyboard",
             PaneKind::Browser => "Browser",
@@ -91,10 +97,28 @@ impl PaneKind {
         }
     }
 
+    /// One short line on what the view is for, as the empty tab's chooser
+    /// shows it under the title.
+    pub fn summary(self) -> &'static str {
+        match self {
+            PaneKind::Welcome => "Choose what to open here",
+            PaneKind::Notes => "Write and link notes in Markdown",
+            PaneKind::Storyboard => "Storyboard and shot list on a board",
+            PaneKind::Browser => "Browse the web and clip what you find",
+            PaneKind::Social => "Your feeds side by side, one per account",
+            PaneKind::Analytics => "Results from every platform in one place",
+            PaneKind::Assets => "Images and videos with their tags",
+            PaneKind::Calendar => "Plan posts on a month view",
+            PaneKind::PostEditor => "One draft with a variant per platform",
+            PaneKind::Converter => "Shrink or convert files for each site",
+            PaneKind::Preview => "The file opened in the file tree",
+        }
+    }
+
     /// Path of the icon inside the bundled Lucide set.
     pub fn icon_path(self) -> &'static str {
         match self {
-            PaneKind::Welcome => "icons/sparkles.svg",
+            PaneKind::Welcome => "icons/plus.svg",
             PaneKind::Notes => "icons/notebook-pen.svg",
             PaneKind::Storyboard => "icons/clapperboard.svg",
             PaneKind::Browser => "icons/globe.svg",
@@ -166,6 +190,14 @@ impl Node {
             Node::Split { first, second, .. } => {
                 first.kind_of(target).or_else(|| second.kind_of(target))
             }
+        }
+    }
+
+    /// The first leaf in reading order that shows `wanted`.
+    fn find(&self, wanted: PaneKind) -> Option<u32> {
+        match self {
+            Node::Leaf { id, kind } => (*kind == wanted).then_some(*id),
+            Node::Split { first, second, .. } => first.find(wanted).or_else(|| second.find(wanted)),
         }
     }
 
@@ -285,7 +317,8 @@ impl Node {
 /// splitting again, so panes never get too small to use.
 pub const MAX_PANES: usize = 8;
 
-/// A split that would leave a pane smaller than this reuses the focused pane.
+/// A split that would leave a pane smaller than this reuses the focused pane;
+/// New Tab refuses it.
 pub const MIN_PANE_WIDTH: f32 = 320.0;
 pub const MIN_PANE_HEIGHT: f32 = 220.0;
 
@@ -399,6 +432,19 @@ impl PaneTree {
         self.root.kind_of(id)
     }
 
+    /// The empty tab's pane, if the tree has one. It never has two.
+    pub fn blank(&self) -> Option<u32> {
+        self.root.find(PaneKind::Welcome)
+    }
+
+    /// Puts `kind` in the empty tab, if there is one, and focuses it.
+    fn fill_blank(&mut self, kind: PaneKind) -> Option<u32> {
+        let blank = self.blank()?;
+        self.root.set_kind(blank, kind);
+        self.focused = blank;
+        Some(blank)
+    }
+
     /// Pane ids, left to right and top to bottom.
     pub fn leaf_ids(&self) -> Vec<u32> {
         let (mut leaves, mut splits) = (Vec::new(), Vec::new());
@@ -460,14 +506,16 @@ impl PaneTree {
 
     /// Opens `kind` and returns the pane that now shows it.
     ///
-    /// The focused pane splits in half. It shows `kind` itself instead when
-    /// it is the Welcome pane, when `MAX_PANES` are open, or when a half
-    /// would be under the minimum size in `space`.
+    /// The empty tab takes it when there is one, focused or not. Otherwise
+    /// the focused pane splits in half; it shows `kind` itself instead when
+    /// `MAX_PANES` are open, or when a half would be under the minimum size
+    /// in `space`.
     pub fn open_in(&mut self, kind: PaneKind, space: &Space) -> u32 {
+        if let Some(blank) = self.fill_blank(kind) {
+            return blank;
+        }
         let focused = self.focused;
-        let reuse =
-            self.focused_kind() == PaneKind::Welcome || self.leaf_count() >= MAX_PANES;
-        if !reuse {
+        if self.leaf_count() < MAX_PANES {
             if let (axis, true) = plan_split(self.slot_of(focused, space), space.gap) {
                 return self.split(focused, axis, kind);
             }
@@ -478,42 +526,86 @@ impl PaneTree {
 
     /// Whether `place` has room for another view.
     pub fn can_place(&self) -> bool {
-        self.focused_kind() == PaneKind::Welcome || self.leaf_count() < MAX_PANES
+        self.blank().is_some() || self.leaf_count() < MAX_PANES
+    }
+
+    /// The pane to split for a new one, with its slot: the focused pane when
+    /// both halves keep the minimum size, else the largest pane whose halves
+    /// do (the first in reading order among equals). With `squeeze`, when
+    /// none fits, the largest pane even below the minimum.
+    fn split_target(&self, space: &Space, squeeze: bool) -> Option<(u32, (f32, f32))> {
+        let fits = |slot: (f32, f32)| plan_split(slot, space.gap).1;
+        let slots = self.slots(space);
+        slots
+            .iter()
+            .copied()
+            .find(|(id, slot)| *id == self.focused && fits(*slot))
+            .or_else(|| {
+                // `max_by` keeps the last of equal panes; reversed, that is
+                // the first in reading order.
+                slots
+                    .iter()
+                    .copied()
+                    .rev()
+                    .filter(|(_, slot)| squeeze || fits(*slot))
+                    .max_by(|(_, a), (_, b)| {
+                        fits(*a)
+                            .cmp(&fits(*b))
+                            .then((a.0 * a.1).total_cmp(&(b.0 * b.1)))
+                    })
+            })
     }
 
     /// Opens `kind` without replacing any view, as when a tab arrives from
     /// another section, and focuses it. Returns `None`, changing nothing,
     /// when `MAX_PANES` are already open.
     ///
-    /// The Welcome pane is replaced. Otherwise the focused pane splits when
-    /// its halves keep the minimum size, else the largest pane whose halves
-    /// do, else the largest pane even below the minimum.
+    /// The empty tab takes it when there is one. Otherwise the focused pane
+    /// splits when its halves keep the minimum size, else the largest pane
+    /// whose halves do, else the largest pane even below the minimum.
     pub fn place(&mut self, kind: PaneKind, space: &Space) -> Option<u32> {
-        let focused = self.focused;
-        if self.focused_kind() == PaneKind::Welcome {
-            self.root.set_kind(focused, kind);
-            return Some(focused);
+        if let Some(blank) = self.fill_blank(kind) {
+            return Some(blank);
         }
         if !self.can_place() {
             return None;
         }
-        let fits = |slot: (f32, f32)| plan_split(slot, space.gap).1;
-        let slots = self.slots(space);
-        let (target, slot) = slots
-            .iter()
-            .copied()
-            .find(|(id, slot)| *id == focused && fits(*slot))
-            .or_else(|| {
-                // `max_by` keeps the last of equal panes; reversed, that is
-                // the first in reading order.
-                slots.iter().copied().rev().max_by(|(_, a), (_, b)| {
-                    fits(*a)
-                        .cmp(&fits(*b))
-                        .then((a.0 * a.1).total_cmp(&(b.0 * b.1)))
-                })
-            })?;
+        let (target, slot) = self.split_target(space, true)?;
         let (axis, _) = plan_split(slot, space.gap);
         Some(self.split(target, axis, kind))
+    }
+
+    /// Focuses an empty tab to pick a view in and returns its pane: the one
+    /// the tree has, or a new one. A new one comes from a split of the
+    /// focused pane when both halves keep the minimum size in `space`, else
+    /// of the largest pane whose halves do.
+    ///
+    /// It never replaces a view and never makes a pane under the minimum
+    /// size: with `MAX_PANES` open, or when no pane can split, it returns
+    /// `None` and changes nothing.
+    pub fn new_tab(&mut self, space: &Space) -> Option<u32> {
+        if let Some(blank) = self.blank() {
+            self.focused = blank;
+            return Some(blank);
+        }
+        if self.leaf_count() >= MAX_PANES {
+            return None;
+        }
+        let (target, slot) = self.split_target(space, false)?;
+        let (axis, _) = plan_split(slot, space.gap);
+        Some(self.split(target, axis, PaneKind::Welcome))
+    }
+
+    /// Turns the empty tab `pane` into `kind` and focuses it. False,
+    /// changing nothing, when `pane` is missing or shows a view, or when
+    /// `kind` is the empty tab itself.
+    pub fn show_in(&mut self, pane: u32, kind: PaneKind) -> bool {
+        if kind == PaneKind::Welcome || self.kind_of(pane) != Some(PaneKind::Welcome) {
+            return false;
+        }
+        self.root.set_kind(pane, kind);
+        self.focused = pane;
+        true
     }
 
     /// With exactly two panes, one above the other, in an area that is
@@ -541,7 +633,7 @@ impl PaneTree {
         None
     }
 
-    /// Closes a pane. Closing the last pane brings back the welcome pane.
+    /// Closes a pane. Closing the last pane leaves an empty tab.
     pub fn close(&mut self, id: u32) -> bool {
         if self.root.kind_of(id).is_none() {
             return false;
@@ -560,12 +652,12 @@ impl PaneTree {
                 }
             }
             None => {
-                let welcome = self.fresh_id();
+                let blank = self.fresh_id();
                 self.root = Node::Leaf {
-                    id: welcome,
+                    id: blank,
                     kind: PaneKind::Welcome,
                 };
-                self.focused = welcome;
+                self.focused = blank;
             }
         }
         true
@@ -675,7 +767,7 @@ mod tests {
     }
 
     #[test]
-    fn first_open_replaces_the_welcome_pane() {
+    fn first_open_fills_the_empty_tab() {
         let mut tree = PaneTree::new();
         let id = tree.open(PaneKind::Notes, WIDE);
         assert_eq!(tree.leaf_count(), 1);
@@ -726,12 +818,13 @@ mod tests {
     }
 
     #[test]
-    fn closing_the_last_pane_restores_welcome() {
+    fn closing_the_last_pane_leaves_an_empty_tab() {
         let mut tree = PaneTree::new();
         let notes = tree.open(PaneKind::Notes, WIDE);
         assert!(tree.close(notes));
         assert_eq!(tree.leaf_count(), 1);
         assert_eq!(tree.focused_kind(), PaneKind::Welcome);
+        assert_eq!(tree.blank(), Some(tree.focused()));
     }
 
     #[test]
@@ -807,7 +900,7 @@ mod tests {
     }
 
     #[test]
-    fn taking_the_last_pane_leaves_welcome() {
+    fn taking_the_last_pane_leaves_an_empty_tab() {
         let mut tree = PaneTree::new();
         let notes = tree.open(PaneKind::Notes, WIDE);
         assert_eq!(tree.take(notes), Some(PaneKind::Notes));
@@ -892,10 +985,10 @@ mod tests {
         for id in [notes, storyboard, assets] {
             assert!(tree.take(id).is_some());
         }
-        // The fresh Welcome pane gets a new id too.
-        let welcome = tree.focused();
+        // The fresh empty tab gets a new id too.
+        let blank = tree.focused();
         assert_eq!(tree.focused_kind(), PaneKind::Welcome);
-        assert!(!seen.contains(&welcome));
+        assert!(!seen.contains(&blank));
     }
 
     #[test]
@@ -995,10 +1088,10 @@ mod tests {
     }
 
     #[test]
-    fn place_replaces_only_the_welcome_pane() {
+    fn place_replaces_only_the_empty_tab() {
         let mut tree = PaneTree::new();
-        let welcome = tree.focused();
-        assert_eq!(tree.place(PaneKind::Notes, &Space::even(WIDE)), Some(welcome));
+        let blank = tree.focused();
+        assert_eq!(tree.place(PaneKind::Notes, &Space::even(WIDE)), Some(blank));
         assert_eq!(kinds(&tree), vec![PaneKind::Notes]);
     }
 
@@ -1067,5 +1160,159 @@ mod tests {
         assert_eq!(tree.place(PaneKind::Converter, &Space::even(HUGE)), None);
         assert_eq!(tree.root(), &before);
         assert_eq!(tree.focused(), focused);
+    }
+
+    /// Notes | (Browser / empty tab) in `WIDE`, Notes focused.
+    fn with_unfocused_blank() -> (PaneTree, u32, u32) {
+        let mut tree = PaneTree::new();
+        let notes = tree.open(PaneKind::Notes, WIDE);
+        tree.open(PaneKind::Browser, WIDE);
+        let blank = tree.new_tab(&Space::even(WIDE)).unwrap();
+        assert!(tree.focus(notes));
+        (tree, notes, blank)
+    }
+
+    #[test]
+    fn every_kind_has_a_short_summary_of_its_own() {
+        let mut seen = std::collections::HashSet::new();
+        for kind in PaneKind::ALL {
+            let summary = kind.summary();
+            assert!(!summary.is_empty(), "{kind:?}");
+            assert!(summary.chars().count() <= 45, "{kind:?}: {summary}");
+            assert!(!summary.ends_with('.'), "{kind:?}: {summary}");
+            assert!(seen.insert(summary), "{kind:?}: {summary}");
+        }
+    }
+
+    #[test]
+    fn a_view_opened_elsewhere_lands_in_the_unfocused_empty_tab() {
+        let (mut tree, notes, blank) = with_unfocused_blank();
+        assert_eq!(tree.blank(), Some(blank));
+        assert_eq!(tree.open(PaneKind::Storyboard, WIDE), blank);
+        assert_eq!(tree.focused(), blank);
+        assert_eq!(tree.kind_of(blank), Some(PaneKind::Storyboard));
+        assert_eq!(tree.kind_of(notes), Some(PaneKind::Notes));
+        assert_eq!(tree.leaf_count(), 3);
+        assert_eq!(tree.blank(), None);
+
+        // `place` fills it the same way.
+        let (mut tree, _, blank) = with_unfocused_blank();
+        assert_eq!(tree.place(PaneKind::Assets, &Space::even(WIDE)), Some(blank));
+        assert_eq!(tree.focused(), blank);
+        assert_eq!(
+            kinds(&tree),
+            vec![PaneKind::Notes, PaneKind::Browser, PaneKind::Assets]
+        );
+    }
+
+    #[test]
+    fn new_tab_splits_the_focused_pane_and_focuses_the_empty_tab() {
+        let mut tree = PaneTree::new();
+        let notes = tree.open(PaneKind::Notes, WIDE);
+        let blank = tree.new_tab(&Space::even(WIDE)).unwrap();
+        assert_ne!(blank, notes);
+        assert_eq!(tree.focused(), blank);
+        assert_eq!(tree.focused_kind(), PaneKind::Welcome);
+        assert_eq!(kinds(&tree), vec![PaneKind::Notes, PaneKind::Welcome]);
+        let mut found = Vec::new();
+        axes(tree.root(), &mut found);
+        assert_eq!(found, [SplitAxis::Horizontal]);
+    }
+
+    #[test]
+    fn new_tab_twice_gives_the_same_pane() {
+        let (mut tree, notes, blank) = with_unfocused_blank();
+        let before = tree.root().clone();
+        assert_eq!(tree.new_tab(&Space::even(WIDE)), Some(blank));
+        assert_eq!(tree.new_tab(&Space::even(WIDE)), Some(blank));
+        assert_eq!(tree.root(), &before);
+        assert_eq!(tree.focused(), blank);
+        assert!(tree.focus(notes));
+    }
+
+    #[test]
+    fn new_tab_splits_the_largest_pane_that_fits() {
+        let mut tree = PaneTree::new();
+        tree.open(PaneKind::Notes, WIDE); // 600x800 after the next open
+        tree.open(PaneKind::Browser, WIDE);
+        tree.open(PaneKind::Storyboard, WIDE); // 600x400, focused, too small
+        let blank = tree.new_tab(&Space::even(WIDE)).unwrap();
+        assert_eq!(tree.focused(), blank);
+        assert_eq!(
+            kinds(&tree),
+            vec![
+                PaneKind::Notes,
+                PaneKind::Welcome,
+                PaneKind::Browser,
+                PaneKind::Storyboard
+            ]
+        );
+    }
+
+    #[test]
+    fn new_tab_refuses_when_no_pane_can_split() {
+        const SMALL: (f32, f32) = (500.0, 300.0);
+        let mut tree = PaneTree::new();
+        let notes = tree.open(PaneKind::Notes, SMALL);
+        let before = tree.root().clone();
+        assert_eq!(tree.new_tab(&Space::even(SMALL)), None);
+        assert_eq!(tree.root(), &before);
+        assert_eq!(tree.focused(), notes);
+        // The gap counts too: 700 wide halves to 350, under 320 with 32 off.
+        let gap = Space {
+            gap: 32.0,
+            ..Space::even((700.0, 300.0))
+        };
+        assert_eq!(tree.new_tab(&gap), None);
+        assert!(tree.new_tab(&Space::even((700.0, 300.0))).is_some());
+    }
+
+    #[test]
+    fn new_tab_refuses_at_the_cap_and_an_empty_tab_there_is_reused() {
+        const HUGE: (f32, f32) = (16000.0, 12000.0);
+        let space = Space::even(HUGE);
+        let mut tree = PaneTree::new();
+        for kind in &PaneKind::OPENABLE[..MAX_PANES] {
+            tree.open(*kind, HUGE);
+        }
+        let (before, focused) = (tree.root().clone(), tree.focused());
+        assert_eq!(tree.new_tab(&space), None);
+        assert_eq!(tree.root(), &before);
+        assert_eq!(tree.focused(), focused);
+
+        // One short of the cap, the empty tab is the last pane there is room
+        // for; asking again gives it back, and a view still fits in it.
+        let mut tree = PaneTree::new();
+        for kind in &PaneKind::OPENABLE[..MAX_PANES - 1] {
+            tree.open(*kind, HUGE);
+        }
+        let blank = tree.new_tab(&space).unwrap();
+        assert_eq!(tree.leaf_count(), MAX_PANES);
+        assert!(tree.can_place());
+        assert!(tree.focus(tree.leaf_ids()[0]));
+        assert_eq!(tree.new_tab(&space), Some(blank));
+        assert_eq!(tree.place(PaneKind::Converter, &space), Some(blank));
+        assert!(!tree.can_place());
+        assert_eq!(tree.leaf_count(), MAX_PANES);
+    }
+
+    #[test]
+    fn show_in_turns_only_the_empty_tab_into_a_view() {
+        let (mut tree, notes, blank) = with_unfocused_blank();
+        let before = tree.root().clone();
+        // A pane that already shows a view, a missing pane, and the empty
+        // tab as the view: all refused, nothing changes.
+        assert!(!tree.show_in(notes, PaneKind::Assets));
+        assert!(!tree.show_in(999, PaneKind::Assets));
+        assert!(!tree.show_in(blank, PaneKind::Welcome));
+        assert_eq!(tree.root(), &before);
+        assert_eq!(tree.focused(), notes);
+
+        assert!(tree.show_in(blank, PaneKind::Calendar));
+        assert_eq!(tree.kind_of(blank), Some(PaneKind::Calendar));
+        assert_eq!(tree.focused(), blank);
+        assert_eq!(tree.blank(), None);
+        // Now it shows a view: refused like any other.
+        assert!(!tree.show_in(blank, PaneKind::Assets));
     }
 }

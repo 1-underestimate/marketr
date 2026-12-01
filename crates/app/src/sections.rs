@@ -143,7 +143,7 @@ impl Sections {
         self.active = (self.active + self.items.len() - 1) % self.items.len();
     }
 
-    /// Adds an empty section ("Section N", showing Welcome) and activates it.
+    /// Adds an empty section ("Section N", one empty tab) and activates it.
     /// Returns its position, or `None` when `MAX_SECTIONS` are open.
     pub fn add(&mut self) -> Option<usize> {
         if self.items.len() >= MAX_SECTIONS {
@@ -204,9 +204,9 @@ impl Sections {
     ///
     /// The view opens in `to` without replacing any of its views (see
     /// `PaneTree::place`; `space` is where `to` is drawn), then the pane
-    /// leaves `from`, which shows Welcome if it becomes empty. The active
-    /// section stays the same. Refused, changing nothing: moving within one
-    /// section, a missing section or pane, the Welcome placeholder, and a
+    /// leaves `from`, which shows an empty tab if it becomes empty. The
+    /// active section stays the same. Refused, changing nothing: moving
+    /// within one section, a missing section or pane, an empty tab, and a
     /// target that is full.
     pub fn move_pane(&mut self, from: usize, pane: u32, to: usize, space: &Space) -> bool {
         if from == to || from >= self.items.len() || to >= self.items.len() {
@@ -240,7 +240,7 @@ mod tests {
         }
     }
 
-    /// Views shown in all sections, not counting Welcome.
+    /// Views shown in all sections, not counting empty tabs.
     fn views(sections: &Sections) -> usize {
         sections
             .items()
@@ -343,7 +343,7 @@ mod tests {
     }
 
     #[test]
-    fn add_creates_an_active_welcome_section_with_a_fresh_id() {
+    fn add_creates_an_active_empty_section_with_a_fresh_id() {
         let mut sections = Sections::defaults();
         let index = sections.add().unwrap();
         assert_eq!(index, 4);
@@ -493,7 +493,7 @@ mod tests {
     }
 
     #[test]
-    fn moving_the_last_pane_out_leaves_welcome() {
+    fn moving_the_last_pane_out_leaves_an_empty_tab() {
         let mut sections = Sections::defaults();
         let index = sections.add().unwrap();
         let id = sections.active_mut().panes.open(PaneKind::Converter, AREA);
@@ -504,7 +504,7 @@ mod tests {
     }
 
     #[test]
-    fn moving_into_a_welcome_section_replaces_the_welcome_pane() {
+    fn moving_into_an_empty_section_fills_its_empty_tab() {
         let mut sections = Sections::defaults();
         let target = sections.add().unwrap();
         sections.switch_to(1);
@@ -514,6 +514,29 @@ mod tests {
         assert_eq!(kinds(landed), vec![PaneKind::Storyboard]);
         assert_eq!(landed.panes.focused_kind(), PaneKind::Storyboard);
         assert_eq!(sections.active_index(), 1);
+    }
+
+    #[test]
+    fn a_move_fills_the_empty_tab_and_an_empty_tab_never_moves() {
+        let mut sections = Sections::defaults();
+        let space = startup_space();
+        // Social, the active section, gets an empty tab beside its two
+        // views; its first view takes the focus back.
+        assert_eq!(sections.active_index(), 0);
+        let blank = sections.active_mut().panes.new_tab(&space).unwrap();
+        let social = sections.items()[0].panes.leaf_ids()[0];
+        assert!(sections.active_mut().panes.focus(social));
+
+        // The empty tab refuses to move, among other panes too.
+        assert!(!sections.move_pane(0, blank, 1, &space));
+        // A view moved in lands in it, without a split.
+        let notes = sections.items()[1].panes.leaf_ids()[1];
+        assert!(sections.move_pane(1, notes, 0, &space));
+        let target = &sections.items()[0].panes;
+        assert_eq!(target.kind_of(blank), Some(PaneKind::Notes));
+        assert_eq!(target.focused(), blank);
+        assert_eq!(target.leaf_count(), 3);
+        assert_eq!(target.blank(), None);
     }
 
     #[test]
@@ -528,7 +551,7 @@ mod tests {
     }
 
     #[test]
-    fn moving_missing_sections_panes_or_welcome_is_refused() {
+    fn moving_missing_sections_panes_or_an_empty_tab_is_refused() {
         let mut sections = Sections::defaults();
         let notes = sections.items()[1].panes.leaf_ids()[1];
         assert!(!sections.move_pane(1, notes, 9, &Space::even(AREA)));
@@ -536,8 +559,8 @@ mod tests {
         assert!(!sections.move_pane(1, 999, 0, &Space::even(AREA)));
 
         let empty = sections.add().unwrap();
-        let welcome = sections.items()[empty].panes.leaf_ids()[0];
-        assert!(!sections.move_pane(empty, welcome, 1, &Space::even(AREA)));
+        let blank = sections.items()[empty].panes.leaf_ids()[0];
+        assert!(!sections.move_pane(empty, blank, 1, &Space::even(AREA)));
         assert_eq!(kinds(&sections.items()[1]), vec![PaneKind::Storyboard, PaneKind::Notes]);
         assert_eq!(kinds(&sections.items()[empty]), vec![PaneKind::Welcome]);
     }
@@ -687,9 +710,13 @@ mod tests {
             assert!(leaves.contains(&tree.focused()), "focus is on a pane");
             assert_eq!(splits.len() + 1, leaves.len());
             assert!(leaves.len() <= MAX_PANES);
-            if leaves.len() > 1 {
-                assert!(!kinds(section).contains(&PaneKind::Welcome));
-            }
+            let blanks: Vec<u32> = leaves
+                .iter()
+                .copied()
+                .filter(|id| tree.kind_of(*id) == Some(PaneKind::Welcome))
+                .collect();
+            assert!(blanks.len() <= 1, "at most one empty tab per section");
+            assert_eq!(tree.blank(), blanks.first().copied());
             let now: HashSet<u32> = leaves.iter().chain(&splits).copied().collect();
             assert_eq!(now.len(), leaves.len() + splits.len(), "node ids are unique");
 
@@ -711,7 +738,7 @@ mod tests {
         check(&sections, &mut seen, &mut last);
 
         for _ in 0..5000 {
-            match rng.below(10) {
+            match rng.below(12) {
                 0 | 1 => {
                     let kind = rng.pick(&PaneKind::OPENABLE);
                     let space = random_space(&mut rng, &sections.active().panes);
@@ -770,9 +797,48 @@ mod tests {
                         assert_eq!(sections.active().id, active);
                     }
                 },
-                _ => {
+                9 => {
                     let id = rng.pick(&sections.active().panes.leaf_ids());
                     assert!(sections.active_mut().panes.focus(id));
+                }
+                10 => {
+                    let space = random_space(&mut rng, &sections.active().panes);
+                    let panes = &mut sections.active_mut().panes;
+                    let (root, focused, had) = (panes.root().clone(), panes.focused(), panes.blank());
+                    let count = panes.leaf_count();
+                    match panes.new_tab(&space) {
+                        Some(blank) => {
+                            assert_eq!(panes.focused(), blank);
+                            assert_eq!(panes.blank(), Some(blank));
+                            match had {
+                                Some(old) => {
+                                    assert_eq!(blank, old, "the empty tab there is comes back");
+                                    assert_eq!(panes.root(), &root);
+                                }
+                                None => assert_eq!(panes.leaf_count(), count + 1),
+                            }
+                        }
+                        None => {
+                            assert_eq!(had, None);
+                            assert_eq!(panes.root(), &root, "a refused new tab changes nothing");
+                            assert_eq!(panes.focused(), focused);
+                        }
+                    }
+                }
+                _ => {
+                    let pane = rng.pick(&sections.active().panes.leaf_ids());
+                    let kind = rng.pick(&PaneKind::OPENABLE);
+                    let panes = &mut sections.active_mut().panes;
+                    let expected = panes.kind_of(pane) == Some(PaneKind::Welcome);
+                    let (count, focused) = (panes.leaf_count(), panes.focused());
+                    assert_eq!(panes.show_in(pane, kind), expected);
+                    assert_eq!(panes.leaf_count(), count);
+                    if expected {
+                        assert_eq!(panes.kind_of(pane), Some(kind));
+                        assert_eq!(panes.focused(), pane);
+                    } else {
+                        assert_eq!(panes.focused(), focused);
+                    }
                 }
             }
             check(&sections, &mut seen, &mut last);

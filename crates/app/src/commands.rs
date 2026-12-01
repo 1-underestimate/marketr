@@ -20,10 +20,14 @@ pub const FILE_TREE_CONTEXT: &str = "FileTree";
 pub enum Command {
     /// Opens a view in the focused pane's place (see `PaneTree::open_in`).
     Open(PaneKind),
+    /// An empty tab, focused, where the user picks the view it becomes
+    /// (see `PaneTree::new_tab`).
+    NewTab,
     /// Closes the focused pane; in a Browser pane with several tabs, the
     /// showing tab first, as in a browser.
     ClosePane,
-    /// A new tab in the focused Browser pane; elsewhere, a Browser pane.
+    /// A new page in the focused Browser pane; elsewhere, a Browser pane.
+    /// No key: Ctrl+T is New Tab.
     NewBrowserTab,
     /// The tab right of the showing one in the focused pane (a page, a
     /// note or an SNS column), going round at the end.
@@ -73,6 +77,8 @@ pub enum Command {
     RefreshFileTree,
     CollapseAllFolders,
     CommandPalette,
+    /// The Settings dialog: theme, layout and Developer mode in one place.
+    Settings,
     /// Turns Developer mode off, or asks to turn it on.
     ToggleDeveloperMode,
     About,
@@ -108,6 +114,7 @@ impl Command {
     pub fn all() -> Vec<Command> {
         let mut all: Vec<Command> = PaneKind::OPENABLE.into_iter().map(Command::Open).collect();
         all.extend([
+            Command::NewTab,
             Command::ClosePane,
             Command::NextTab,
             Command::PreviousTab,
@@ -140,6 +147,7 @@ impl Command {
         all.extend(FILE_COMMANDS);
         all.extend([
             Command::CommandPalette,
+            Command::Settings,
             Command::ToggleDeveloperMode,
             Command::About,
             Command::Quit,
@@ -169,6 +177,7 @@ impl Command {
     pub fn id(self) -> String {
         match self {
             Command::Open(kind) => format!("view.open.{}", kind.id()),
+            Command::NewTab => "pane.new-tab".into(),
             Command::ClosePane => "pane.close".into(),
             Command::NewBrowserTab => "browser.new-tab".into(),
             Command::NextTab => "pane.next-tab".into(),
@@ -202,6 +211,7 @@ impl Command {
             Command::RefreshFileTree => "file.refresh".into(),
             Command::CollapseAllFolders => "file.collapse-all".into(),
             Command::CommandPalette => "palette.open".into(),
+            Command::Settings => "app.settings".into(),
             Command::ToggleDeveloperMode => "app.toggle-developer-mode".into(),
             Command::About => "app.about".into(),
             Command::Quit => "app.quit".into(),
@@ -223,7 +233,7 @@ impl Command {
             | Command::SaveNote
             | Command::GoToNote
             | Command::SearchNotes => "Notes",
-            Command::ClosePane | Command::NextTab | Command::PreviousTab => "Pane",
+            Command::NewTab | Command::ClosePane | Command::NextTab | Command::PreviousTab => "Pane",
             Command::NewBrowserTab => "Browser",
             Command::AddColumn(_) => "Social",
             Command::ToggleDock(_) | Command::ShowPanel(_) => "Dock",
@@ -242,7 +252,10 @@ impl Command {
             | Command::RevealInFileManager
             | Command::RefreshFileTree
             | Command::CollapseAllFolders => "File",
-            Command::ToggleDeveloperMode | Command::About | Command::Quit => "App",
+            Command::Settings
+            | Command::ToggleDeveloperMode
+            | Command::About
+            | Command::Quit => "App",
         }
     }
 
@@ -250,8 +263,10 @@ impl Command {
     pub fn title(self, labels: Labels) -> String {
         match self {
             Command::Open(kind) => format!("Open {}", kind.title()),
+            Command::NewTab => "New Tab".into(),
             Command::ClosePane => "Close Pane".into(),
-            Command::NewBrowserTab => "New Tab".into(),
+            // Not "New Tab": that is the empty tab, listed beside it.
+            Command::NewBrowserTab => "New Browser Tab".into(),
             Command::NextTab => "Next Tab".into(),
             Command::PreviousTab => "Previous Tab".into(),
             Command::AddColumn(id) => match social::site(id) {
@@ -293,6 +308,7 @@ impl Command {
             Command::RefreshFileTree => "Refresh File Tree".into(),
             Command::CollapseAllFolders => "Collapse All Folders".into(),
             Command::CommandPalette => "Command Palette".into(),
+            Command::Settings => "Settings...".into(),
             Command::ToggleDeveloperMode => "Toggle Developer Mode".into(),
             Command::About => format!("About {APP_NAME}"),
             Command::Quit => "Quit".into(),
@@ -318,8 +334,8 @@ impl Command {
                 .iter()
                 .position(|openable| *openable == kind)
                 .and_then(|index| OPEN_KEYS.get(index).copied()),
+            Command::NewTab => Some("ctrl-t"),
             Command::ClosePane => Some("ctrl-w"),
-            Command::NewBrowserTab => Some("ctrl-t"),
             Command::NextTab => Some("ctrl-pagedown"),
             Command::PreviousTab => Some("ctrl-pageup"),
             Command::ToggleFileTree => Some("ctrl-b"),
@@ -335,6 +351,7 @@ impl Command {
             Command::PreviousSection => Some("ctrl-shift-tab"),
             Command::SwitchToSection(index) => SECTION_KEYS.get(index).copied(),
             Command::CommandPalette => Some("ctrl-shift-p"),
+            Command::Settings => Some("ctrl-,"),
             Command::OpenFolder => Some("ctrl-o"),
             Command::Rename => Some("f2"),
             Command::Trash => Some("delete"),
@@ -345,7 +362,8 @@ impl Command {
             | Command::RevealInFileManager
             | Command::RefreshFileTree
             | Command::CollapseAllFolders => None,
-            Command::ToggleNavigation
+            Command::NewBrowserTab
+            | Command::ToggleNavigation
             | Command::ToggleSectionFill
             | Command::ToggleTheme
             | Command::AddColumn(_)
@@ -372,6 +390,7 @@ impl Command {
     pub fn icon_path(self) -> &'static str {
         match self {
             Command::Open(kind) => kind.icon_path(),
+            Command::NewTab => "icons/square-plus.svg",
             Command::ClosePane => "icons/square-x.svg",
             Command::NewBrowserTab => "icons/plus.svg",
             Command::NextTab => "icons/chevron-right.svg",
@@ -405,6 +424,7 @@ impl Command {
             Command::RefreshFileTree => "icons/refresh-cw.svg",
             Command::CollapseAllFolders => "icons/list-collapse.svg",
             Command::CommandPalette => "icons/command.svg",
+            Command::Settings => "icons/settings.svg",
             Command::ToggleDeveloperMode => "icons/flask-conical.svg",
             Command::About => "icons/info.svg",
             Command::Quit => "icons/log-out.svg",
@@ -505,6 +525,8 @@ pub fn menus() -> Vec<MenuSpec> {
                 c(Open(PaneKind::Notes)),
                 c(Open(PaneKind::Converter)),
                 Separator,
+                c(Settings),
+                Separator,
                 c(Quit),
             ],
         ),
@@ -518,6 +540,7 @@ pub fn menus() -> Vec<MenuSpec> {
         menu(
             "Window",
             vec![
+                c(NewTab),
                 c(ClosePane),
                 c(NextTab),
                 c(PreviousTab),
@@ -721,7 +744,10 @@ mod tests {
         );
         assert_eq!(Command::About.title(labels), format!("About {APP_NAME}"));
         assert_eq!(Command::AddColumn("tiktok").title(labels), "Add TikTok Column");
-        assert_eq!(Command::NewBrowserTab.key(), Some("ctrl-t"));
+        // Ctrl+T is New Tab now; a page in a Browser pane has no key.
+        assert_eq!(Command::NewBrowserTab.key(), None);
+        assert_eq!(Command::NewTab.title(labels), "New Tab");
+        assert_ne!(Command::NewBrowserTab.title(labels), Command::NewTab.title(labels));
         for site in social::SITES {
             assert!(Command::all().contains(&Command::AddColumn(site.id)));
         }
@@ -745,6 +771,56 @@ mod tests {
         assert_eq!(toggle.key(), None);
         assert!(Command::palette(4).contains(&toggle));
         assert!(menus()[1].entries.contains(&MenuEntry::Command(toggle)));
+    }
+
+    #[test]
+    fn new_tab_has_ctrl_t_and_leads_the_window_menu() {
+        let new_tab = Command::NewTab;
+        assert_eq!(new_tab.id(), "pane.new-tab");
+        assert_eq!(Command::from_id("pane.new-tab"), Some(new_tab));
+        assert_eq!(new_tab.title(Labels::default()), "New Tab");
+        assert_eq!(new_tab.category(), "Pane");
+        assert_eq!(new_tab.palette_label(Labels::default()), "Pane: New Tab");
+        assert_eq!(new_tab.key(), Some("ctrl-t"));
+        assert_eq!(new_tab.key_context(), None);
+        assert_eq!(new_tab.icon_path(), "icons/square-plus.svg");
+        assert!(Command::palette(4).contains(&new_tab));
+        let window = &menus()[5];
+        assert_eq!(window.name, "Window");
+        assert_eq!(window.entries[0], MenuEntry::Command(new_tab));
+
+        // A page in a Browser pane keeps its place, without the key.
+        let browser = &menus()[4];
+        assert_eq!(browser.name, "Browser");
+        assert!(browser.entries.contains(&MenuEntry::Command(Command::NewBrowserTab)));
+        assert!(Command::palette(4).contains(&Command::NewBrowserTab));
+        assert_eq!(Command::from_id("browser.new-tab"), Some(Command::NewBrowserTab));
+    }
+
+    #[test]
+    fn settings_has_ctrl_comma_and_sits_above_quit() {
+        let settings = Command::Settings;
+        assert_eq!(settings.id(), "app.settings");
+        assert_eq!(Command::from_id("app.settings"), Some(settings));
+        assert_eq!(settings.title(Labels::default()), "Settings...");
+        assert_eq!(settings.category(), "App");
+        assert_eq!(settings.palette_label(Labels::default()), "App: Settings...");
+        assert_eq!(settings.key(), Some("ctrl-,"));
+        assert_eq!(settings.key_context(), None);
+        assert_eq!(settings.icon_path(), "icons/settings.svg");
+        assert!(Command::palette(4).contains(&settings));
+        let file = &menus()[0];
+        assert_eq!(file.name, "File");
+        let entries = &file.entries;
+        assert_eq!(
+            entries[entries.len() - 4..],
+            [
+                MenuEntry::Separator,
+                MenuEntry::Command(settings),
+                MenuEntry::Separator,
+                MenuEntry::Command(Command::Quit)
+            ]
+        );
     }
 
     #[test]

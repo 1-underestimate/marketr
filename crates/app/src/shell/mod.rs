@@ -5,11 +5,13 @@
 //! This file holds the shell's state and what changes it, and lays the parts
 //! out. Each part renders in its own file: `chrome` (title and status bars),
 //! `nav_rail`, `sidebar` (the card around the file tree), `section_row`,
-//! `tiles` (pane cards, tabs, drag and drop), `dock_view` (bottom and right
-//! docks). `file_tree` is a view of its own: the open folder, listed from
-//! app-core. `actions` binds keys and builds the menus from the command
-//! registry; `overlays` holds the command palette, the About box and the
-//! notifications; `saving` keeps the saved layout in step.
+//! `tiles` (pane cards, tabs, drag and drop), `new_tab` (the chooser in an
+//! empty tab), `dock_view` (bottom and right docks). `file_tree` is a view
+//! of its own: the open folder, listed from app-core. `actions` binds keys
+//! and builds the menus from the command registry; `overlays` holds the
+//! command palette, the About box and the notifications, and opens the
+//! Settings dialog whose content is `settings`; `saving` keeps the saved
+//! layout in step.
 
 mod actions;
 mod browser;
@@ -21,10 +23,12 @@ mod graph_view;
 mod index;
 mod log_view;
 mod nav_rail;
+mod new_tab;
 mod notes;
 mod overlays;
 mod saving;
 mod section_row;
+mod settings;
 mod sidebar;
 mod social;
 mod strip_motion;
@@ -69,11 +73,12 @@ pub struct Shell {
     file_tree_width: f32,
     /// Whether the navigation rail shows names.
     nav: Nav,
+    /// Whether the navigation rail lists the views below New Tab; saved.
+    rail_views: bool,
     /// Whether Notes panes show the graph instead of the editor. Not saved
     /// yet: every start shows the editor.
     notes_graph: bool,
-    /// Whether the section chips stretch across the row. Not saved yet:
-    /// every start uses `ui::SECTION_TABS_FILL`.
+    /// Whether the section chips stretch across the row; saved.
     sections_fill: bool,
     /// The bottom and right docks; the same in every section.
     docks: Docks,
@@ -103,6 +108,9 @@ pub struct Shell {
     social_selected: Option<usize>,
     /// How many columns fit in each SNS Columns pane, as last measured.
     social_room: HashMap<(u32, u32), usize>,
+    /// How many tile columns fit in each empty tab's chooser, as last
+    /// measured, by (section id, pane id).
+    chooser_columns: HashMap<(u32, u32), usize>,
     /// Whether Developer mode is on; saved.
     developer_mode: bool,
     /// The orange theme that shows, light or dark; saved.
@@ -134,6 +142,9 @@ pub struct Shell {
     last_saved: Option<SavedState>,
     /// The command palette's content, kept between openings.
     palette: Entity<Palette>,
+    /// The Settings dialog's content while the dialog is open; it goes
+    /// with the dialog.
+    settings: Option<WeakEntity<settings::SettingsView>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -152,6 +163,8 @@ impl Shell {
             sections,
             ratios,
             nav_expanded,
+            rail_views,
+            sections_fill,
             developer_mode,
             theme,
             file_tree_visible,
@@ -242,9 +255,11 @@ impl Shell {
             social,
             social_selected: None,
             social_room: HashMap::new(),
+            chooser_columns: HashMap::new(),
             pane_area: ui::initial_pane_area(nav_expanded),
             notes_graph: false,
-            sections_fill: ui::SECTION_TABS_FILL,
+            sections_fill,
+            rail_views,
             split_states: saving::seed_split_states(&sections, &ratios, cx),
             sections,
             file_tree_visible,
@@ -266,6 +281,7 @@ impl Shell {
                 let shell = cx.weak_entity();
                 cx.new(|cx| Palette::new(window, shell, cx))
             },
+            settings: None,
             _subscriptions: subscriptions,
         };
         if shell.developer_mode {
@@ -299,6 +315,31 @@ impl Shell {
         let space = self.space(self.sections.active_index(), cx);
         self.sections.active_mut().panes.open_in(kind, &space);
         cx.notify();
+    }
+
+    /// Ctrl+T: an empty tab in the active section, focused, to pick a view
+    /// in (see `PaneTree::new_tab`). When no pane has room to split, says
+    /// so instead.
+    pub fn new_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let space = self.space(self.sections.active_index(), cx);
+        if self.sections.active_mut().panes.new_tab(&space).is_some() {
+            cx.notify();
+        } else {
+            overlays::notify_info(
+                "This section has no room for another tab. Close one first.".to_string(),
+                window,
+                cx,
+            );
+        }
+    }
+
+    /// Turns the empty tab `pane` of `section` into `kind`, as a tile of its
+    /// chooser does.
+    fn show_in(&mut self, section: u32, pane: u32, kind: PaneKind, cx: &mut Context<Self>) {
+        let active = self.sections.active_mut();
+        if active.id == section && active.panes.show_in(pane, kind) {
+            cx.notify();
+        }
     }
 
     /// Shows the file at `rel` in the open folder: text as a note in a
@@ -531,10 +572,23 @@ impl Shell {
         }
     }
 
-    /// Closes a pane of the active section: it fades out, then goes.
+    /// Whether `pane` of `section` is an empty tab with no other pane
+    /// beside it: closing it would only bring another, so it has no close.
+    fn is_lone_blank(&self, section: u32, pane: u32) -> bool {
+        self.sections
+            .index_of(section)
+            .map(|index| &self.sections.items()[index].panes)
+            .is_some_and(|panes| panes.leaf_count() == 1 && panes.blank() == Some(pane))
+    }
+
+    /// Closes a pane of the active section: it fades out, then goes. An
+    /// empty tab alone in its section stays.
     fn close_pane(&mut self, section: u32, pane: u32, cx: &mut Context<Self>) {
         let active = self.sections.active();
-        if active.id != section || active.panes.kind_of(pane).is_none() {
+        if active.id != section
+            || active.panes.kind_of(pane).is_none()
+            || self.is_lone_blank(section, pane)
+        {
             return;
         }
         // Already on its way out.

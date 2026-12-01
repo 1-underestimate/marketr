@@ -60,6 +60,11 @@ pub struct SavedState {
     /// Position of the active section in `sections`.
     pub active_section: usize,
     pub nav_expanded: bool,
+    /// Whether the navigation rail lists the views (it always lists Files
+    /// and New Tab).
+    pub rail_views: bool,
+    /// Whether the section chips stretch across their row.
+    pub sections_fill: bool,
     /// Whether Developer mode is on.
     pub developer_mode: bool,
     /// The orange theme that shows: `"dark"` or `"light"`.
@@ -187,6 +192,11 @@ pub struct Layout {
     /// Share of each split's first child, by (section id, split id).
     pub ratios: HashMap<(u32, u32), f32>,
     pub nav_expanded: bool,
+    /// Whether the rail lists the views; on unless the file says off.
+    pub rail_views: bool,
+    /// Whether the section chips stretch; `ui::SECTION_TABS_FILL` unless
+    /// the file says otherwise.
+    pub sections_fill: bool,
     /// Whether Developer mode is on.
     pub developer_mode: bool,
     /// The orange theme that shows; dark unless the file says light.
@@ -212,6 +222,8 @@ impl Default for Layout {
             sections: Sections::defaults(),
             ratios: HashMap::new(),
             nav_expanded: false,
+            rail_views: true,
+            sections_fill: ui::SECTION_TABS_FILL,
             developer_mode: false,
             theme: ThemeMode::Dark,
             file_tree_visible: true,
@@ -236,6 +248,8 @@ impl Layout {
             sections: &self.sections,
             ratio: &ratio,
             nav_expanded: self.nav_expanded,
+            rail_views: self.rail_views,
+            sections_fill: self.sections_fill,
             developer_mode: self.developer_mode,
             theme: self.theme,
             file_tree_visible: self.file_tree_visible,
@@ -257,6 +271,10 @@ pub struct LayoutView<'a> {
     /// saves it even.
     pub ratio: &'a dyn Fn(u32, u32) -> Option<f32>,
     pub nav_expanded: bool,
+    /// Whether the rail lists the views.
+    pub rail_views: bool,
+    /// Whether the section chips stretch across their row.
+    pub sections_fill: bool,
     /// Whether Developer mode is on.
     pub developer_mode: bool,
     pub theme: ThemeMode,
@@ -296,6 +314,8 @@ pub fn capture(view: &LayoutView) -> SavedState {
         version: SCHEMA_VERSION,
         active_section: view.sections.active_index(),
         nav_expanded: view.nav_expanded,
+        rail_views: view.rail_views,
+        sections_fill: view.sections_fill,
         developer_mode: view.developer_mode,
         theme: view.theme,
         file_tree: SavedFileTree {
@@ -408,6 +428,8 @@ pub fn parse(text: &str) -> Restored {
         layout.ratios = ratios;
     }
     layout.nav_expanded = bool_at(root, "nav_expanded", false, &mut issues);
+    layout.rail_views = bool_at(root, "rail_views", true, &mut issues);
+    layout.sections_fill = bool_at(root, "sections_fill", ui::SECTION_TABS_FILL, &mut issues);
     layout.developer_mode = bool_at(root, "developer_mode", false, &mut issues);
     // Missing is dark; a name this version does not know is dark too.
     if let Some(value) = root.get("theme") {
@@ -624,7 +646,7 @@ fn parse_sections(
         let root = object
             .get("panes")
             .and_then(|panes| tree.node(panes, issues))
-            .and_then(|root| drop_extra_welcome(root, tree.leaves))
+            .and_then(keep_first_blank)
             .unwrap_or_else(|| Node::Leaf {
                 id: tree.fresh_id(),
                 kind: PaneKind::Welcome,
@@ -786,38 +808,46 @@ fn largest_id(value: &Value) -> u32 {
         .fold(own, u32::max)
 }
 
-/// Welcome only ever shows alone; among other panes it is dropped.
-fn drop_extra_welcome(root: Node, leaves: usize) -> Option<Node> {
-    fn strip(node: Node) -> Option<Node> {
+/// A section holds at most one empty tab: the first one in reading order is
+/// kept, and any further one is dropped (its sibling takes its place). The
+/// first leaf always stays, so the result is never `None` for a real tree.
+fn keep_first_blank(root: Node) -> Option<Node> {
+    /// `kept`: whether an empty tab was kept already, earlier in the tree.
+    fn strip(node: Node, kept: &mut bool) -> Option<Node> {
         match node {
-            Node::Leaf {
+            leaf @ Node::Leaf {
                 kind: PaneKind::Welcome,
                 ..
-            } => None,
+            } => {
+                if *kept {
+                    return None;
+                }
+                *kept = true;
+                Some(leaf)
+            }
             leaf @ Node::Leaf { .. } => Some(leaf),
             Node::Split {
                 id,
                 axis,
                 first,
                 second,
-            } => match (strip(*first), strip(*second)) {
-                (Some(first), Some(second)) => Some(Node::Split {
-                    id,
-                    axis,
-                    first: Box::new(first),
-                    second: Box::new(second),
-                }),
-                (Some(only), None) | (None, Some(only)) => Some(only),
-                (None, None) => None,
-            },
+            } => {
+                let first = strip(*first, kept);
+                let second = strip(*second, kept);
+                match (first, second) {
+                    (Some(first), Some(second)) => Some(Node::Split {
+                        id,
+                        axis,
+                        first: Box::new(first),
+                        second: Box::new(second),
+                    }),
+                    (Some(only), None) | (None, Some(only)) => Some(only),
+                    (None, None) => None,
+                }
+            }
         }
     }
-    if leaves > 1 {
-        // All Welcome is all gone; the caller puts one back.
-        strip(root)
-    } else {
-        Some(root)
-    }
+    strip(root, &mut false)
 }
 
 fn parse_dock(saved: &Map<String, Value>, dock: &mut crate::docks::Dock, issues: &mut Vec<Issue>) {
@@ -929,6 +959,8 @@ mod tests {
             }
         }
         layout.nav_expanded = true;
+        layout.rail_views = false;
+        layout.sections_fill = !ui::SECTION_TABS_FILL;
         layout.developer_mode = true;
         layout.theme = ThemeMode::Light;
         layout.file_tree_visible = false;
@@ -1068,6 +1100,8 @@ mod tests {
         assert!(back.developer_mode);
         // Off unless the file says so.
         assert!(!parse("{\"version\":1}").layout.developer_mode);
+        assert!(!back.rail_views);
+        assert_eq!(back.sections_fill, !ui::SECTION_TABS_FILL);
         assert_eq!(back.theme, ThemeMode::Light);
         assert_eq!(back.file_tree_width, 300.);
         assert_eq!(back.docks, layout.docks);
@@ -1108,6 +1142,44 @@ mod tests {
         layout.theme = ThemeMode::Light;
         let value: Value = serde_json::from_str(&to_json(&layout.capture())).unwrap();
         assert_eq!(value["theme"], "light");
+    }
+
+    #[test]
+    fn the_rail_views_and_the_section_fill_load_back_with_defaults() {
+        // Missing: the rail lists the views and the chips keep the default,
+        // quietly.
+        let missing = parse("{\"version\":1}");
+        assert!(missing.layout.rail_views);
+        assert_eq!(missing.layout.sections_fill, ui::SECTION_TABS_FILL);
+        assert_eq!(missing.issues, vec![]);
+        for (rail_views, sections_fill) in [(false, true), (true, false), (false, false)] {
+            let text = format!(
+                "{{\"version\":1,\"rail_views\":{rail_views},\"sections_fill\":{sections_fill}}}"
+            );
+            let restored = parse(&text);
+            assert_eq!(restored.issues, vec![], "{text}");
+            assert_eq!(restored.layout.rail_views, rail_views, "{text}");
+            assert_eq!(restored.layout.sections_fill, sections_fill, "{text}");
+        }
+        // Not a yes or no: the default, and reported.
+        for bad in ["\"yes\"", "1", "null", "[]", "{}"] {
+            let text = format!("{{\"version\":1,\"rail_views\":{bad},\"sections_fill\":{bad}}}");
+            let restored = parse(&text);
+            assert!(restored.layout.rail_views, "{bad}");
+            assert_eq!(restored.layout.sections_fill, ui::SECTION_TABS_FILL, "{bad}");
+            assert_eq!(
+                restored.issues,
+                vec![Issue::BadPart("rail_views"), Issue::BadPart("sections_fill")],
+                "{bad}"
+            );
+        }
+        // Written under their own names.
+        let mut layout = Layout::default();
+        layout.rail_views = false;
+        layout.sections_fill = true;
+        let value: Value = serde_json::from_str(&to_json(&layout.capture())).unwrap();
+        assert_eq!(value["rail_views"], false);
+        assert_eq!(value["sections_fill"], true);
     }
 
     #[test]
@@ -1170,13 +1242,13 @@ mod tests {
     }
 
     #[test]
-    fn a_section_of_only_unknown_views_shows_welcome() {
+    fn a_section_of_only_unknown_views_shows_an_empty_tab() {
         let text = r#"{"version":1,"sections":[{"id":1,"name":"S","focused":1,
             "panes":{"pane":1,"view":"hologram"}}]}"#;
         let restored = parse(text);
         let section = &restored.layout.sections.items()[0];
         assert_eq!(kinds(section), [PaneKind::Welcome]);
-        // The new Welcome pane has an id the file did not use.
+        // The new empty tab has an id the file did not use.
         assert!(section.panes.focused() > 1);
     }
 
@@ -1338,20 +1410,62 @@ mod tests {
     }
 
     #[test]
-    fn welcome_among_other_panes_is_dropped() {
+    fn only_the_first_empty_tab_of_a_section_is_kept() {
+        // Two empty tabs: the second goes and its sibling takes its place.
+        let text = r#"{"version":1,"sections":[{"id":1,"name":"S","focused":5,
+            "panes":{"split":"horizontal","id":3,
+                "first":{"split":"vertical","id":4,
+                    "first":{"pane":1,"view":"welcome"},
+                    "second":{"pane":2,"view":"notes"}},
+                "second":{"split":"vertical","id":6,
+                    "first":{"pane":5,"view":"welcome"},
+                    "second":{"pane":7,"view":"assets"}}}}]}"#;
+        let restored = parse(text);
+        assert_eq!(restored.issues, vec![]);
+        let section = &restored.layout.sections.items()[0];
+        assert_eq!(
+            kinds(section),
+            [PaneKind::Welcome, PaneKind::Notes, PaneKind::Assets]
+        );
+        assert_eq!(section.panes.blank(), Some(1));
+        assert_eq!(section.panes.split_ids(), [3, 4]);
+        // The focused pane was the dropped one: the first pane takes it.
+        assert_eq!(section.panes.focused(), 1);
+
+        // One empty tab among other panes stays where it was.
         let text = r#"{"version":1,"sections":[{"id":1,"name":"S","focused":1,
             "panes":{"split":"horizontal","id":3,
-                "first":{"pane":1,"view":"welcome"},
-                "second":{"pane":2,"view":"notes"}}}]}"#;
+                "first":{"pane":2,"view":"notes"},
+                "second":{"pane":1,"view":"welcome"}}}]}"#;
         let restored = parse(text);
         let section = &restored.layout.sections.items()[0];
-        assert_eq!(kinds(section), [PaneKind::Notes]);
-        assert_eq!(section.panes.focused(), 2);
+        assert_eq!(kinds(section), [PaneKind::Notes, PaneKind::Welcome]);
+        assert_eq!(section.panes.focused(), 1);
+    }
+
+    #[test]
+    fn an_empty_tab_among_other_panes_is_saved_and_loads_back() {
+        let mut layout = Layout::default();
+        let space = Space::even((1200., 800.));
+        let blank = layout.sections.active_mut().panes.new_tab(&space).unwrap();
+        let saved = layout.capture();
+        let value: Value = serde_json::from_str(&to_json(&saved)).unwrap();
+        let panes = value["sections"][0]["panes"].to_string();
+        assert!(panes.contains("\"view\":\"welcome\""), "{panes}");
+        assert!(panes.contains("\"view\":\"social\""), "{panes}");
+
+        let restored = parse(&to_json(&saved));
+        assert_eq!(restored.issues, vec![]);
+        assert_eq!(restored.layout.capture(), saved);
+        let back = &restored.layout.sections.items()[0].panes;
+        assert_eq!(back.blank(), Some(blank));
+        assert_eq!(back.focused(), blank);
+        assert_eq!(back.leaf_count(), 3);
     }
 
     #[test]
     fn wrong_types_take_defaults_part_by_part() {
-        let text = r#"{"version":1,"nav_expanded":"yes",
+        let text = r#"{"version":1,"nav_expanded":"yes","rail_views":0,"sections_fill":"wide",
             "file_tree":{"visible":1,"width":"wide"},
             "docks":{"bottom":{"visible":true,"size":"big","panel":"radio"},"right":7},
             "window":{"mode":"windowed","x":10,"y":"top","width":800,"height":600},
@@ -1359,6 +1473,8 @@ mod tests {
         let restored = parse(text);
         let layout = &restored.layout;
         assert!(!layout.nav_expanded);
+        assert!(layout.rail_views);
+        assert_eq!(layout.sections_fill, ui::SECTION_TABS_FILL);
         assert!(layout.file_tree_visible);
         assert_eq!(layout.file_tree_width, ui::SIDEBAR_WIDTH);
         let bottom = layout.docks.dock(DockSide::Bottom);
@@ -1375,6 +1491,8 @@ mod tests {
         assert_eq!(layout.sections.len(), 4);
         for issue in [
             Issue::BadPart("nav_expanded"),
+            Issue::BadPart("rail_views"),
+            Issue::BadPart("sections_fill"),
             Issue::BadPart("visible"),
             Issue::BadPart("width"),
             Issue::BadPart("size"),

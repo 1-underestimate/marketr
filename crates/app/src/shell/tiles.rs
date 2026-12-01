@@ -271,6 +271,8 @@ impl Shell {
         // Browser and SNS Columns panes show their browsers; until those
         // exist (and where there is no embedded browser) the placeholder.
         let content = match kind {
+            // The empty tab: what it can become.
+            PaneKind::Welcome => Some(self.render_new_tab(section, id, cx)),
             PaneKind::Browser => self.browser_view(section, id),
             PaneKind::Social => self.social_columns(section, id, cx),
             // The graph takes the note's place while it is switched on.
@@ -432,7 +434,8 @@ impl Shell {
         }
     }
 
-    /// The + after a Browser pane's tabs.
+    /// The + after a Browser pane's tabs: another page in this pane. It has
+    /// no key; Ctrl+T is New Tab, the empty tab.
     fn render_new_tab_button(&self, section: u32, id: u32, cx: &mut Context<Self>) -> impl IntoElement {
         strip_control().pl(px(ui::TAB_GAP)).child(
             Button::new(SharedString::from(format!("new-tab-{section}-{id}")))
@@ -440,11 +443,7 @@ impl Shell {
                 .xsmall()
                 .rounded(px(ui::PILL_RADIUS))
                 .icon(Icon::default().path("icons/plus.svg"))
-                .tooltip_with_action(
-                    "New tab",
-                    actions::action(Command::NewBrowserTab).as_ref(),
-                    None,
-                )
+                .tooltip("New browser tab")
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.focus_pane(section, id, cx);
                     this.new_browser_tab(section, id, None, cx);
@@ -554,6 +553,9 @@ impl Shell {
     ) -> AnyElement {
         // A closed tab is only a picture of itself: nothing on it acts.
         let ghost = matches!(motion, TabMotion::Leaving(_));
+        // An empty tab alone in its section has nothing to close: closing
+        // it would only bring another.
+        let closable = !self.is_lone_blank(section, id);
         let (page, family) = match &tab {
             StripTab::Pane => (None, TabFamily::Page),
             StripTab::Page(page) => (Some(page), TabFamily::Page),
@@ -631,7 +633,12 @@ impl Shell {
             .min_w_0()
             .h_full()
             .pl(px(ui::TAB_PADDING_LEFT))
-            .pr(px(ui::TAB_PADDING_RIGHT))
+            // Without a close button, as much room right as left.
+            .pr(px(if closable {
+                ui::TAB_PADDING_RIGHT
+            } else {
+                ui::TAB_PADDING_LEFT
+            }))
             .gap(px(ui::TAB_GAP))
             .items_center()
             .child(match mark {
@@ -659,7 +666,7 @@ impl Shell {
                     .when(lit, |this| this.font_weight(FontWeight::MEDIUM))
                     .child(title),
             )
-            .child(close);
+            .children(closable.then_some(close));
 
         let tab = div()
             .id(group.clone())
@@ -724,8 +731,7 @@ impl Shell {
                     TabFamily::Note => this.activate_note_tab(section, id, tab, cx),
                 }))
             })
-            // Welcome is a placeholder; it has nowhere to go and nothing to
-            // close.
+            // An empty tab holds nothing to carry anywhere.
             .when(kind != PaneKind::Welcome && !ghost, |this| {
                 // Any of a pane's tabs carries the pane.
                 this.on_drag(
@@ -737,11 +743,13 @@ impl Shell {
                     },
                     |drag, _, _, cx| cx.new(|_| TabPreview { kind: drag.kind }),
                 )
+            })
+            .when(closable && !ghost, |this| {
                 // A middle click closes what the tab stands for, like its
                 // close button. GPUI drags and the card's focus only follow
                 // the left button, so neither happens first, and the pane
                 // is found by its id, not by focus.
-                .on_aux_click(cx.listener(
+                this.on_aux_click(cx.listener(
                     move |this, event: &ClickEvent, _, cx| {
                         if !event.is_middle_click() {
                             return;
