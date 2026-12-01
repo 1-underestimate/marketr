@@ -84,6 +84,17 @@
       grid.appendChild(card);
     });
   }
+  /* The title is wider than the screen: it slides across as the page scrolls past. */
+  var title = S.qs('#gTitle'), section = S.qs('#gallery');
+  function slide() {
+    if (!title || S.reduced) return;
+    var r = section.getBoundingClientRect(), h = window.innerHeight;
+    var t = S.clamp((h - r.top) / (h + r.height), 0, 1);
+    title.style.transform = 'translate3d(' + (S.lerp(8, -46, t)).toFixed(2) + 'vw,0,0)';
+  }
+  window.addEventListener('scroll', slide, { passive: true });
+  window.addEventListener('resize', slide);
   S.onLang(draw);
   draw();
+  slide();
 })();

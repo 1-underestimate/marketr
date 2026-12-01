@@ -100,9 +100,10 @@
   var APART = key(0, -1, { rx: 60, rz: -34, s: .72, tx: .5, ty: .54, lift: 1, persp: 1500 });
   var KEYS = [key(0, -1), key(.04, -1), key(.125, -1, OVER)];
   SPAN.forEach(function (sp, i) { KEYS.push(key(sp[0], i, shot(i, false)), key(sp[1], -1, shot(i, true))); });
-  /* The end has no cut: the flat window shrinks to a tile on the closing card. */
-  var TILE = { s: .2, ty: .25 };
-  KEYS.push(key(LAND, -1, OVER), key(.895, -1), key(CLOSE, -1), key(.975, -1, TILE), key(1, -1, TILE));
+  /* The end has no cut: the camera goes into the orange of the active section
+     chip until it fills the screen, and that orange is the closing card. */
+  var ZOOM = 64;
+  KEYS.push(key(LAND, -1, OVER), key(.895, -1), key(1, -1));
 
   var vw = 0, vh = 0, fit = 1;
   function measure() {
@@ -382,6 +383,17 @@
     var p = progress(), goal = target(p), k = 1 - Math.exp(-dt * LAG);
     if (apart > .002 && p < .02) { var a = S.clamp(apart, 0, 1.2); for (var m in FLAT) goal[m] = S.lerp(goal[m], APART[m], a); k = 1; }
     for (var n in FLAT) cam[n] += (goal[n] - cam[n]) * k;
+    /* The zoom-through: into the chip, kept under the same point of the screen as it grows. */
+    var zz = S.smooth(CLOSE, CLOSE + .03, p);
+    if (zz > 0) {
+      var chip = S.qs('.chip.on', win), c = chip ? place(chip) : { x: 10, y: 41, w: 70, h: 26 };
+      var qx = c.x + c.w - 9, qy = c.y + c.h / 2;
+      cam.px = qx; cam.py = qy;
+      cam.tx = S.lerp(FLAT.tx + (qx - FLAT.px) * fit / vw, .5, zz);
+      cam.ty = S.lerp(FLAT.ty + (qy - FLAT.py) * fit / vh, .5, zz);
+      cam.s = Math.exp(zz * Math.log(ZOOM));
+      cam.rx = cam.rz = cam.lift = 0;
+    }
     if (goal.fig !== shownFig) { shownFig = goal.fig; if (shownFig >= 0) enter(shownFig); else if (p < SPAN[0][0] || p > LAND) delete win.dataset.focus; }
 
     unfold(goal.lift);
@@ -410,17 +422,7 @@
     problem.style.opacity = (S.smooth(.05, .085, p) * (1 - S.smooth(.14, .17, p))).toFixed(3);
     setAura(cam.lift < .03 && goal.lift < .03 && p < CLOSE);
 
-    /* The closing card: the ground comes up behind the shrinking window, the
-       words are pushed in one at a time, then the name holds. */
-    var e = S.smooth(CLOSE + .008, .99, p);
-    endcard.style.opacity = S.smooth(0, .12, e).toFixed(3);
-    endcard.style.visibility = e > .001 ? 'visible' : 'hidden';
-    var at = e < .1 ? -1 : e > .82 ? words.length : Math.min(words.length - 1, Math.floor((e - .1) / (.72 / words.length)));
-    if (at !== endAt) {
-      endAt = at;
-      words.forEach(function (w, i) { w.classList.toggle('in', i <= at && at < words.length); w.classList.toggle('now', i === at); });
-      endcard.classList.toggle('held', at >= words.length);
-    }
+    drawEnd(S.smooth(CLOSE + .03, .995, p), S.smooth(CLOSE, CLOSE + .03, p));
 
     /* The plate speaks from the copy once it has landed; until then, from the part. */
     var fig = goal.fig, span = fig >= 0 ? SPAN[fig] : null, share = span ? (p - span[0]) / (span[1] - span[0]) : 0;
@@ -446,16 +448,56 @@
   }
 
   function drawWords() {
-    var host = S.qs('#eWords');
+    var host = S.qs('#eBig'), end = S.t('end') || {};
     host.innerHTML = '';
-    words = ((S.t('end') || {}).words || []).map(function (text, i) {
+    words = (end.words || []).map(function (text, i) {
       var w = document.createElement('span');
-      w.className = 'e-word ' + (i % 2 ? 'r' : 'l');
+      w.className = 'e-word' + (i % 2 ? ' line' : '');
       w.textContent = text;
       host.appendChild(w);
       return w;
     });
-    endAt = -2;
+    slots = end.slots || [];
+    S.qs('#ePrint').textContent = (S.brand.name + '  ·  ' + S.brand.version + '  ·  2026-12  ·  PROOF').toUpperCase();
+    swap();
+  }
+  /* The lockup's one slot: what stands after the fixed words is swapped, the rest never moves. */
+  var slots = [], slotAt = 0, locked = false;
+  function swap() {
+    var el = S.qs('#eSlot');
+    if (!slots.length) return;
+    el.classList.remove('in');
+    void el.offsetWidth;
+    el.textContent = slots[slotAt % slots.length];
+    el.classList.add('in');
+  }
+  window.setInterval(function () { if (locked) { slotAt += 1; swap(); } }, 1250);
+  function back(t) { var c = 1.9; return 1 + (c + 1) * Math.pow(t - 1, 3) + c * Math.pow(t - 1, 2); }   /* lands a little past, then settles */
+  /* e: 0 to 1 over the closing card. flood: 0 to 1 while the camera goes into the orange. */
+  var TOPS = [.02, .34, .1, .4], TILT = [-3, 2, 0, -2];
+  function drawEnd(e, flood) {
+    endcard.style.opacity = S.smooth(.5, .92, flood).toFixed(3);
+    endcard.style.visibility = flood > .01 ? 'visible' : 'hidden';
+    /* Words far too large for the screen cross it, one after another, in turn from each side. */
+    words.forEach(function (w, i) {
+      var t = (e - (.02 + i * .125)) / .2, wide = w.offsetWidth;
+      var x = i % 2 ? S.lerp(-wide - 40, vw + 20, t) : S.lerp(vw + 20, -wide - 40, t);
+      w.style.transform = 'translate3d(' + x.toFixed(1) + 'px,' + (TOPS[i % 4] * vh).toFixed(1) + 'px,0) rotate(' + TILT[i % 4] + 'deg)';
+      w.style.opacity = t > 0 && t < 1 ? '1' : '0';
+    });
+    /* The cube drops, lands (a ring goes out from under it), opens like a box, and the name comes out. */
+    var drop = S.smooth(.56, .65, e), open = S.smooth(.67, .8, e), out = S.smooth(.79, .9, e);
+    var box = S.qs('#eBox'), ring = S.qs('#eRing'), lock = S.qs('#eLock');
+    box.style.setProperty('--open', open.toFixed(3));
+    box.style.setProperty('--drop', ((1 - back(drop)) * 1300).toFixed(1) + 'px');
+    box.style.opacity = (S.smooth(.555, .58, e) * (1 - S.smooth(.8, .87, e))).toFixed(3);
+    var r = S.smooth(.645, .74, e);
+    ring.style.transform = 'rotateX(58deg) scale(' + (r * 9).toFixed(3) + ')';
+    ring.style.opacity = (r > 0 && r < 1 ? 1 - r : 0).toFixed(3);
+    lock.style.opacity = out.toFixed(3);
+    lock.style.transform = 'scale(' + S.lerp(.16, 1, back(out)).toFixed(4) + ')';
+    endcard.classList.toggle('proof', e > .88);
+    locked = e > .9;
   }
   S.onLang(function () { shown = -2; drawPlates(); drawUnder(); drawWords(); });
   window.addEventListener('resize', function () {

@@ -8,7 +8,8 @@ window.I18N = {
     problem: '調べたものが、タブと、スクショと、どこかのメモに散らばる。',
     end: {
       words: ['並べる', 'クリップする', 'つなぐ', '手元に残す'],
-      line: 'SNS の仕事をするためのデスクトップアプリ。',
+      fixed: 'ここで、',
+      slots: ['並べる。', 'クリップする。', 'つなぐ。', '手元に残す。'],
       status: 'Windows 版のベータを準備しています。'
     },
     gallery: {
@@ -57,7 +58,8 @@ window.I18N = {
     problem: 'What you looked up ends up scattered across tabs, screenshots and a note somewhere.',
     end: {
       words: ['Line up', 'Clip', 'Link', 'Keep'],
-      line: 'A desktop app for doing social media work.',
+      fixed: 'The place to ',
+      slots: ['line up feeds.', 'clip what you saw.', 'link your notes.', 'keep your files.'],
       status: 'The Windows beta is being prepared.'
     },
     gallery: {

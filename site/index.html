@@ -28,8 +28,18 @@
   <div class="stage" id="stage">
     <!-- The closing card's ground: a solid colour with a dashed grid, behind the window. -->
     <div class="endcard" id="endcard" aria-hidden="true">
-      <div class="e-words" id="eWords"></div>
-      <div class="e-mark"><b data-brand="name"></b><span data-i18n="end.line"></span><em data-i18n="end.status"></em></div>
+      <div class="e-big" id="eBig"></div>
+      <div class="e-scene">
+        <div class="e-ring" id="eRing"></div>
+        <div class="e-box" id="eBox"><i class="f n"></i><i class="f s"></i><i class="f e"></i><i class="f w"></i><i class="f top"><u></u></i></div>
+      </div>
+      <div class="e-lock" id="eLock">
+        <b data-brand="name"></b>
+        <p><span data-i18n="end.fixed"></span><strong id="eSlot"></strong></p>
+        <em data-i18n="end.status"></em>
+      </div>
+      <i class="reg tl"></i><i class="reg tr"></i><i class="reg bl"></i><i class="reg br"></i>
+      <small class="e-print" id="ePrint"></small>
     </div>
     <div class="rig" id="rig">
       <div class="board" id="board" aria-hidden="true"></div>
@@ -61,10 +71,8 @@
 
 <!-- Made with the app: a row of tall cards. Empty until work is put in assets/gallery/. -->
 <section class="gallery" id="gallery">
-  <div class="g-head">
-    <h2 data-i18n="gallery.title"></h2>
-    <p data-i18n="gallery.lead"></p>
-  </div>
+  <h2 class="g-title" id="gTitle" data-i18n="gallery.title"></h2>
+  <p class="g-lead" data-i18n="gallery.lead"></p>
   <div class="g-grid" id="gGrid"></div>
 </section>
 
