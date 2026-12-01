@@ -2,319 +2,66 @@
 <html lang="ja" data-theme="light">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Marktr</title>
 <meta name="description" content="">
-<meta name="color-scheme" content="light dark">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%23F97316'/%3E%3Cpath d='M13.5 5h5v9l-2.5-1.8-2.5 1.8z' fill='%23fff'/%3E%3C/svg%3E">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Noto+Sans+JP:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="styles.css">
 <script>
-  /* Runs before first paint: theme and language from the last visit, and the js flag. */
-  (function () {
-    var d = document.documentElement;
-    d.className += ' js';
-    try {
-      var t = localStorage.getItem('site-theme');
-      if (t === 'dark' || t === 'light') d.setAttribute('data-theme', t);
-      var l = localStorage.getItem('site-lang');
-      if (l === 'ja' || l === 'en') d.setAttribute('lang', l);
-    } catch (e) { /* storage unavailable: keep the defaults */ }
-  })();
+/* The remembered theme and language, before the first paint. */
+(function () {
+  try {
+    var t = localStorage.getItem('site-theme'), l = localStorage.getItem('site-lang');
+    if (t === 'dark' || t === 'light') document.documentElement.setAttribute('data-theme', t);
+    if (l === 'en' || l === 'ja') document.documentElement.setAttribute('lang', l);
+  } catch (e) {}
+})();
 </script>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="journey.css">
 </head>
 <body>
-<a class="skip" href="#main" data-i18n="nav.skip"></a>
 
-<div class="bg" aria-hidden="true">
-  <div class="bg-grid"></div>
-  <div class="glow glow-a"></div>
-  <div class="glow glow-b"></div>
-</div>
-
-<!-- 1. Nav -->
-<header class="nav" id="nav">
-  <div class="nav-inner">
-    <a class="brand" href="#top" data-i18n-attr="aria-label:nav.home">
-      <svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="6" class="mark-bg"/><path d="M13.5 5h5v9l-2.5-1.8-2.5 1.8z" class="mark-notch"/></svg>
-      <span class="brand-name" data-brand="name"></span>
-    </a>
-    <nav class="nav-links" data-i18n-attr="aria-label:nav.menu">
-      <a href="#demo" data-i18n="nav.demo"></a>
-      <a href="#features" data-i18n="nav.features"></a>
-      <a href="#principles" data-i18n="nav.principles"></a>
-      <a href="#showcase" data-i18n="nav.showcase"></a>
-      <a href="#roadmap" data-i18n="nav.roadmap"></a>
-    </nav>
-    <div class="nav-tools">
-      <span class="pill pill-beta"><span class="pulse-dot" aria-hidden="true"></span><span data-i18n="nav.beta"></span></span>
-      <div class="seg seg-lang" role="group" data-i18n-attr="aria-label:nav.lang">
-        <button type="button" data-lang="ja" lang="ja">JA</button>
-        <button type="button" data-lang="en" lang="en">EN</button>
-      </div>
-      <button type="button" class="icon-btn theme-btn" id="themeBtn" data-i18n-attr="aria-label:nav.theme">
-        <svg class="ico-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg>
-        <svg class="ico-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 14.6A7.8 7.8 0 0 1 9.4 4.5a7.8 7.8 0 1 0 10.1 10.1z"/></svg>
-      </button>
+<!-- The page is the app. The stage stays put while the scroll drives a camera:
+     flat window, then the window lifted into 3D and taken apart, one part at a
+     time, then the window again. -->
+<main class="journey" id="journey">
+  <div class="stage" id="stage">
+    <div class="rig" id="rig">
+      <div class="board" id="board" aria-hidden="true"></div>
+      <div class="under" id="under" aria-hidden="true"></div>
+      <!-- The app's window: built by app.js from the app's own tokens. -->
+      <div class="win" id="win"></div>
     </div>
+
+    <svg class="leader" id="leader" aria-hidden="true"><line id="leaderLine"/><rect id="leaderEnd" width="6" height="6"/></svg>
+    <div class="caption" id="caption" aria-live="polite">
+      <div class="cap-num" id="capNum"></div>
+      <h2 class="cap-title" id="capTitle"></h2>
+      <p class="cap-body" id="capBody"></p>
+    </div>
+
+    <p class="margin-line" id="descriptor" data-i18n="descriptor"></p>
+    <p class="margin-line closing" id="closing" data-i18n="closing"></p>
+    <div class="scroll-cue" id="cue" aria-hidden="true"><span data-i18n="cue"></span><i></i></div>
   </div>
-</header>
-
-<main id="main">
-
-  <!-- 2. Hero, and 3. Demo: one scroll track. The 3D board flattens into the demo window. -->
-  <section class="morph" id="top" aria-labelledby="hero-title">
-    <div class="morph-sticky" id="morphSticky">
-
-      <div class="hero-copy" id="heroCopy">
-        <p class="eyebrow" data-i18n="hero.eyebrow"></p>
-        <h1 class="display" id="hero-title" data-i18n-html="hero.title"></h1>
-        <p class="hero-sub" data-i18n-html="hero.sub"></p>
-        <div class="cta-row">
-          <a class="btn btn-primary" href="#demo"><span data-i18n="hero.ctaDemo"></span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3.5 8.5 8 13l4.5-4.5"/></svg></a>
-          <a class="btn btn-ghost" href="#features" data-i18n="hero.ctaFeatures"></a>
-        </div>
-      </div>
-
-      <div class="stage" id="stage" role="img" data-i18n-attr="aria-label:hero.sceneLabel">
-        <div class="board" id="board"></div>
-      </div>
-
-      <div class="demo-head" id="demo">
-        <div class="demo-head-text">
-          <p class="eyebrow" data-i18n="demo.eyebrow"></p>
-          <h2 class="section-title" data-i18n="demo.title"></h2>
-        </div>
-        <p class="demo-note"><span class="pill pill-sample" data-i18n="demo.sample"></span><span data-i18n="demo.note"></span></p>
-      </div>
-
-      <div class="app" id="app">
-        <noscript><p class="noscript">JavaScript is off: the demo needs it.</p></noscript>
-      </div>
-
-      <p class="scroll-hint" id="scrollHint" aria-hidden="true"><span data-i18n="hero.scroll"></span><i></i></p>
-    </div>
-  </section>
-
-  <!-- 4. What it does -->
-  <section class="section" id="features" aria-labelledby="features-title">
-    <div class="wrap">
-      <header class="section-head" data-reveal>
-        <p class="eyebrow" data-i18n="features.eyebrow"></p>
-        <h2 class="section-title" id="features-title" data-i18n="features.title"></h2>
-      </header>
-
-      <div class="bento">
-        <article class="tile tile-wide" data-reveal data-live>
-          <div class="viz viz-feeds" aria-hidden="true">
-            <div class="vf-col"><span class="vf-head">Instagram</span><i class="vf-card vf-media"></i><i class="vf-card"></i><i class="vf-card"></i></div>
-            <div class="vf-col"><span class="vf-head">X</span><i class="vf-card"></i><i class="vf-card"></i><i class="vf-card vf-media"></i></div>
-            <div class="vf-col"><span class="vf-head">TikTok</span><i class="vf-card vf-media"></i><i class="vf-card"></i><i class="vf-card"></i></div>
-          </div>
-          <h3 class="tile-title" data-i18n="features.t1.title"></h3>
-          <p class="tile-body" data-i18n="features.t1.body"></p>
-        </article>
-
-        <article class="tile" data-reveal data-live>
-          <div class="viz viz-file" aria-hidden="true">
-            <div class="vfile-path"><span class="vfile-root">~/Sample-project/</span><span class="vfile-typed" data-type="clips/2026-12-01 Hook ideas.md"></span><span class="caret"></span></div>
-            <div class="vfile-doc">
-              <span class="fm">---</span>
-              <span><b>type:</b> clip</span>
-              <span><b>url:</b> https://example.com/…</span>
-              <span><b>clipped:</b> 2026-12-01 10:24</span>
-              <span class="fm">---</span>
-            </div>
-          </div>
-          <h3 class="tile-title" data-i18n="features.t2.title"></h3>
-          <p class="tile-body" data-i18n="features.t2.body"></p>
-        </article>
-
-        <article class="tile" data-reveal data-live>
-          <div class="viz viz-links" aria-hidden="true">
-            <div class="vl-box">
-              <span class="vl-edge" style="left:30px;top:70px;width:89px;transform:rotate(-26.6deg)"><i style="animation-delay:.0s"></i></span>
-              <span class="vl-edge" style="left:30px;top:70px;width:97px;transform:rotate(21.3deg)"><i style="animation-delay:.25s"></i></span>
-              <span class="vl-edge" style="left:110px;top:30px;width:95px;transform:rotate(18.4deg)"><i style="animation-delay:.5s"></i></span>
-              <span class="vl-edge" style="left:120px;top:105px;width:92px;transform:rotate(-29.4deg)"><i style="animation-delay:.75s"></i></span>
-              <span class="vl-edge" style="left:200px;top:60px;width:63px;transform:rotate(108.4deg)"><i style="animation-delay:1s"></i></span>
-              <span class="vl-node" style="left:30px;top:70px"></span>
-              <span class="vl-node" style="left:110px;top:30px"></span>
-              <span class="vl-node" style="left:120px;top:105px"></span>
-              <span class="vl-node" style="left:200px;top:60px"></span>
-              <span class="vl-node vl-new" style="left:180px;top:120px"></span>
-            </div>
-          </div>
-          <h3 class="tile-title" data-i18n="features.t3.title"></h3>
-          <p class="tile-body" data-i18n="features.t3.body"></p>
-        </article>
-
-        <article class="tile" data-reveal data-live>
-          <div class="viz viz-media" aria-hidden="true">
-            <div class="vm-screen">
-              <span class="vm-play"></span>
-              <div class="vm-wave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-            </div>
-            <div class="vm-bar"><i></i></div>
-            <div class="vm-tags"><span>MP4</span><span>MP3</span><span>PDF</span></div>
-          </div>
-          <h3 class="tile-title" data-i18n="features.t4.title"></h3>
-          <p class="tile-body" data-i18n="features.t4.body"></p>
-        </article>
-
-        <article class="tile tile-num" data-reveal data-live>
-          <div class="viz viz-num">
-            <p class="big-num"><span class="num" data-count="70">70</span><span class="unit">MB</span></p>
-            <div class="vn-scale" aria-hidden="true"><i></i></div>
-          </div>
-          <h3 class="tile-title" data-i18n="features.t5.title"></h3>
-          <p class="tile-body tile-caption" data-i18n="features.t5.caption"></p>
-        </article>
-
-        <article class="tile tile-full tile-check" data-reveal data-live>
-          <div class="viz viz-check" aria-hidden="true">
-            <svg viewBox="0 0 120 100">
-              <defs>
-                <mask id="checkMask" maskUnits="userSpaceOnUse" x="0" y="0" width="120" height="100">
-                  <rect class="check-reveal" x="0" y="0" width="120" height="100" fill="#fff"/>
-                </mask>
-              </defs>
-              <path class="check-ghost" d="M14 54c8 5 17 13 26 25 C55 54 78 29 106 14"/>
-              <path class="check-ink" mask="url(#checkMask)" d="M14 54c8 5 17 13 26 25 C55 54 78 29 106 14"/>
-            </svg>
-          </div>
-          <div class="tile-text">
-            <h3 class="tile-title" data-i18n="features.t6.title"></h3>
-            <p class="tile-body" data-i18n="features.t6.body"></p>
-          </div>
-        </article>
-      </div>
-    </div>
-  </section>
-
-  <!-- 5. How we think -->
-  <section class="section principles" id="principles" aria-labelledby="principles-line">
-    <div class="wrap">
-      <p class="eyebrow" data-reveal data-i18n="principles.eyebrow"></p>
-      <h2 class="huge-line" id="principles-line" data-reveal data-i18n="principles.line"></h2>
-      <ol class="principle-list">
-        <li data-reveal><span class="pnum">01</span><h3 data-i18n="principles.p1.title"></h3><p data-i18n="principles.p1.body"></p></li>
-        <li data-reveal><span class="pnum">02</span><h3 data-i18n="principles.p2.title"></h3><p data-i18n="principles.p2.body"></p></li>
-        <li data-reveal><span class="pnum">03</span><h3 data-i18n="principles.p3.title"></h3><p data-i18n="principles.p3.body"></p></li>
-      </ol>
-    </div>
-  </section>
-
-  <!-- 6. Showcase -->
-  <section class="section" id="showcase" aria-labelledby="showcase-title">
-    <div class="wrap">
-      <header class="section-head section-head-row" data-reveal>
-        <div>
-          <p class="eyebrow" data-i18n="showcase.eyebrow"></p>
-          <h2 class="section-title" id="showcase-title" data-i18n="showcase.title"></h2>
-          <p class="section-sub" data-i18n="showcase.sub"></p>
-        </div>
-        <div class="seg seg-shot" role="group" data-i18n-attr="aria-label:nav.theme">
-          <button type="button" data-shot="light" data-i18n="showcase.light"></button>
-          <button type="button" data-shot="dark" data-i18n="showcase.dark"></button>
-        </div>
-      </header>
-
-      <div class="showcase-grid">
-        <figure class="frame-window" data-tilt>
-          <div class="fw-bar" aria-hidden="true">
-            <svg class="mark mark-sm" viewBox="0 0 24 24"><rect width="24" height="24" rx="6" class="mark-bg"/><path d="M13.5 5h5v9l-2.5-1.8-2.5 1.8z" class="mark-notch"/></svg>
-            <span data-brand="name"></span>
-            <span class="fw-glyphs"><i></i><i></i><i></i></span>
-          </div>
-          <div class="fw-screen" id="shotScreen" data-shot="light">
-            <img class="shot shot-light" src="assets/app-light.png" width="1456" height="908" loading="lazy" decoding="async" data-i18n-attr="alt:showcase.alt">
-            <img class="shot shot-dark" src="assets/app-dark.png" width="1456" height="908" loading="lazy" decoding="async" alt="">
-          </div>
-        </figure>
-
-        <figure class="frame-phone" data-tilt>
-          <div class="phone-screen" id="phoneScreen">
-            <div class="phone-ph"><span class="phone-ph-mark" aria-hidden="true"></span><span data-i18n="showcase.phone"></span></div>
-          </div>
-        </figure>
-      </div>
-    </div>
-  </section>
-
-  <!-- 7. Film -->
-  <section class="section" id="film" aria-labelledby="film-title">
-    <div class="wrap">
-      <header class="section-head" data-reveal>
-        <p class="eyebrow" data-i18n="film.eyebrow"></p>
-        <h2 class="section-title" id="film-title" data-i18n="film.title"></h2>
-      </header>
-      <div class="film" id="filmFrame" data-reveal>
-        <div class="film-ph">
-          <span class="play-mark" aria-hidden="true"><i></i></span>
-          <span class="film-coming" data-i18n="film.coming"></span>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- 8. Roadmap -->
-  <section class="section" id="roadmap" aria-labelledby="roadmap-title">
-    <div class="wrap">
-      <header class="section-head" data-reveal>
-        <p class="eyebrow" data-i18n="roadmap.eyebrow"></p>
-        <h2 class="section-title" id="roadmap-title" data-i18n="roadmap.title"></h2>
-      </header>
-      <div class="roadmap">
-        <div class="rm-col rm-now" data-reveal>
-          <h3><span class="rm-dot"></span><span data-i18n="roadmap.now"></span></h3>
-          <ul data-i18n-list="roadmap.nowItems"></ul>
-        </div>
-        <div class="rm-col rm-next" data-reveal>
-          <h3><span class="rm-dot"></span><span data-i18n="roadmap.next"></span></h3>
-          <ul data-i18n-list="roadmap.nextItems"></ul>
-        </div>
-        <div class="rm-col rm-later" data-reveal>
-          <h3><span class="rm-dot"></span><span data-i18n="roadmap.later"></span></h3>
-          <ul data-i18n-list="roadmap.laterItems"></ul>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- 9. Closing -->
-  <section class="closing" aria-labelledby="closing-title">
-    <div class="wrap closing-inner" data-reveal>
-      <svg class="mark mark-lg" viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="6" class="mark-bg"/><path d="M13.5 5h5v9l-2.5-1.8-2.5 1.8z" class="mark-notch"/></svg>
-      <p class="closing-title" id="closing-title" data-i18n-html="closing.title"></p>
-      <div class="cta-row">
-        <span class="pill pill-beta"><span class="pulse-dot" aria-hidden="true"></span><span data-i18n="nav.beta"></span></span>
-        <a class="btn btn-ghost" href="#demo" data-i18n="closing.cta"></a>
-      </div>
-    </div>
-  </section>
 </main>
 
-<footer class="footer">
-  <div class="wrap footer-inner">
-    <a class="brand" href="#top" data-i18n-attr="aria-label:nav.home">
-      <svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="6" class="mark-bg"/><path d="M13.5 5h5v9l-2.5-1.8-2.5 1.8z" class="mark-notch"/></svg>
-      <span class="brand-name" data-brand="name"></span>
-    </a>
-    <div class="footer-text">
-      <p data-i18n="footer.name"></p>
-      <p data-i18n="footer.marks"></p>
-      <p class="mono" data-i18n="footer.copy"></p>
-    </div>
+<!-- Narrow screens and reduced motion read the same figures as still plates. -->
+<section class="plates" id="plates"></section>
+
+<footer class="foot">
+  <p data-i18n="footer"></p>
+  <div class="lang" role="group" aria-label="Language">
+    <button type="button" data-lang="ja">JA</button>
+    <button type="button" data-lang="en">EN</button>
   </div>
 </footer>
 
 <script src="brand.js"></script>
 <script src="i18n.js"></script>
-<script src="main.js"></script>
-<script src="demo.js"></script>
-<script src="scene.js"></script>
+<script src="core.js"></script>
+<script src="icons.js"></script>
+<script src="app.js"></script>
+<script src="journey.js"></script>
 </body>
 </html>

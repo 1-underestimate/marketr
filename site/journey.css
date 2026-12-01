@@ -1,0 +1,81 @@
+/* journey.css: the page around the window. A stage that stays put while the
+   scroll moves a camera; the board the window is lifted onto; the captions
+   tied to its parts. Colours are the app's (tokens.css). */
+
+:root { --page: #FFFDFA; --grid: rgba(122, 90, 67, .16); --mono: ui-monospace, "Cascadia Mono", Consolas, monospace; }
+:root[data-theme="dark"] { --page: #0A0502; --grid: rgba(201, 162, 131, .13); }
+
+html { background: var(--page); }
+body {
+  margin: 0; background: var(--page); color: var(--text); overflow-x: hidden;
+  font: 15px/1.6 "Segoe UI Variable Text", "Segoe UI", "Yu Gothic UI", "Hiragino Sans", system-ui, sans-serif;
+}
+
+.journey { position: relative; height: 780vh; }
+.stage { position: sticky; top: 0; height: 100vh; overflow: hidden; perspective: 4200px; perspective-origin: 50% 46%; }
+.rig { position: absolute; left: 0; top: 0; width: 1440px; height: 900px; transform-style: preserve-3d; will-change: transform; }
+.rig .win { position: absolute; left: 0; top: 0; }
+
+/* The board: an almost white surface with a fine grid, seen once the window
+   leans back. It fades out toward its edges so it has no visible end. */
+.board {
+  position: absolute; left: -2880px; top: -2700px; width: 7200px; height: 6300px; transform: translateZ(-4px); opacity: 0;
+  background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-size: 48px 48px;
+  -webkit-mask-image: radial-gradient(closest-side, #000 38%, transparent 96%); mask-image: radial-gradient(closest-side, #000 38%, transparent 96%);
+}
+
+/* What is under the app: the folder, laid on the board as plain files. */
+.under {
+  position: absolute; inset: 0; transform: translateZ(-2px); opacity: 0; padding: 76px 96px; box-sizing: border-box;
+  border: 2px dashed var(--line); border-radius: 10px; font: 25px/1 var(--mono); color: var(--text);
+}
+.under h4 { margin: 0 0 40px; font: 600 34px/1 var(--mono); }
+.under ul { list-style: none; margin: 0; padding: 0; columns: 2; column-gap: 80px; }
+.under li { display: flex; align-items: center; gap: 16px; height: 62px; break-inside: avoid; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.under li.dir { font-weight: 600; margin-top: 10px; }
+.under li.new { color: var(--primary); }
+.under .ic { width: 32px; height: 32px; flex: none; stroke-width: 1.5; }
+
+/* Dimming: the journey names the part in view and the rest steps back. */
+.win[data-focus] .L:not(.base):not(.toast) { opacity: .3; }
+.win[data-focus="social"] .pane[data-pane="social"],
+.win[data-focus="clip"] .pane[data-pane="browser"], .win[data-focus="clip"] .tree,
+.win[data-focus="notes"] .pane[data-pane="notes"], .win[data-focus="notes"] .tree { opacity: 1 !important; }
+
+/* A caption and the line that ties it to its part. */
+.leader { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; opacity: 0; overflow: visible; }
+.leader line { stroke: var(--text); stroke-width: 1; }
+.leader rect { fill: var(--primary); }
+.caption {
+  position: absolute; left: 0; top: 0; width: 320px; opacity: 0; pointer-events: none; box-sizing: border-box; padding: 16px 18px 18px;
+  background: color-mix(in srgb, var(--page) 92%, transparent); border: 1px solid var(--line); border-radius: 3px;
+  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+}
+.cap-num { font: 11px/1 var(--mono); letter-spacing: .14em; color: var(--text-muted); }
+.cap-title { font-size: 22px; font-weight: 600; line-height: 1.3; letter-spacing: -.01em; margin: 10px 0 8px; }
+.cap-body { font-size: 14.5px; line-height: 1.75; margin: 0; color: var(--text-muted); }
+
+.margin-line { position: absolute; left: 28px; right: 160px; bottom: 16px; margin: 0; font: 12px/1.5 var(--mono); color: var(--text-muted); }
+.margin-line.closing { opacity: 0; }
+.scroll-cue { position: absolute; right: 28px; bottom: 16px; display: flex; align-items: center; gap: 10px; font: 12px/1.5 var(--mono); color: var(--text-muted); }
+.scroll-cue i { width: 1px; height: 22px; background: var(--text-muted); transform-origin: top; animation: cue 1.8s ease-in-out infinite; }
+@keyframes cue { 0%, 100% { transform: scaleY(.25); } 50% { transform: scaleY(1); } }
+
+.plates { display: none; }
+.foot { display: flex; gap: 24px; align-items: center; justify-content: space-between; padding: 22px 28px 26px; border-top: 1px solid var(--line); font: 12px/1.6 var(--mono); color: var(--text-muted); }
+.foot p { margin: 0; max-width: 70ch; }
+.lang { display: flex; gap: 2px; flex: none; }
+.lang button { font: inherit; color: inherit; background: none; border: 0; padding: 4px 8px; border-radius: 6px; cursor: pointer; }
+.lang button[aria-pressed="true"] { background: var(--fill); color: var(--text); }
+:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+
+/* Narrow screens and reduced motion: no camera. The window is shown as it
+   is, scaled to fit, and the figures follow as still plates. */
+.still .journey { height: auto; }
+.still .stage { position: relative; perspective: none; }
+.still .caption, .still .leader, .still .scroll-cue, .still .closing { display: none; }
+.still .margin-line { position: static; padding: 14px 20px 0; }
+.still .plates { display: grid; gap: 34px; padding: 44px 20px 56px; max-width: 640px; }
+.plates .cap-body { max-width: 46ch; }
+@media (prefers-reduced-motion: reduce) { .scroll-cue i { animation: none; } }

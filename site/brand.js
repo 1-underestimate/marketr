@@ -1,12 +1,9 @@
-/* The product name and tagline live here, and only here.
-   The name is provisional: change it in this one place and the page,
-   the title, the demo window and the footer all follow. */
+/* The product name lives here, and only here. It is provisional: change it in
+   this one place and the title, the window and the footer follow. */
 window.BRAND = {
   name: 'Marktr',
-  tagline: {
-    ja: 'SNS の仕事のための、ローカル優先のワークスペース',
-    en: 'A local-first workspace for social media work'
-  },
-  /* The sample workspace shown in the demo. */
+  /* The version the window's status bar shows, as the app does. */
+  version: 'v0.3.20-beta',
+  /* The sample folder open in the window. */
   workspace: 'Sample-project'
 };

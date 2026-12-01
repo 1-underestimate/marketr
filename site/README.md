@@ -1,10 +1,14 @@
-# Marktr site (static, no build)
+# site/
 
-- Open `index.html` directly in a browser (`file://` works). The only network request is Google Fonts.
-- The product name and tagline live in `brand.js` (one place; the name is provisional).
-- All copy, Japanese (default) and English, lives in `i18n.js`; `{name}` is replaced with the brand name.
-- Scripts load in order: `brand.js`, `i18n.js`, `main.js` (springs, theme, language, reveals), `demo.js`, `scene.js` (3D hero).
-- Screenshots: `assets/app-light.png` and `assets/app-dark.png` (copied from `docs/screenshots/2026-11-29_theme-orange-*.png`).
-- Phone slot: add `assets/phone-1.png` (portrait, about 9:19.5) and it replaces the "coming" placeholder.
-- Film slot: add `assets/intro.mp4` (16:9) and a `<video controls>` replaces the placeholder.
-- Motion tuning: spring presets in `main.js` (`SPRINGS`), scroll phases and angles at the top of `scene.js` (`PH`, `TILT_X`, ...).
+The website. A static page, no build step: open `index.html` in a browser.
+
+The page is the app: a copy of the app's window, ported from `crates/app`, that starts flat and usable, leans back into 3D and comes apart into its layers, shows one part at a time with a caption tied to it, and comes together again.
+
+- `tokens.css` is generated from `crates/app/src/ui.rs` (sizes and both themes' colours). After changing `ui.rs`, run `node site/tools/gen-tokens.mjs`.
+- `app.css`, `app.js`, `icons.js`: the window (structure after `shell/*.rs`; icons are Lucide, as in the app; the site marks are the app's own files).
+- `journey.css`, `journey.js`: the camera, the board, the captions. Tune `KEYS` and `SLOTS` in `journey.js`.
+- `i18n.js`: every word outside the window, Japanese and English. `brand.js`: the name (provisional) and the version shown in the status bar.
+- `core.js`: the animation loop, the spring, language and theme.
+- Check it without opening a browser window: `node tools/ui-check/site-shot.mjs site/index.html <out prefix> wait:1000 shot:flat` (headless Edge; prints page errors).
+
+Nothing is fetched from the network. Narrow screens and reduced motion get the window scaled to fit and the figures as still plates.

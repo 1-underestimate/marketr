@@ -29,7 +29,7 @@ Zed のように軽く、Obsidian 互換の Markdown メモ、ホワイトボー
 
 ## 今の状態
 
-GPUI（GPUI Kit 経由）のネイティブアプリ。殻、ファイルツリー、メモ、ブラウザ、SNS の列、メディアの表示が動く。ホワイトボードと脚本・絵コンテはまだ無い（2026-11-29、v0.3.19-beta）。
+GPUI（GPUI Kit 経由）のネイティブアプリ。殻、ファイルツリー、メモ、ブラウザ、SNS の列、メディアの表示が動く。ホワイトボードと脚本・絵コンテはまだ無い（2026-11-29、v0.3.20-beta）。
 
 | 部分 | 状態 |
 | --- | --- |
@@ -205,6 +205,15 @@ Browser、Notes、SNS Columns のペインは、タブの帯に複数のタブ�
 - 殻のコードは `crates/app/src/shell/` に分けてある（`mod.rs` が状態と並べ方、ほかは部品ごと: `chrome`、`nav_rail`、`sidebar`（ツリーのカード）、`section_row`、`tiles`、`dock_view`、`file_tree`（ファイルツリーのビュー。`mod.rs` が状態とディスクの仕事の振り分け、`render.rs` が描画）、`overlays`（パレット、About、通知。オーバーレイを開け閉めするのはここだけ）、`actions`、`saving`）。GPUI を使わない純ロジックは `panes`、`sections`、`nav`、`docks`、`commands`、`fuzzy`、`persist`、`store`、`start`、`tree_model`（ツリーの行・選択・古い結果の判定）にあり、それぞれテストがある。`tree_io` は app-core の呼び出しをまとめたもので、一時フォルダで試す。
 - あとから足した部品。`shell/` には `browser`（Browser、SNS の列、Preview の再生）、`notes`（メモのタブと編集）、`index`（メモの索引）、`graph_view`、`log_view`、`social`、`developer`、`strip_motion`（タブの出入りの動き）がある。純ロジックは `tabs`、`social`、`note_io`、`note_view`、`graph_layout`、`applog`、`developer`、`viewer`、`clip_io` で、それぞれテストがある。
 
+### ウェブサイト（`site/`）
+
+紹介用のウェブサイト。ビルド手順は無く、`site/index.html` をブラウザで開くと見られる。まだ公開はしていない。
+
+- ページそのものがアプリの画面。`crates/app` から移した写しで、色とサイズは `ui.rs` から `node site/tools/gen-tokens.mjs` で読み出す（`site/tokens.css`）。
+- 最初は平らなアプリ画面で、そのまま触れる（セクション、タブ、View メニューのテーマ切り替え、Browser の Clip、メモ、グラフ）。スクロールすると画面が奥に倒れて白いグリッドのボードに載り、層に分かれる。部品ごとにカメラが寄り、線でつないだ短い説明が出る（列、Clip、メモ、下にあるフォルダ、テーマ）。最後に平らな画面に戻る。
+- 文言は `site/i18n.js`（日本語と英語）、名前とバージョンは `site/brand.js`。
+- 確認は `tools/ui-check/site-shot.mjs`（専用のヘッドレスの Edge で、スクロール・クリック・撮影をして、ページのエラーを出す）。
+
 ### まだ無いもの
 
 - ホワイトボード（Excalidraw の埋め込み）と、ボードへのクリップ。クリップの一覧の画面も無い（保存したクリップは、ファイルツリーとメモの検索から開く）。
@@ -228,4 +237,4 @@ claude
 
 ## バージョンと push
 
-リモートは `1-underestimate/marketr`（private）。push するたびに、ルートの `Cargo.toml` の `[workspace.package] version` を上げ、同じ番号のタグ（例 `v0.3.19-beta`）を付ける。push は確認なしで行う。番号はステータスバーにも出る。
+リモートは `1-underestimate/marketr`（private）。push するたびに、ルートの `Cargo.toml` の `[workspace.package] version` を上げ、同じ番号のタグ（例 `v0.3.20-beta`）を付ける。push は確認なしで行う。番号はステータスバーにも出る。

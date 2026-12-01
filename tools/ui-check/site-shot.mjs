@@ -97,8 +97,8 @@ try {
   }
   // Choices the page remembers are set before it loads.
   const preset = [];
-  if (opt.theme) preset.push(`try{localStorage.setItem('theme','${opt.theme}')}catch(e){}`);
-  if (opt.lang) preset.push(`try{localStorage.setItem('lang','${opt.lang}')}catch(e){}`);
+  if (opt.theme) preset.push(`try{localStorage.setItem('site-theme','${opt.theme}')}catch(e){}`);
+  if (opt.lang) preset.push(`try{localStorage.setItem('site-lang','${opt.lang}')}catch(e){}`);
   if (preset.length) await send("Page.addScriptToEvaluateOnNewDocument", { source: preset.join(";") });
   const done = new Promise((r) => (loaded = r));
   await send("Page.navigate", { url });
