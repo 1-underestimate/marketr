@@ -11,7 +11,7 @@ body {
   font: 15px/1.6 "Segoe UI Variable Text", "Segoe UI", "Yu Gothic UI", "Hiragino Sans", system-ui, sans-serif;
 }
 
-.journey { position: relative; height: 920vh; }
+.journey { position: relative; height: 1280vh; }
 .stage { position: sticky; top: 0; height: 100vh; overflow: hidden; perspective: 4200px; perspective-origin: 50% 46%; }
 .rig { position: absolute; left: 0; top: 0; width: 1440px; height: 900px; transform-style: preserve-3d; will-change: transform; }
 .rig > .win { position: absolute; left: 0; top: 0; }
@@ -194,14 +194,14 @@ body {
 .gallery { max-width: none; margin: 0; padding: 90px 0 110px; overflow: hidden; display: flex; flex-direction: column; }
 .g-title { margin: 0; font-size: min(17vw, 300px); line-height: .9; letter-spacing: -.055em; font-weight: 800; white-space: nowrap; will-change: transform; }
 .g-lead { order: 3; margin: 110px 0 0; padding: 0 28px; font-size: 17px; line-height: 1.75; color: var(--text-muted); max-width: 34em; }
-.g-grid { position: relative; display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px; margin: -9vw auto 0; padding: 0 28px; max-width: 1380px; }
-.g-card { margin: 0; opacity: 0; transform: translateY(120px) rotate(0deg); transition: opacity .6s, transform .9s cubic-bezier(.2, .9, .2, 1); }
-.g-card.in { opacity: 1; transform: translateY(var(--dy, 0px)) rotate(var(--rot, 0deg)); }
-.g-card:nth-child(1) { --dy: 46px; --rot: -2.2deg; } .g-card:nth-child(2) { --dy: -34px; --rot: 1.4deg; }
-.g-card:nth-child(3) { --dy: 70px; --rot: -1deg; } .g-card:nth-child(4) { --dy: -8px; --rot: 2.4deg; }
-.g-card.in:hover { transform: translateY(calc(var(--dy, 0px) - 14px)) rotate(0deg) scale(1.03); z-index: 2; }
-.g-media { box-shadow: 0 34px 60px -34px rgba(70, 32, 0, .5); }
-.g-media { position: relative; aspect-ratio: 992 / 1232; border-radius: 20px; overflow: hidden; background: var(--canvas); border: 1px solid var(--line); }
+.g-flow { position: relative; margin-top: -9vw; overflow: visible; }
+.g-flow.still { display: flex; gap: 26px; overflow-x: auto; padding: 0 28px 20px; height: auto !important; }
+.g-card { position: absolute; left: 0; top: 0; margin: 0; will-change: transform; }
+.g-flow.still .g-card { position: static; flex: none; transform: none !important; }
+.g-card:hover { z-index: 2; }
+.g-card:hover .g-media { box-shadow: 0 44px 70px -30px rgba(70, 32, 0, .6); }
+.g-media { box-shadow: 0 34px 60px -34px rgba(70, 32, 0, .5); transition: box-shadow .3s; }
+.g-media { position: relative; border-radius: 20px; overflow: hidden; background: var(--canvas); border: 1px solid var(--line); }
 .g-media video, .g-media img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .g-empty { position: absolute; inset: 0; display: grid; place-content: center; gap: 8px; padding: 16px; text-align: center; color: var(--text-muted); }
 .g-empty b { font-size: 16px; font-weight: 600; color: var(--text); }
@@ -210,8 +210,7 @@ body {
 .g-card figcaption { display: grid; gap: 4px; padding: 14px 2px 0; }
 .g-card figcaption b { font-size: 17px; font-weight: 600; }
 .g-card figcaption span { font-size: 14px; line-height: 1.65; color: var(--text-muted); }
-@media (max-width: 1000px) { .g-grid { grid-template-columns: repeat(2, 1fr); } }
-@media (max-width: 760px) { .g-grid { margin-top: -4vw; } }
+@media (max-width: 760px) { .g-flow { margin-top: -4vw; } }
 .foot { display: flex; gap: 24px; align-items: center; justify-content: space-between; padding: 22px 28px 26px; border-top: 1px solid var(--line); font: 12px/1.6 var(--mono); color: var(--text-muted); }
 .foot p { margin: 0; max-width: 70ch; }
 .lang { display: flex; gap: 2px; flex: none; }

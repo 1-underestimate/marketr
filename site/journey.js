@@ -81,9 +81,9 @@
     { rx: 56, rx2: 52, rz: -9, rz2: -19, dx: 60, persp: 1900 },
     { rx: 52, rx2: 55, rz: -20, rz2: -12, dx: 60, persp: 1600 }
   ];
-  var SPAN = [[.17, .285], [.32, .43], [.465, .575], [.61, .71], [.745, .84]];   /* each figure's share of the scroll */
-  var LAND = .855;        /* from here the copy goes home and the window folds flat */
-  var CLOSE = .925;       /* from here the flat window turns into the closing card */
+  var SPAN = [[.115, .195], [.22, .3], [.325, .405], [.435, .525], [.555, .645]];   /* each figure's share of the scroll */
+  var LAND = .66;        /* from here the copy goes home and the window folds flat */
+  var CLOSE = .725;       /* from here the flat window turns into the closing card */
   var LAG = 6.5;          /* how quickly the camera catches the scroll (1/s) */
   var STAGGER = .075;     /* each layer starts to lift this much later than the one before */
   var HINGE = 15;         /* degrees a pane swings while it unfolds */
@@ -98,12 +98,12 @@
   var OVER = { rx: 58, rz: -26, s: .9, tx: .5, ty: .52, lift: 1, persp: 1700 };
   /* How the page first appears: its pieces apart, seen from the side, before they come together. */
   var APART = key(0, -1, { rx: 60, rz: -34, s: .72, tx: .5, ty: .54, lift: 1, persp: 1500 });
-  var KEYS = [key(0, -1), key(.04, -1), key(.125, -1, OVER)];
+  var KEYS = [key(0, -1), key(.028, -1), key(.088, -1, OVER)];
   SPAN.forEach(function (sp, i) { KEYS.push(key(sp[0], i, shot(i, false)), key(sp[1], -1, shot(i, true))); });
   /* The end has no cut: the camera goes into the orange of the active section
      chip until it fills the screen, and that orange is the closing card. */
   var ZOOM = 64;
-  KEYS.push(key(LAND, -1, OVER), key(.895, -1), key(1, -1));
+  KEYS.push(key(LAND, -1, OVER), key(.695, -1), key(1, -1));
 
   var vw = 0, vh = 0, fit = 1;
   function measure() {
@@ -384,7 +384,7 @@
     if (apart > .002 && p < .02) { var a = S.clamp(apart, 0, 1.2); for (var m in FLAT) goal[m] = S.lerp(goal[m], APART[m], a); k = 1; }
     for (var n in FLAT) cam[n] += (goal[n] - cam[n]) * k;
     /* The zoom-through: into the chip, kept under the same point of the screen as it grows. */
-    var zz = S.smooth(CLOSE, CLOSE + .03, p);
+    var zz = S.smooth(CLOSE, CLOSE + .045, p);
     if (zz > 0) {
       var chip = S.qs('.chip.on', win), c = chip ? place(chip) : { x: 10, y: 41, w: 70, h: 26 };
       var qx = c.x + c.w - 9, qy = c.y + c.h / 2;
@@ -419,10 +419,10 @@
     cue.style.opacity = early ? flat.toFixed(3) : '0';
     closing.style.opacity = '0';
     /* The problem, said once, while the window comes apart (before the first step). */
-    problem.style.opacity = (S.smooth(.05, .085, p) * (1 - S.smooth(.14, .17, p))).toFixed(3);
+    problem.style.opacity = (S.smooth(.035, .06, p) * (1 - S.smooth(.095, .115, p))).toFixed(3);
     setAura(cam.lift < .03 && goal.lift < .03 && p < CLOSE);
 
-    drawEnd(S.smooth(CLOSE + .03, .995, p), S.smooth(CLOSE, CLOSE + .03, p));
+    drawEnd(S.smooth(CLOSE + .045, .995, p), S.smooth(CLOSE, CLOSE + .045, p));
 
     /* The plate speaks from the copy once it has landed; until then, from the part. */
     var fig = goal.fig, span = fig >= 0 ? SPAN[fig] : null, share = span ? (p - span[0]) / (span[1] - span[0]) : 0;
