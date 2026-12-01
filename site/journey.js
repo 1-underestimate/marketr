@@ -3,7 +3,7 @@
    a board and unfolds into its layers; then, one part at a time, a copy of
    the part stands beside the window and the caption speaks from that copy.
    There is one place for the copy: the first flies out of its part, the
-   later ones turn in place, so the eye never has to chase anything. At the
+   later ones fade in at the same place, so the eye never has to chase anything. At the
    end the copy goes home and the window folds flat again.
    Tune: STAND (where the copy stands), SHOTS (angle and lens per figure),
    STAGGER and HINGE (the unfolding), LAG (how the camera follows). */
@@ -231,8 +231,9 @@
     if (!dt.el) return;
     var d = DETAILS[dt.i], z = size(dt.i), f = dt.from, p = dt.p, q = S.clamp(p, 0, 1);
     if (dt.turn) {
-      dt.el.style.transform = 'translate3d(' + (d.x + z.w / 2).toFixed(1) + 'px,' + d.y.toFixed(1) + 'px,' + d.z + 'px) rotateY(' + ((1 - q) * -92).toFixed(2) + 'deg) translateX(' + (-z.w / 2).toFixed(1) + 'px)';
-      dt.el.style.opacity = S.clamp(q * 3, 0, 1).toFixed(3);
+      /* In place: it only fades, with no turning (turning flickered and hid what the copy says). */
+      dt.el.style.transform = 'translate3d(' + d.x.toFixed(1) + 'px,' + d.y.toFixed(1) + 'px,' + d.z + 'px)';
+      dt.el.style.opacity = q.toFixed(3);
       dt.shadow.style.transform = 'translate3d(' + (d.x + 26).toFixed(1) + 'px,' + (d.y + 44).toFixed(1) + 'px,-3px)';
       dt.shadow.style.opacity = q.toFixed(3);
     } else {
