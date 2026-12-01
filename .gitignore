@@ -55,3 +55,6 @@ refs/
 # Sample workspace for trying the app. The media inside stays local.
 Dummy-project/**
 !Dummy-project/README.md
+
+# Stand-in media for the site's gallery (other companies' videos, to look at the layout only). Never commit.
+site/assets/gallery/

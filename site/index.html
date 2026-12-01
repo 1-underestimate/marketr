@@ -53,19 +53,13 @@
 <!-- Narrow screens and reduced motion read the same figures as still plates. -->
 <section class="plates" id="plates"></section>
 
-<!-- Made with the app: one large frame, a row of tabs. Empty until real work is put in assets/gallery/. -->
+<!-- Made with the app: a row of tall cards. Empty until work is put in assets/gallery/. -->
 <section class="gallery" id="gallery">
   <div class="g-head">
     <h2 data-i18n="gallery.title"></h2>
     <p data-i18n="gallery.lead"></p>
   </div>
-  <div class="g-tabs" id="gTabs" role="tablist"></div>
-  <div class="g-frame" id="gFrame">
-    <video muted loop playsinline hidden></video>
-    <img alt="" hidden>
-    <div class="g-empty" hidden><b></b><span></span></div>
-  </div>
-  <p class="g-cap" id="gCap"></p>
+  <div class="g-grid" id="gGrid"></div>
 </section>
 
 <footer class="foot">
@@ -82,6 +76,7 @@
 <script src="icons.js"></script>
 <script src="app.js"></script>
 <script src="journey.js"></script>
+<script src="assets/gallery/placeholder.js" onerror="this.remove()"></script>
 <script src="gallery.js"></script>
 </body>
 </html>

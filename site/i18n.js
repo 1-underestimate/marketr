@@ -9,6 +9,7 @@ window.I18N = {
       title: 'このアプリで作ったもの',
       lead: '実際の仕事で作った、投稿の下書き、リサーチのまとめ、台本、絵コンテ。',
       empty: '作例はこれから載せます',
+      standIn: '仮の映像',
       items: [
         { key: 'post', tab: '投稿の下書き', cap: 'フィードで見たものをクリップして、そのメモから下書きを書く。' },
         { key: 'research', tab: 'リサーチ', cap: 'クリップとメモをリンクでつないで、1 つの調べものにまとめる。' },
@@ -51,6 +52,7 @@ window.I18N = {
       title: 'Made with the app',
       lead: 'Drafts of posts, research write-ups, scripts and storyboards from real work.',
       empty: 'Examples will be added here',
+      standIn: 'stand-in',
       items: [
         { key: 'post', tab: 'Post drafts', cap: 'Clip what you saw in a feed, then write the draft from that note.' },
         { key: 'research', tab: 'Research', cap: 'Clips and notes, linked into one piece of research.' },
