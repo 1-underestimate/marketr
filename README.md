@@ -18,6 +18,7 @@ Zed のように軽く、Obsidian 互換の Markdown メモ、ホワイトボー
 - Claude Code 向けの進め方: [CLAUDE.md](CLAUDE.md)
 - 決めたこと（日付と理由つき）: [memory/decisions.md](memory/decisions.md)
 - あとでやる案: [docs/ideas_backlog.md](docs/ideas_backlog.md)
+- 前のセッションからの引き継ぎ（返事待ちのこと、次の候補、作業のしかた）: [memory/next_session.md](memory/next_session.md)
 - プロダクトの概要: [docs/2026-11-28_product_brief.md](docs/2026-11-28_product_brief.md)（長い版は `_full`、レビューは `docs/2026-11-29_product_brief_review.md`）
 - 調査メモ（`docs/research/`）:
   - 需要と競合（2026-11-26）: [agent_creative_suite](docs/research/2026-11-26_agent_creative_suite.md)、[creator_workspace_demand_x](docs/research/2026-11-26_creator_workspace_demand_x.md)
@@ -28,7 +29,7 @@ Zed のように軽く、Obsidian 互換の Markdown メモ、ホワイトボー
 
 ## 今の状態
 
-GPUI（GPUI Kit 経由）のネイティブアプリ。殻、ファイルツリー、メモ、ブラウザ、SNS の列、メディアの表示が動く。ホワイトボードと脚本・絵コンテはまだ無い（2026-11-29、v0.3.17-beta）。
+GPUI（GPUI Kit 経由）のネイティブアプリ。殻、ファイルツリー、メモ、ブラウザ、SNS の列、メディアの表示が動く。ホワイトボードと脚本・絵コンテはまだ無い（2026-11-29、v0.3.18-beta）。
 
 | 部分 | 状態 |
 | --- | --- |
@@ -198,6 +199,7 @@ Browser、Notes、SNS Columns のペインは、タブの帯に複数のタブ�
 ### 見た目とコードの場所
 
 - アプリ名は `crates/app/src/branding.rs` の 1 か所にある。
+- 画面を実際にクリックして確かめるスクリプトは `tools/ui-check/` にある（アプリの窓にだけ入力を送るので、使っている人のマウスとキーボードは動かない。使い方は `memory/next_session.md`）。
 - 見た目（サイズ、角の丸み、隙間、色、ナビゲーションの幅、タブのグラデーション・斜線・ハイライトの強さ、ドックとパレットの大きさ）は `crates/app/src/ui.rs` の 1 か所にまとめてある。数字を変えてビルドし直すと反映される。
 - クレートは 3 つ。`crates/app` がアプリ。`crates/app-core` は GPUI を使わない基盤で、ファイルツリー、ファイルの安全な読み書き、メモのモデル（リンク、逆リンク、タグ、検索、グラフ）、クリップの保存を持つ。`crates/web-pane` は、WebView2 を GPUI のペインに埋め込むブラウザ部品。
 - 殻のコードは `crates/app/src/shell/` に分けてある（`mod.rs` が状態と並べ方、ほかは部品ごと: `chrome`、`nav_rail`、`sidebar`（ツリーのカード）、`section_row`、`tiles`、`dock_view`、`file_tree`（ファイルツリーのビュー。`mod.rs` が状態とディスクの仕事の振り分け、`render.rs` が描画）、`overlays`（パレット、About、通知。オーバーレイを開け閉めするのはここだけ）、`actions`、`saving`）。GPUI を使わない純ロジックは `panes`、`sections`、`nav`、`docks`、`commands`、`fuzzy`、`persist`、`store`、`start`、`tree_model`（ツリーの行・選択・古い結果の判定）にあり、それぞれテストがある。`tree_io` は app-core の呼び出しをまとめたもので、一時フォルダで試す。
@@ -226,4 +228,4 @@ claude
 
 ## バージョンと push
 
-リモートは `1-underestimate/marketr`（private）。push するたびに、ルートの `Cargo.toml` の `[workspace.package] version` を上げ、同じ番号のタグ（例 `v0.3.17-beta`）を付ける。push は確認なしで行う。番号はステータスバーにも出る。
+リモートは `1-underestimate/marketr`（private）。push するたびに、ルートの `Cargo.toml` の `[workspace.package] version` を上げ、同じ番号のタグ（例 `v0.3.18-beta`）を付ける。push は確認なしで行う。番号はステータスバーにも出る。
