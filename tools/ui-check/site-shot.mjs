@@ -1,0 +1,145 @@
+// Opens a page in a headless Edge of its own, runs a few steps and saves
+// pictures. Nothing shows on screen and the user's browser is not touched.
+//
+//   node site-shot.mjs <file or url> <out prefix> [--width 1280] [--height 800]
+//        [--theme dark] [--lang en] [--reduced] steps...
+//
+// Steps: "wait:ms", "y:pixels" (scroll to), "f:0.4" (scroll to that share of
+// the page), "shot:name", "click:x,y" (viewport pixels), "move:x,y",
+// "eval:javascript". Errors the page logs are printed at the end.
+import { spawn } from "node:child_process";
+import { mkdtempSync, writeFileSync, rmSync, existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+
+const EDGE = [
+  "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
+  "C:/Program Files/Microsoft/Edge/Application/msedge.exe",
+].find(existsSync);
+
+const args = process.argv.slice(2);
+const opt = { width: 1280, height: 800, theme: null, lang: null, reduced: false };
+const rest = [];
+for (let i = 0; i < args.length; i++) {
+  const a = args[i];
+  if (a === "--width") opt.width = Number(args[++i]);
+  else if (a === "--height") opt.height = Number(args[++i]);
+  else if (a === "--theme") opt.theme = args[++i];
+  else if (a === "--lang") opt.lang = args[++i];
+  else if (a === "--reduced") opt.reduced = true;
+  else rest.push(a);
+}
+const [target, prefix, ...steps] = rest;
+if (!EDGE || !target || !prefix) {
+  console.error("usage: node site-shot.mjs <file or url> <out prefix> [options] steps...");
+  process.exit(2);
+}
+const url = /^https?:|^file:/.test(target) ? target : pathToFileURL(resolve(target)).href;
+const port = 9300 + Math.floor(Math.random() * 500);
+const profile = mkdtempSync(join(tmpdir(), "site-shot-"));
+const edge = spawn(EDGE, [
+  "--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`,
+  `--window-size=${opt.width},${opt.height}`, "--hide-scrollbars", "--no-first-run",
+  "--disable-extensions", "about:blank",
+], { stdio: "ignore" });
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function pageSocket() {
+  for (let i = 0; i < 60; i++) {
+    try {
+      const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+      const page = list.find((t) => t.type === "page");
+      if (page) return page.webSocketDebuggerUrl;
+    } catch {}
+    await sleep(250);
+  }
+  throw new Error("the browser did not start");
+}
+
+const problems = [];
+let ws, nextId = 1;
+const pending = new Map();
+function send(method, params = {}) {
+  const id = nextId++;
+  ws.send(JSON.stringify({ id, method, params }));
+  return new Promise((ok, fail) => pending.set(id, { ok, fail }));
+}
+
+try {
+  ws = new WebSocket(await pageSocket());
+  await new Promise((ok, fail) => { ws.onopen = ok; ws.onerror = fail; });
+  let loaded = () => {};
+  ws.onmessage = (event) => {
+    const msg = JSON.parse(event.data);
+    if (msg.id && pending.has(msg.id)) {
+      const { ok, fail } = pending.get(msg.id);
+      pending.delete(msg.id);
+      msg.error ? fail(new Error(msg.error.message)) : ok(msg.result);
+    } else if (msg.method === "Page.loadEventFired") loaded();
+    else if (msg.method === "Runtime.exceptionThrown") {
+      const d = msg.params.exceptionDetails;
+      problems.push(`exception: ${d.exception?.description || d.text} (${d.url || ""}:${d.lineNumber})`);
+    } else if (msg.method === "Log.entryAdded" && msg.params.entry.level === "error") {
+      problems.push(`log: ${msg.params.entry.text} (${msg.params.entry.url || ""})`);
+    } else if (msg.method === "Runtime.consoleAPICalled" && msg.params.type === "error") {
+      problems.push(`console.error: ${msg.params.args.map((a) => a.value ?? a.description).join(" ")}`);
+    }
+  };
+  await send("Page.enable");
+  await send("Runtime.enable");
+  await send("Log.enable");
+  await send("Emulation.setDeviceMetricsOverride", {
+    width: opt.width, height: opt.height, deviceScaleFactor: 1, mobile: opt.width < 600,
+  });
+  if (opt.reduced) {
+    await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+  }
+  // Choices the page remembers are set before it loads.
+  const preset = [];
+  if (opt.theme) preset.push(`try{localStorage.setItem('theme','${opt.theme}')}catch(e){}`);
+  if (opt.lang) preset.push(`try{localStorage.setItem('lang','${opt.lang}')}catch(e){}`);
+  if (preset.length) await send("Page.addScriptToEvaluateOnNewDocument", { source: preset.join(";") });
+  const done = new Promise((r) => (loaded = r));
+  await send("Page.navigate", { url });
+  await Promise.race([done, sleep(15000)]);
+  await sleep(600);
+
+  const evaluate = (expression) => send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
+  for (const step of steps) {
+    const at = step.indexOf(":");
+    const kind = at < 0 ? step : step.slice(0, at);
+    const arg = at < 0 ? "" : step.slice(at + 1);
+    if (kind === "wait") await sleep(Number(arg));
+    else if (kind === "y") await evaluate(`window.scrollTo({top:${Number(arg)},behavior:'instant'})`);
+    else if (kind === "f") {
+      await evaluate(`window.scrollTo({top:(document.documentElement.scrollHeight-innerHeight)*${Number(arg)},behavior:'instant'})`);
+    } else if (kind === "eval") {
+      const r = await evaluate(arg);
+      console.log("eval:", JSON.stringify(r.result?.value ?? r.exceptionDetails?.text ?? null));
+    } else if (kind === "click" || kind === "move") {
+      const [x, y] = arg.split(",").map(Number);
+      await send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+      if (kind === "click") {
+        await send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", clickCount: 1 });
+        await send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: 1 });
+      }
+    } else if (kind === "shot") {
+      const { data } = await send("Page.captureScreenshot", { format: "png" });
+      const file = `${prefix}-${arg}.png`;
+      writeFileSync(file, Buffer.from(data, "base64"));
+      console.log("shot", file);
+    } else console.log("unknown step", step);
+  }
+  const size = await evaluate("JSON.stringify({h:document.documentElement.scrollHeight,w:document.documentElement.scrollWidth,vw:innerWidth})");
+  console.log("page", size.result.value);
+} catch (error) {
+  console.error("failed:", error.message);
+  process.exitCode = 1;
+} finally {
+  console.log(problems.length ? `problems (${problems.length}):\n` + [...new Set(problems)].join("\n") : "no errors logged by the page");
+  try { ws?.close(); } catch {}
+  edge.kill();
+  await sleep(400);
+  try { rmSync(profile, { recursive: true, force: true }); } catch {}
+}
