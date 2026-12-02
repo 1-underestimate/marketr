@@ -105,7 +105,7 @@ impl PaneKind {
         match self {
             PaneKind::Welcome => "Choose what to open here",
             PaneKind::Notes => "Write and link notes in Markdown",
-            PaneKind::Storyboard => "Storyboard and shot list on a board",
+            PaneKind::Storyboard => "Draw on a board, with notes beside it",
             PaneKind::Browser => "Browse the web and clip what you find",
             PaneKind::Social => "Your feeds side by side, one per account",
             PaneKind::Analytics => "Results from every platform in one place",
@@ -124,11 +124,11 @@ impl PaneKind {
         match self {
             PaneKind::Welcome
             | PaneKind::Notes
+            | PaneKind::Storyboard
             | PaneKind::Browser
             | PaneKind::Social
             | PaneKind::Preview => true,
-            PaneKind::Storyboard
-            | PaneKind::Analytics
+            PaneKind::Analytics
             | PaneKind::Assets
             | PaneKind::Calendar
             | PaneKind::PostEditor
@@ -1318,6 +1318,7 @@ mod tests {
             [
                 PaneKind::Welcome,
                 PaneKind::Notes,
+                PaneKind::Storyboard,
                 PaneKind::Browser,
                 PaneKind::Social,
                 PaneKind::Preview,
@@ -1326,7 +1327,6 @@ mod tests {
         assert_eq!(
             sketches,
             [
-                PaneKind::Storyboard,
                 PaneKind::Analytics,
                 PaneKind::Assets,
                 PaneKind::Calendar,

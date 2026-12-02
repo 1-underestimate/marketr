@@ -227,6 +227,19 @@ impl Workspace {
         Ok(rel)
     }
 
+    /// Creates the folder `dir` and the folders above it, where missing.
+    pub fn create_dir_all(&self, dir: &RelPath) -> Result<()> {
+        let mut parent = RelPath::root();
+        for name in dir.components() {
+            match self.create_dir(&parent, name) {
+                Ok(_) | Err(FsError::AlreadyExists(_)) => {}
+                Err(e) => return Err(e),
+            }
+            parent = parent.child(name);
+        }
+        Ok(())
+    }
+
     /// Renames an entry inside its folder. A case-only change (`a.md` to
     /// `A.md`) is allowed; an existing different target is never replaced.
     pub fn rename(&self, path: impl AsRef<str>, new_name: &str) -> Result<RelPath> {

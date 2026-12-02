@@ -18,10 +18,13 @@
 //!   backlinks, tags, graph, search), built by [`load_vault`].
 //! - [`Clip`]: a clipped web page as a Markdown note in `clips/`, saved
 //!   with [`Workspace::save_clip`] and read back with [`Clip::from_markdown`].
+//! - [`boards`]: the whiteboard of a folder as data (items, hit tests, undo)
+//!   and its JSON file.
 //!
 //! No GPUI or other UI dependency: the shell calls this from a background
 //! thread and renders the results.
 
+pub mod boards;
 mod clips;
 mod error;
 mod name;

@@ -6,7 +6,8 @@
 //! out. Each part renders in its own file: `chrome` (title and status bars),
 //! `nav_rail`, `sidebar` (the card around the file tree), `section_row`,
 //! `tiles` (pane cards, tabs, drag and drop), `new_tab` (the chooser in an
-//! empty tab), `dock_view` (bottom and right docks). `file_tree` is a view
+//! empty tab), `storyboard` (Storyboard panes; their board is `board`),
+//! `dock_view` (bottom and right docks). `file_tree` is a view
 //! of its own: the open folder, listed from app-core. `actions` binds keys
 //! and builds the menus from the command registry; `overlays` holds the
 //! command palette, the About box and the notifications, and opens the
@@ -14,6 +15,7 @@
 //! layout in step.
 
 mod actions;
+mod board;
 mod browser;
 mod chrome;
 mod developer;
@@ -31,6 +33,7 @@ mod section_row;
 mod settings;
 mod sidebar;
 mod social;
+mod storyboard;
 mod strip_motion;
 mod tiles;
 
@@ -100,6 +103,8 @@ pub struct Shell {
     graph: Option<std::sync::Arc<index::GraphPicture>>,
     /// The open notes of Notes panes.
     notes: notes::Notes,
+    /// The boards and texts of Storyboard panes.
+    storyboards: storyboard::Storyboards,
     /// The embedded browsers of Browser and SNS Columns panes.
     web: browser::Web,
     /// The SNS columns: which sites, in what order; saved.
@@ -232,9 +237,10 @@ impl Shell {
         // The graph and what links where follow the index.
         let index = cx.new(|_| index::Index::new());
         subscriptions.push(cx.observe(&index, |_, _, cx| cx.notify()));
-        // Whatever the run saves of its layout, notes are the user's files:
-        // unsaved text is written before the app goes.
+        // Whatever the run saves of its layout, notes and boards are the
+        // user's files: what is unsaved is written before the app goes.
         subscriptions.push(cx.on_app_quit(|shell, cx| {
+            shell.save_storyboards(cx);
             shell.flush_notes(cx);
             async {}
         }));
@@ -251,6 +257,7 @@ impl Shell {
             index: index.clone(),
             graph: None,
             notes: notes::Notes::new(open_notes),
+            storyboards: storyboard::Storyboards::default(),
             web,
             social,
             social_selected: None,
@@ -674,6 +681,7 @@ impl Shell {
         if active.id == section && active.panes.swap(drag.pane, pane) {
             self.swap_browsers(section, drag.pane, pane);
             self.swap_notes(section, drag.pane, pane);
+            self.swap_storyboards(section, drag.pane, pane);
             cx.notify();
         }
     }
@@ -734,6 +742,7 @@ impl Render for Shell {
         self.note_new_panes(cx);
         self.sync_split_states(cx);
         self.sync_notes(window, cx);
+        self.sync_storyboards(window, cx);
         self.sync_graph(cx);
         self.sync_browsers(window, cx);
         self.sync_strips(cx);

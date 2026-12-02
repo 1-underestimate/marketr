@@ -30,11 +30,11 @@ pub struct ViewState<'a> {
 
 pub fn render(kind: PaneKind, state: ViewState, cx: &App) -> AnyElement {
     match kind {
-        // The empty tab's chooser acts on the shell, so the shell draws it
-        // (`shell/new_tab.rs`); this is never shown.
-        PaneKind::Welcome => div().into_any_element(),
+        // The empty tab's chooser and the storyboard act on the shell, so
+        // the shell draws them (`shell/new_tab.rs`, `shell/storyboard.rs`);
+        // this is never shown.
+        PaneKind::Welcome | PaneKind::Storyboard => div().into_any_element(),
         PaneKind::Notes => notes(state, cx),
-        PaneKind::Storyboard => storyboard(cx),
         PaneKind::Browser => browser(cx),
         PaneKind::Social => social(cx),
         PaneKind::Analytics => analytics(cx),
@@ -307,37 +307,6 @@ fn preview(opened: Option<&OpenedFile>, cx: &App) -> AnyElement {
     page()
         .child(file_heading(file, cx))
         .child(body)
-        .into_any_element()
-}
-
-fn storyboard(cx: &App) -> AnyElement {
-    let panel = |n: usize| {
-        v_flex()
-            .flex_1()
-            .h_full()
-            .gap_2()
-            .child(slot(format!("Panel {n}"), cx).w_full().flex_1())
-            .child(text_line(cx))
-            .child(text_line(cx).w_2_3())
-    };
-    let row = |from: usize| {
-        h_flex()
-            .flex_1()
-            .w_full()
-            .gap_3()
-            .overflow_hidden()
-            .child(panel(from))
-            .child(panel(from + 1))
-            .child(panel(from + 2))
-    };
-    page()
-        .child(view_heading(
-            PaneKind::Storyboard,
-            "Whiteboard with storyboard and photography templates",
-            cx,
-        ))
-        .child(row(1))
-        .child(row(4))
         .into_any_element()
 }
 

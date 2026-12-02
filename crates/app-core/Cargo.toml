@@ -12,6 +12,9 @@ path = "src/lib.rs"
 [dependencies]
 ignore = "0.4.35"
 notify = "9.0.0"
+# Boards as JSON. Both are already in the graph through the app; MIT OR Apache-2.0.
+serde = "1.0.229"
+serde_json = { version = "1.0.154", features = ["raw_value"] }
 thiserror = "2.0.21"
 trash = "5.4.0"
 

@@ -96,6 +96,12 @@ pub(super) struct NoteDoc {
     name: String,
     abs: PathBuf,
     markdown: bool,
+    /// The file need not exist: the note starts empty, in its source, and
+    /// the file is created with the first text (the text beside a board).
+    optional: bool,
+    /// The file has been read or written; false while an optional one is
+    /// still to be created.
+    exists: bool,
     writer: Rc<NoteWriter>,
     /// The notes index, for what links here.
     index: Entity<Index>,
@@ -121,6 +127,7 @@ impl NoteDoc {
     fn new(
         folder: &str,
         rel: &str,
+        optional: bool,
         writer: Rc<NoteWriter>,
         index: Entity<Index>,
         window: &mut Window,
@@ -168,6 +175,8 @@ impl NoteDoc {
             markdown: viewer::classify(&name) == FileKind::Markdown,
             name,
             abs,
+            optional,
+            exists: !optional,
             writer,
             index,
             editor,
@@ -241,12 +250,27 @@ impl NoteDoc {
     }
 
     fn loaded(&mut self, loaded: Result<Loaded, LoadError>, window: &mut Window, cx: &mut Context<Self>) {
+        let loaded = match loaded {
+            // Nothing there yet: an empty note, which the first save creates.
+            Err(_) if self.optional && !self.abs.exists() => {
+                self.exists = false;
+                self.writer.adopt(self.id, self.place());
+                Ok(Loaded {
+                    text: String::new(),
+                    format: Format::default(),
+                })
+            }
+            loaded => {
+                self.exists = true;
+                loaded
+            }
+        };
         match loaded {
             Ok(loaded) => {
                 let first = self.load != LoadState::Ready;
                 // An empty note is one to write in; one with text, to read.
                 if first {
-                    self.mode = if loaded.text.trim().is_empty() {
+                    self.mode = if self.optional || loaded.text.trim().is_empty() {
                         NoteMode::Edit
                     } else {
                         NoteMode::Preview
@@ -310,6 +334,11 @@ impl NoteDoc {
         }
         let revision = self.revision;
         let text = self.editor.read(cx).value().to_string();
+        // Typed and taken back before there was a file: none is needed.
+        if !self.exists && text.is_empty() {
+            self.saved = revision;
+            return;
+        }
         let answer = self.writer.save(self.id, self.place(), text, self.format, force);
         cx.spawn(async move |this, cx| {
             let Ok(saved) = answer.await else {
@@ -324,6 +353,7 @@ impl NoteDoc {
         match saved {
             Saved::Written => {
                 self.saved = self.saved.max(revision);
+                self.exists = true;
                 self.trouble = None;
                 self.save_error = None;
                 cx.emit(NoteEvent::Saved);
@@ -357,6 +387,8 @@ impl NoteDoc {
             // Nothing of the user's is at stake: follow the file.
             OnDisk::Changed if !self.is_dirty() => self.reload(window, cx),
             OnDisk::Changed => self.set_trouble(Trouble::ChangedOnDisk, cx),
+            // Not created yet.
+            OnDisk::Missing if !self.exists => {}
             OnDisk::Missing => self.set_trouble(Trouble::Missing, cx),
         }
     }
@@ -437,6 +469,7 @@ impl NoteDoc {
         match (&self.load, self.trouble, &self.save_error) {
             (LoadState::Ready, None, Some(_)) => "Not saved",
             (LoadState::Ready, None, None) if self.is_dirty() => "Saving...",
+            (LoadState::Ready, None, None) if !self.exists => "",
             (LoadState::Ready, None, None) => "Saved",
             _ => "",
         }
@@ -676,11 +709,25 @@ impl Render for NoteDoc {
     }
 }
 
-struct OpenNote {
+pub(super) struct OpenNote {
     doc: Entity<NoteDoc>,
     /// Redraws the shell when the note changes (its tab shows unsaved
     /// text), and hears what it reports.
     _subscriptions: [Subscription; 2],
+}
+
+impl OpenNote {
+    pub(super) fn view(&self) -> Entity<NoteDoc> {
+        self.doc.clone()
+    }
+
+    pub(super) fn save(&self, cx: &mut App) {
+        self.doc.update(cx, |doc, cx| doc.save(false, cx));
+    }
+
+    pub(super) fn close(&self, cx: &mut App) {
+        self.doc.update(cx, |doc, cx| doc.close(cx));
+    }
 }
 
 /// The open notes of every Notes pane.
@@ -707,6 +754,11 @@ impl Notes {
             restore,
             folder: None,
         }
+    }
+
+    /// The thread that writes the folder's files.
+    pub(super) fn writer(&self) -> Rc<NoteWriter> {
+        self.writer.clone()
     }
 }
 
@@ -897,9 +949,23 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let open = self.open_note_doc(folder, rel, false, window, cx);
+        self.notes.docs.insert(key, open);
+    }
+
+    /// Opens the note at `rel` and hears what it reports. `optional`: the
+    /// file need not exist (see `NoteDoc`).
+    pub(super) fn open_note_doc(
+        &mut self,
+        folder: &str,
+        rel: &str,
+        optional: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> OpenNote {
         let writer = self.notes.writer.clone();
         let index = self.index.clone();
-        let doc = cx.new(|cx| NoteDoc::new(folder, rel, writer, index, window, cx));
+        let doc = cx.new(|cx| NoteDoc::new(folder, rel, optional, writer, index, window, cx));
         let subscriptions = [
             cx.observe(&doc, |_, _, cx| cx.notify()),
             cx.subscribe_in(&doc, window, |shell, doc, event: &NoteEvent, window, cx| {
@@ -920,13 +986,10 @@ impl Shell {
                 }
             }),
         ];
-        self.notes.docs.insert(
-            key,
-            OpenNote {
-                doc,
-                _subscriptions: subscriptions,
-            },
-        );
+        OpenNote {
+            doc,
+            _subscriptions: subscriptions,
+        }
     }
 
     /// Before quitting: every note's unsaved text is written, and the

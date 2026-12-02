@@ -3,6 +3,9 @@
 
 mod applog;
 mod assets;
+mod board_io;
+mod board_tools;
+mod board_viewport;
 mod branding;
 mod clip_io;
 mod commands;

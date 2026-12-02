@@ -30,16 +30,20 @@ pub(super) fn seed_split_states(
             let Some(ratio) = ratios.get(&(section.id, split)).copied() else {
                 continue;
             };
-            let state = cx.new(|cx| {
-                let mut state = ResizableState::default();
-                state.insert_panel(Some(px(ratio * SEED_LENGTH)), None, cx);
-                state.insert_panel(Some(px((1. - ratio) * SEED_LENGTH)), None, cx);
-                state
-            });
-            states.insert((section.id, split), state);
+            states.insert((section.id, split), seed_split(ratio, cx));
         }
     }
     states
+}
+
+/// A split state whose first child has `ratio` of the room.
+pub(super) fn seed_split(ratio: f32, cx: &mut App) -> Entity<ResizableState> {
+    cx.new(|cx| {
+        let mut state = ResizableState::default();
+        state.insert_panel(Some(px(ratio * SEED_LENGTH)), None, cx);
+        state.insert_panel(Some(px((1. - ratio) * SEED_LENGTH)), None, cx);
+        state
+    })
 }
 
 /// The window's place and size as GPUI reports them.

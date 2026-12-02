@@ -1,7 +1,7 @@
 # Marktr（仮称）要件
 
 調査日: 2026-11-26（Australia/Adelaide）
-最終更新: 2026-11-29（作ったものに合わせて、進み具合と技術スタックを直した。何が動くかの細かい一覧は `README.md`）
+最終更新: 2026-12-02（ホワイトボードを自前にした。その前は 2026-11-29: 作ったものに合わせて、進み具合と技術スタックを直した。何が動くかの細かい一覧は `README.md`）
 出典: `docs/research/2026-11-26_agent_creative_suite.md`、`docs/research/2026-11-26_creator_workspace_demand_x.md`
 ライセンス確認: [tldraw License](https://tldraw.dev/community/license)、[tldraw License key](https://tldraw.dev/sdk-features/license-key)、[tldraw LICENSE.md](https://github.com/tldraw/tldraw/blob/main/LICENSE.md)、[Excalidraw LICENSE (MIT)](https://github.com/excalidraw/excalidraw/blob/master/LICENSE)（いずれも 2026-11-26 時点）
 
@@ -57,9 +57,11 @@
 ## 技術スタック案
 
 - アプリ枠と UI: **GPUI**（Zed と同じネイティブ描画）を **GPUI Kit**（`gpui-kit`、Apache-2.0）経由で使う。2026-11-28 に、性能を最優先する方針で Tauri 2 + React から変えた。Zed 本体のコード（GPL）は写さない。
-- Web 技術が要る部分（ホワイトボードの Excalidraw、内蔵ブラウザ、SNS の縦列、動画・音声・PDF の表示）は、ペインの中に WebView を埋め込む。埋め込みは自前の部品 `crates/web-pane` で行う（`lb-wry` と `webview2-com` で WebView2 を直接扱う。Windows のみ。設計と検証は `docs/research/2026-11-29_browser_component.md`）。
+- Web 技術が要る部分（内蔵ブラウザ、SNS の縦列、動画・音声・PDF の表示）は、ペインの中に WebView を埋め込む。埋め込みは自前の部品 `crates/web-pane` で行う（`lb-wry` と `webview2-com` で WebView2 を直接扱う。Windows のみ。設計と検証は `docs/research/2026-11-29_browser_component.md`）。
 - ホワイトボード:
-  - **MVP の既定は Excalidraw（`@excalidraw/excalidraw`）。** MIT ライセンス。商用への埋め込み、改変、再配布が可能。著作権表示と許諾文の同梱が条件。ウォーターマーク義務はない。オフラインのため、デフォルト CDN フォントは使わず、フォントを同梱して `EXCALIDRAW_ASSET_PATH` をローカルに向ける。
+  - **自前で作る（2026-12-02、ユーザー決定）。** GPUI のキャンバスにネイティブで描く。WebView も外部のライブラリも使わず、通信は起きない。理由は軽さ（起動、メモリ、同梱物）と、通信が起きないこと。最初の版は、ペン、テキスト、選択と移動、消しゴム、取り消し、拡大縮小まで。図形、画像の貼り付け、クリップの配置はまだ無い。
+  - 以下は、外部のライブラリを検討したときの記録（どちらも採用していない）。再検討するときに読む。
+  - Excalidraw（`@excalidraw/excalidraw`）: 2026-11-26 から 2026-12-02 までは MVP の既定の案だった。MIT ライセンス。商用への埋め込み、改変、再配布が可能。著作権表示と許諾文の同梱が条件。ウォーターマーク義務はない。オフラインのため、デフォルト CDN フォントは使わず、フォントを同梱して `EXCALIDRAW_ASSET_PATH` をローカルに向ける。
   - **tldraw は開発中の評価はできるが、本番配布の前にライセンスが必要。** ソース公開だがパーミッシブではない（tldraw license）。既定では開発環境のみ利用可。本番にはライセンスキーが要る。種類は次のとおり（[公式 License](https://tldraw.dev/community/license)、[License key](https://tldraw.dev/sdk-features/license-key)、2026-11-26 確認）。
     - Trial: 100 日、ウォーターマークなし。会社／プロジェクトにつき 1 つ。本番では利用箇所の情報を送る。期限後の猶予はない。
     - Commercial: 年次、ウォーターマークなし。商用の本番利用に必要。価格は価値ベースで要相談。スタートアップ向け価格がある場合あり。
@@ -69,7 +71,7 @@
   - ライセンスページは「commercial / hobby では tldraw に情報を送らない」と書き、License key ページの表は hobby でもライセンス ID・種類・SDK バージョン・ページ URL を送ると書いている。実装前に再確認する。
   - Tauri のホスト（Windows の `http://tauri.localhost`、macOS/Linux の `tauri://localhost`）は、ソース上 `*.localhost` として、`NODE_ENV !== 'production'` のとき開発扱い。`NODE_ENV=production` の配布ビルドはキーが必要。法的な「Production Environment」は、エンドユーザーや顧客に機能を提供する配布を含む。開発中の自分用実行は除外。
   - ライセンスキーの強制を無効化したり、回避したりしない。OSS として配る場合も tldraw 部分は元のライセンスのまま。下流の利用者にもそれぞれのキーが必要。
-  - 結論: 配布や商用化の前に tldraw を採用するなら、hobby / commercial を取る。迷ううち、かつローカル優先・将来の公開を考えるなら Excalidraw を既定にする。
+  - 当時の結論（2026-11-26）: 配布や商用化の前に tldraw を採用するなら、hobby / commercial を取る。迷ううち、かつローカル優先・将来の公開を考えるなら Excalidraw を既定にする。2026-12-02 に自前に決めたので、どちらも使っていない。
 - メモ: Markdown + YAML frontmatter。ディスク上のファイルが正。
 - 検索インデックス: SQLite（キャッシュ。壊れたらファイルから再構築）。2026-11-29 時点では SQLite はまだ入れていない。メモの索引（リンク、逆リンク、タグ、検索）はメモリ上にあり、フォルダを開くたびにファイルから作る（`crates/app-core` の `notes`）。
 - 内蔵ブラウザ: OS の WebView を埋め込む。サイドパネル＋クリップから始め、M5 でプロファイル・固定プロキシ・SNS の縦列を足す。
@@ -78,7 +80,7 @@
 
 - ワークスペースはユーザーが選ぶフォルダ。既存の Obsidian 保管庫でも、新規フォルダでもよい。
 - メモ: `*.md`（frontmatter に id、title、tags、作成・更新日時など）。脚本も Markdown。例: `type: script` とシーンの見出し。
-- ボード: ワークスペース内の JSON（例: `boards/<id>.json`）。埋め込みキャンバスの文書（Excalidraw の elements、または tldraw の store）と、アプリ側のメタ（クリップ参照、脚本リンク、配置）を分けて持つ。
+- ボード: ワークスペース内の JSON。いまは `boards/storyboard.json` の 1 枚（自前の形式: 版の番号と、項目の並び。線は点の列・色・太さ、テキストは位置・文字・大きさ・色）。この版が知らない項目は消さずに書き戻し、新しい版のファイルは読むだけで上書きしない。横のテキスト欄は `boards/storyboard.md`（ふつうの Markdown）。クリップ参照や脚本リンクは、まだ持たない。
 - クリップ: `clips/` に JSON または Markdown（url、title、引用、取得日時）と、任意のスクリーンショット等の添付。2026-11-29 に Markdown に決めた（frontmatter に `type: clip`、`url`、`title`、`clipped`。本文に引用とリンク。ファイル名は `YYYY-MM-DD タイトル.md`）。
 - SQLite はインデックスだけを持つ（パス、見出し、タグ、リンク、更新日時）。本文の唯一の正はファイル。
 - アプリ設定はワークスペースの外（OS の app data）。保管庫を汚さない。いまは、レイアウトが `%APPDATA%\marktr\state.json`、ブラウザのプロファイル（ログインと Cookie）が `%LOCALAPPDATA%\marktr\browser\profiles\` にある。`.obsidian` は読んでもよいが、必須にはしない。書き換えるときはユーザーに確認する。
@@ -88,7 +90,7 @@
 
 - 起動速度: 冷起動は体感で数秒以内を目指す。大きな保管庫でも、最初の画面（直近のボードとメモ）を先に出す。
 - メモリと CPU を抑える。WebView は必要なときだけ開く。
-- オフライン: メモ、ボード、既存クリップ、脚本の閲覧・編集はネットなしでできる。フォント・ホワイトボード資産は同梱する。
+- オフライン: メモ、ボード、既存クリップ、脚本の閲覧・編集はネットなしでできる。ホワイトボードは自前なので、外から取ってくる資産は無い。
 - プライバシー: メモ・ボード・クリップの中身を許可なく外部へ送らない。テレメトリは既定オフ。
 - シークレット、API キー、`.env`、トークンをリポジトリに置かない。
 - クリップ元の Cookie やログイン状態を、メモや Git に漏らさない。WebView のプロファイルはこのアプリ用に分離する。
@@ -119,7 +121,7 @@
 - **M1:** GPUI の殻（2026-11-28 に Tauri 2 から変更）、保管庫を開く、Markdown の一覧・表示・編集（frontmatter）、SQLite インデックス、速い起動。
   - 進み具合（2026-11-29）: 殻、ファイルツリー、メモ（表示、編集、自動保存、`[[リンク]]`、逆リンク、検索、グラフ）は済み。SQLite インデックスだけ未着手で、メモリ上の索引で代えている。
 - **M2:** ホワイトボード埋め込み、WebView サイドパネル、ページをボードへクリップ（URL・タイトル・引用）。
-  - 進み具合（2026-11-29）: ブラウザのペインは済み。クリップは `clips/` への保存まで済み。ホワイトボードと、ボードへのクリップは未着手。
+  - 進み具合（2026-11-29）: ブラウザのペインは済み。クリップは `clips/` への保存まで済み。ホワイトボードは自前の描く板として Storyboard のタブに入った（2026-12-02、v0.3.30）。ボードへのクリップは未着手。
 - **M3:** 脚本・絵コンテビュー。クリップからシーンへリンク。実際のマーケ作業でドッグフード。X で制作過程を公開して反応を見る。
   - 進み具合（2026-11-29）: 未着手。
 - **先に作ったもの（M3 より後の予定だった範囲）:** ブラウザのタブ、SNS の縦列、動画・音声・PDF のアプリ内表示、Developer mode の入口、ログのパネル。

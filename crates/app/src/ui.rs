@@ -10,6 +10,7 @@
 
 use std::rc::Rc;
 
+use app_core::boards::Color;
 use gpui_kit::base::{ResizeHandleContext, ResizeHandleRenderer, ResizeHandleState};
 use gpui_kit::component::{ActiveTheme as _, Theme, ThemeConfig, ThemeMode, ThemeRegistry};
 use gpui_kit::*;
@@ -375,6 +376,73 @@ pub const NEW_TAB_CHIP_ICON_SIZE: f32 = 13.;
 /// Between a chip's icon and its title.
 pub const NEW_TAB_CHIP_ICON_GAP: f32 = 6.;
 
+// The Storyboard pane: the board, and the text beside it (or under it).
+/// What the board draws in, ink first (the theme's text colour). The others
+/// are the same on both themes and read on both cards.
+pub const BOARD_COLORS: [(&str, Color); 5] = [
+    ("Ink", Color::Ink),
+    ("Red", Color::Fixed(0xE5484D)),
+    ("Green", Color::Fixed(0x2E9B57)),
+    ("Blue", Color::Fixed(0x3B82F6)),
+    ("Violet", Color::Fixed(0xA855F7)),
+];
+/// Lowest contrast a board colour has on a card.
+#[cfg(test)]
+pub const BOARD_MIN_CONTRAST: f32 = 3.;
+/// The three widths of a stroke, and the text size each one stands for.
+pub const BOARD_WIDTHS: [(&str, f32, f32); 3] =
+    [("Small", 2., 16.), ("Medium", 4., 24.), ("Large", 8., 40.)];
+/// Height of a line of board text, as a share of its size.
+pub const BOARD_LINE_HEIGHT: f32 = 1.35;
+/// Between the dots of the grid, in board units; how big a dot is on the
+/// screen and how strong. Below the last (pixels between dots) they would
+/// crowd, and are left out.
+pub const BOARD_GRID_STEP: f32 = 24.;
+pub const BOARD_GRID_DOT: f32 = 2.;
+pub const BOARD_GRID_ALPHA: f32 = 0.18;
+pub const BOARD_GRID_MIN_GAP: f32 = 14.;
+/// Points of a stroke closer than this on the screen are not drawn.
+pub const BOARD_LINE_STEP: f32 = 0.75;
+/// Around a board that is fitted in its view.
+pub const BOARD_FIT_MARGIN: f32 = 56.;
+/// Between a selected item and its outline.
+pub const BOARD_OUTLINE_GAP: f32 = 4.;
+/// Fill of the rectangle that selects.
+pub const BOARD_BAND_ALPHA: f32 = 0.10;
+/// How far a wheel's line scrolls, and how much a scrolled pixel zooms.
+pub const BOARD_SCROLL_LINE: f32 = 24.;
+pub const BOARD_ZOOM_PER_PIXEL: f32 = 0.0016;
+/// The text being typed: room right of it for the caret and the next
+/// letters, and its least width.
+pub const BOARD_EDIT_ROOM: f32 = 24.;
+pub const BOARD_EDIT_MIN_WIDTH: f32 = 48.;
+/// The text field's own padding left and right of its text.
+pub const BOARD_EDIT_INSET: f32 = 4.;
+/// The bars on the board (tools, zoom): from the board's edges, inside
+/// them, between their buttons, and their corners.
+pub const BOARD_BAR_MARGIN: f32 = 10.;
+pub const BOARD_BAR_PADDING: f32 = 4.;
+pub const BOARD_BAR_GAP: f32 = 2.;
+pub const BOARD_BAR_RADIUS: f32 = 10.;
+/// Height of the line between a bar's groups.
+pub const BOARD_BAR_DIVIDER: f32 = 16.;
+/// A button of a bar; a colour's dot in it, and the ring around the current
+/// one.
+pub const BOARD_BUTTON_SIZE: f32 = 26.;
+pub const BOARD_SWATCH_SIZE: f32 = 14.;
+pub const BOARD_SWATCH_RING: f32 = 2.;
+/// The dots that stand for the three widths.
+pub const BOARD_WIDTH_DOTS: [f32; 3] = [4., 7., 11.];
+/// Width of the zoom's button, so it does not jump with the number.
+pub const BOARD_ZOOM_WIDTH: f32 = 48.;
+/// Narrowest a Storyboard pane has its text beside the board; below, the
+/// text is under it.
+pub const STORYBOARD_SIDE_MIN_WIDTH: f32 = 620.;
+/// The board's share of the pane at first.
+pub const STORYBOARD_BOARD_SHARE: f32 = 2. / 3.;
+/// What a drag on the gap leaves the board and the text.
+pub const STORYBOARD_PART_MIN: f32 = 120.;
+
 // The mark on a view that is still a sketch: a pill right of its title.
 /// Between the title and the mark.
 pub const SKETCH_MARK_GAP: f32 = 8.;
@@ -687,6 +755,14 @@ fn luminance(colour: Hsla) -> f32 {
         }
     };
     0.2126 * linear(c.r) + 0.7152 * linear(c.g) + 0.0722 * linear(c.b)
+}
+
+/// What a board colour is drawn in on the current theme.
+pub fn board_colour(color: Color, cx: &App) -> Hsla {
+    match color {
+        Color::Ink => cx.theme().foreground,
+        Color::Fixed(colour) => Hsla::from(rgb(colour)),
+    }
 }
 
 /// `base` with the accent and radii swapped in. Every other key keeps the
@@ -1155,6 +1231,38 @@ mod tests {
         // A strong red shows on both.
         assert!(is(mark_colour(0xFF0033, light_strip, text), "#FF0033"));
         assert!(is(mark_colour(0xFF0033, dark_strip, text), "#FF0033"));
+    }
+
+    #[test]
+    fn board_colours_read_on_both_cards() {
+        assert_eq!(BOARD_COLORS[0].1, Color::Ink);
+        for (name, color) in BOARD_COLORS {
+            for mode in [ThemeMode::Dark, ThemeMode::Light] {
+                let drawn = match color {
+                    Color::Ink => colour(surfaces(mode).text),
+                    Color::Fixed(fixed) => Hsla::from(rgb(fixed)),
+                };
+                let ratio = contrast(drawn, colour(surfaces(mode).card));
+                assert!(ratio >= BOARD_MIN_CONTRAST, "{mode:?}: {name} is {ratio:.2}:1");
+            }
+        }
+    }
+
+    #[test]
+    fn the_board_bars_hold_their_parts() {
+        // Widths, their text sizes and their dots all grow together.
+        for pair in BOARD_WIDTHS.windows(2) {
+            assert!(pair[0].1 < pair[1].1 && pair[0].2 < pair[1].2);
+        }
+        assert!(BOARD_WIDTH_DOTS.windows(2).all(|pair| pair[0] < pair[1]));
+        assert!(BOARD_WIDTH_DOTS.iter().all(|dot| *dot < BOARD_BUTTON_SIZE));
+        assert!(BOARD_SWATCH_SIZE + 4. * BOARD_SWATCH_RING <= BOARD_BUTTON_SIZE);
+        assert!(BOARD_BAR_RADIUS <= CARD_RADIUS);
+        // Both parts fit beside each other, and the board is the bigger one.
+        assert!(2. * STORYBOARD_PART_MIN < STORYBOARD_SIDE_MIN_WIDTH);
+        assert!((0.5..1.).contains(&STORYBOARD_BOARD_SHARE));
+        // The grid shows at 100 %.
+        assert!(BOARD_GRID_MIN_GAP < BOARD_GRID_STEP);
     }
 
     #[test]

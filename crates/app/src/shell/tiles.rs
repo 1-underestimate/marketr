@@ -278,6 +278,7 @@ impl Shell {
             // The graph takes the note's place while it is switched on.
             PaneKind::Notes if self.notes_graph => Some(self.render_graph(section, id, cx)),
             PaneKind::Notes => self.note_view(section, id),
+            PaneKind::Storyboard => Some(self.render_storyboard(section, id, cx)),
             // A video, a sound or a PDF plays in the pane.
             PaneKind::Preview => self.media_view(section, id, cx),
             _ => None,
@@ -430,6 +431,9 @@ impl Shell {
                 .child(div().flex_1())
                 .children(self.render_note_mode_toggle(section, id, cx))
                 .child(self.render_graph_toggle(section, id, cx)),
+            PaneKind::Storyboard => strip
+                .child(div().flex_1())
+                .children(self.render_storyboard_toggle(section, id, cx)),
             _ => strip,
         }
     }

@@ -20,7 +20,7 @@
 
 use std::collections::HashMap;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::{self, JoinHandle};
@@ -114,6 +114,9 @@ pub enum OnDisk {
     Missing,
 }
 
+/// Work on an open folder (or on why it cannot be opened).
+type FolderWork = Box<dyn FnOnce(Result<&Workspace, FsError>) + Send>;
+
 enum Message {
     Load(NoteId, NotePath, oneshot::Sender<Result<Loaded, LoadError>>),
     Save {
@@ -128,6 +131,7 @@ enum Message {
     Check(NoteId, NotePath, oneshot::Sender<OnDisk>),
     Adopt(NoteId, NotePath),
     Forget(NoteId),
+    Folder(PathBuf, FolderWork),
     Flush(mpsc::Sender<()>),
 }
 
@@ -210,6 +214,22 @@ impl NoteWriter {
         self.send(Message::Forget(id));
     }
 
+    /// Runs `work` on the folder at `root`, on this thread, after what is
+    /// queued so far: for the other files of the folder that the app saves
+    /// by itself. A flush waits for it too.
+    pub fn with_folder<T: Send + 'static>(
+        &self,
+        root: PathBuf,
+        work: impl FnOnce(&Workspace) -> Result<T, FsError> + Send + 'static,
+    ) -> oneshot::Receiver<Result<T, FsError>> {
+        let (reply, answer) = oneshot::channel();
+        let work = move |folder: Result<&Workspace, FsError>| {
+            let _ = reply.send(folder.and_then(work));
+        };
+        self.send(Message::Folder(root, Box::new(work)));
+        answer
+    }
+
     /// Waits until everything queued so far is done. False when the writer
     /// did not answer in time.
     pub fn flush(&self) -> bool {
@@ -272,6 +292,7 @@ impl Worker {
                 Message::Forget(id) => {
                     self.known.remove(&id);
                 }
+                Message::Folder(root, work) => work(self.folder(&root)),
                 Message::Flush(done) => {
                     let _ = done.send(());
                 }
@@ -282,11 +303,16 @@ impl Worker {
     /// The opened folder of `path` and the path inside it.
     fn place(&mut self, path: &NotePath) -> Result<(&Workspace, RelPath), FsError> {
         let rel = RelPath::new(&path.rel)?;
-        if !self.folders.contains_key(&path.root) {
-            let folder = Workspace::open(&path.root)?;
-            self.folders.insert(path.root.clone(), folder);
+        Ok((self.folder(&path.root)?, rel))
+    }
+
+    /// The opened folder at `root`.
+    fn folder(&mut self, root: &Path) -> Result<&Workspace, FsError> {
+        if !self.folders.contains_key(root) {
+            let folder = Workspace::open(root)?;
+            self.folders.insert(root.to_path_buf(), folder);
         }
-        Ok((&self.folders[&path.root], rel))
+        Ok(&self.folders[root])
     }
 
     fn load(&mut self, id: NoteId, path: &NotePath) -> Result<Loaded, LoadError> {
@@ -325,7 +351,11 @@ impl Worker {
                 // A note that was never read here must not exist yet: a
                 // file that appeared in the meantime is someone else's.
                 (false, None) => match folder.stamp(&rel)? {
-                    None => folder.write_text(&rel, &file, None),
+                    None => {
+                        // Its folder may be as new as the note.
+                        folder.create_dir_all(&rel.parent().unwrap_or_default())?;
+                        folder.write_text(&rel, &file, None)
+                    }
                     Some(_) => Err(FsError::Conflict(path.rel.clone())),
                 },
             }
@@ -368,8 +398,6 @@ impl Worker {
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
-
     use futures::executor::block_on;
 
     use super::*;
@@ -482,6 +510,43 @@ mod tests {
         let saved = block_on(writer.save(id, at(&dir, "taken.md"), "mine\n".into(), Format::default(), false)).unwrap();
         assert_eq!(saved, Saved::Conflict);
         assert_eq!(fs::read_to_string(&taken).unwrap(), "someone else's\n");
+    }
+
+    #[test]
+    fn a_new_note_in_a_new_folder_makes_the_folder() {
+        let dir = folder();
+        let writer = NoteWriter::spawn();
+        let id = NoteId::next();
+        let place = at(&dir, "boards/storyboard.md");
+        assert!(block_on(writer.load(id, place.clone())).unwrap().is_err());
+        assert!(names(dir.path()).is_empty());
+        let saved = block_on(writer.save(id, place.clone(), "x\n".into(), Format::default(), false)).unwrap();
+        assert_eq!(saved, Saved::Written);
+        assert_eq!(fs::read_to_string(dir.path().join("boards/storyboard.md")).unwrap(), "x\n");
+        // Deleted with its folder, the note does not come back by itself.
+        fs::remove_dir_all(dir.path().join("boards")).unwrap();
+        let saved = block_on(writer.save(id, place, "y\n".into(), Format::default(), false)).unwrap();
+        assert_eq!(saved, Saved::Conflict);
+        assert!(names(dir.path()).is_empty());
+    }
+
+    #[test]
+    fn other_work_on_the_folder_runs_in_order_and_a_flush_waits_for_it() {
+        let dir = folder();
+        let writer = NoteWriter::spawn();
+        let root = dir.path().to_path_buf();
+        for n in 1..=5 {
+            let write = move |folder: &Workspace| {
+                thread::sleep(Duration::from_millis(5));
+                folder.write_text(&RelPath::new("n.txt")?, &TextFile::new(n.to_string()), None)
+            };
+            drop(writer.with_folder(root.clone(), write));
+        }
+        assert!(writer.flush());
+        assert_eq!(fs::read_to_string(dir.path().join("n.txt")).unwrap(), "5");
+        // A folder that is not there is an error, not a panic.
+        let gone = writer.with_folder(root.join("gone"), |_| Ok(()));
+        assert!(block_on(gone).unwrap().is_err());
     }
 
     #[test]
