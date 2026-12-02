@@ -108,8 +108,8 @@ pub struct Shell {
     social_selected: Option<usize>,
     /// How many columns fit in each SNS Columns pane, as last measured.
     social_room: HashMap<(u32, u32), usize>,
-    /// How many tile columns fit in each empty tab's chooser, as last
-    /// measured, by (section id, pane id).
+    /// How many tile columns each empty tab's chooser has, from the room
+    /// last measured, by (section id, pane id).
     chooser_columns: HashMap<(u32, u32), usize>,
     /// Whether Developer mode is on; saved.
     developer_mode: bool,

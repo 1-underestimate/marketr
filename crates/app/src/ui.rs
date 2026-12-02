@@ -336,7 +336,7 @@ pub const PREVIEW_RADIUS: f32 = 10.;
 pub const PREVIEW_OPACITY: f32 = 0.95;
 
 // The empty tab's chooser: a column centred in the pane, a heading, then a
-// tile per view in a grid.
+// tile per view that works in a grid, then a chip per view still a sketch.
 /// Widest the chooser's column gets, however wide the pane.
 pub const NEW_TAB_MAX_WIDTH: f32 = 640.;
 /// Room between the pane's edges and the chooser.
@@ -361,6 +361,26 @@ pub const NEW_TAB_TILE_LINE_GAP: f32 = 2.;
 pub const NEW_TAB_ICON_SIZE: f32 = 18.;
 /// Extra room under a tile's icon row, before the title.
 pub const NEW_TAB_ICON_GAP: f32 = 6.;
+/// Between the tiles and the group of sketches under them.
+pub const NEW_TAB_GROUP_GAP: f32 = 24.;
+/// Between the sketches' label, with the line under it, and their chips.
+pub const NEW_TAB_CHIPS_GAP: f32 = 8.;
+/// Between chips, across and down.
+pub const NEW_TAB_CHIP_GAP: f32 = 6.;
+/// Inside a chip: left and right of its content, and above and below it.
+pub const NEW_TAB_CHIP_PADDING_X: f32 = 10.;
+pub const NEW_TAB_CHIP_PADDING_Y: f32 = 4.;
+/// A sketch's icon in its chip.
+pub const NEW_TAB_CHIP_ICON_SIZE: f32 = 13.;
+/// Between a chip's icon and its title.
+pub const NEW_TAB_CHIP_ICON_GAP: f32 = 6.;
+
+// The mark on a view that is still a sketch: a pill right of its title.
+/// Between the title and the mark.
+pub const SKETCH_MARK_GAP: f32 = 8.;
+/// Inside the mark: left and right of its text, and above and below it.
+pub const SKETCH_MARK_PADDING_X: f32 = 7.;
+pub const SKETCH_MARK_PADDING_Y: f32 = 1.;
 
 // Resize handle in the gaps: a pill that shows while the pointer is on it.
 pub const HANDLE_THICKNESS: f32 = 4.;
@@ -386,13 +406,17 @@ pub fn tab_width_guess(title: &str) -> f32 {
     (around + text).clamp(PAGE_TAB_MIN_WIDTH, TAB_MAX_WIDTH)
 }
 
-/// How many tile columns the empty tab's chooser has when its tiles get
-/// `width` across: as many as keep `NEW_TAB_TILE_MIN_WIDTH`, one at least
-/// and `NEW_TAB_MAX_COLUMNS` at most.
-pub fn new_tab_columns(width: f32) -> usize {
+/// How many tile columns the empty tab's chooser has when its `tiles` get
+/// `width` across. As many fit as keep `NEW_TAB_TILE_MIN_WIDTH`, one at
+/// least and `NEW_TAB_MAX_COLUMNS` at most; of those, only as many as the
+/// tiles need to take no more rows, so the rows come out even (four tiles
+/// where three fit are two and two, not three and one).
+pub fn new_tab_columns(width: f32, tiles: usize) -> usize {
     let fit = ((width + NEW_TAB_TILE_GAP) / (NEW_TAB_TILE_MIN_WIDTH + NEW_TAB_TILE_GAP)).floor();
     // `max` also turns NaN into one column.
-    (fit.max(1.) as usize).min(NEW_TAB_MAX_COLUMNS)
+    let fit = (fit.max(1.) as usize).min(NEW_TAB_MAX_COLUMNS);
+    let rows = tiles.div_ceil(fit).max(1);
+    tiles.div_ceil(rows).max(1)
 }
 
 /// Padding on each side of a card; two of them make one gap.
@@ -1321,26 +1345,53 @@ mod tests {
     #[test]
     fn the_chooser_fits_its_columns_to_the_pane() {
         // Every column at the widest, one in the smallest pane, never none.
-        assert_eq!(new_tab_columns(NEW_TAB_MAX_WIDTH), NEW_TAB_MAX_COLUMNS);
+        let many = crate::panes::PaneKind::OPENABLE.len();
+        assert_eq!(new_tab_columns(NEW_TAB_MAX_WIDTH, many), NEW_TAB_MAX_COLUMNS);
         let smallest = crate::panes::MIN_PANE_WIDTH - GAP - 2. * CARD_BORDER - 2. * NEW_TAB_PADDING;
-        assert_eq!(new_tab_columns(smallest), 1);
-        assert_eq!(new_tab_columns(0.), 1);
-        assert_eq!(new_tab_columns(f32::NAN), 1);
-        assert_eq!(new_tab_columns(10_000.), NEW_TAB_MAX_COLUMNS);
-        // With more than one column, every tile keeps its minimum width.
-        for step in 0..=200 {
-            let width = step as f32 * 5.;
-            let columns = new_tab_columns(width);
-            assert!((1..=NEW_TAB_MAX_COLUMNS).contains(&columns));
-            if columns > 1 {
-                let tile = (width - (columns - 1) as f32 * NEW_TAB_TILE_GAP) / columns as f32;
-                assert!(tile >= NEW_TAB_TILE_MIN_WIDTH, "{width}: {columns} of {tile}");
+        assert_eq!(new_tab_columns(smallest, many), 1);
+        assert_eq!(new_tab_columns(0., many), 1);
+        assert_eq!(new_tab_columns(f32::NAN, many), 1);
+        assert_eq!(new_tab_columns(10_000., many), NEW_TAB_MAX_COLUMNS);
+        for tiles in 0..=many {
+            for step in 0..=200 {
+                let width = step as f32 * 5.;
+                let fit = new_tab_columns(width, many);
+                let columns = new_tab_columns(width, tiles);
+                assert!((1..=fit).contains(&columns), "{width}: {columns} of {fit}");
+                // With more than one column, every tile keeps its minimum
+                // width.
+                if columns > 1 {
+                    let tile = (width - (columns - 1) as f32 * NEW_TAB_TILE_GAP) / columns as f32;
+                    assert!(tile >= NEW_TAB_TILE_MIN_WIDTH, "{width}: {columns} of {tile}");
+                }
+                // Balancing never costs a row.
+                assert_eq!(tiles.div_ceil(columns), tiles.div_ceil(fit), "{width}: {tiles}");
             }
         }
         // A tile's icon row fits inside its padding, and its corners inside
         // the pane card's.
         assert!(NEW_TAB_ICON_SIZE + 2. * NEW_TAB_TILE_PADDING < NEW_TAB_TILE_MIN_WIDTH);
         assert!(NEW_TAB_TILE_RADIUS <= CARD_RADIUS);
+        // A sketch's chip is quieter than a tile.
+        assert!(NEW_TAB_CHIP_ICON_SIZE < NEW_TAB_ICON_SIZE);
+        assert!(NEW_TAB_CHIP_PADDING_X < NEW_TAB_TILE_PADDING);
+        assert!(NEW_TAB_GROUP_GAP > NEW_TAB_HEADING_GAP);
+    }
+
+    #[test]
+    fn the_chooser_balances_its_rows() {
+        // Three tiles side by side, four as two rows of two, where three fit.
+        let wide = NEW_TAB_MAX_WIDTH;
+        for (tiles, columns) in [(1, 1), (2, 2), (3, 3), (4, 2), (5, 3), (6, 3), (7, 3), (9, 3)] {
+            assert_eq!(new_tab_columns(wide, tiles), columns, "{tiles} tiles");
+        }
+        // Where two fit.
+        let two = 2. * NEW_TAB_TILE_MIN_WIDTH + NEW_TAB_TILE_GAP;
+        for (tiles, columns) in [(1, 1), (2, 2), (3, 2), (4, 2), (9, 2)] {
+            assert_eq!(new_tab_columns(two, tiles), columns, "{tiles} tiles");
+        }
+        // No tiles at all is still a grid of one column.
+        assert_eq!(new_tab_columns(wide, 0), 1);
     }
 
     #[test]

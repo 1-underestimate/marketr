@@ -1,13 +1,15 @@
 //! Pane bodies.
 //!
 //! Most kinds are placeholders: each only sketches the layout the real
-//! feature will have and names it. Notes and Preview are real viewers for
-//! the file opened in the tree. Nothing here talks to the network.
+//! feature will have, names it and marks itself a sketch. Notes and Preview
+//! are real viewers for the file opened in the tree. Nothing here talks to
+//! the network.
 
 use gpui_kit::component::{
     ActiveTheme as _, Icon, Sizable as _,
     button::Button,
     h_flex,
+    tag::Tag,
     v_flex,
 };
 use gpui_kit::*;
@@ -75,10 +77,38 @@ pub fn page() -> Div {
     v_flex().size_full().p_4().gap_3().overflow_hidden()
 }
 
+/// A title and a line under it. A view's own heading is `view_heading`.
 pub fn heading(title: &'static str, hint: &'static str, cx: &App) -> Div {
+    marked_heading(title, None, hint, cx)
+}
+
+/// The heading of the view `kind`: its title, with the sketch mark while the
+/// view is not built.
+fn view_heading(kind: PaneKind, hint: &'static str, cx: &App) -> Div {
+    let mark = (!kind.is_built()).then(sketch_mark);
+    marked_heading(kind.title(), mark, hint, cx)
+}
+
+/// Says that a view is only a sketch: a small outlined pill.
+fn sketch_mark() -> Tag {
+    Tag::secondary()
+        .outline()
+        .flex_none()
+        .rounded(px(ui::PILL_RADIUS))
+        .px(px(ui::SKETCH_MARK_PADDING_X))
+        .py(px(ui::SKETCH_MARK_PADDING_Y))
+        .child("Sketch")
+}
+
+fn marked_heading(title: &'static str, mark: Option<Tag>, hint: &'static str, cx: &App) -> Div {
     v_flex()
         .gap_1()
-        .child(div().text_lg().font_weight(FontWeight::SEMIBOLD).child(title))
+        .child(
+            h_flex()
+                .gap(px(ui::SKETCH_MARK_GAP))
+                .child(div().text_lg().font_weight(FontWeight::SEMIBOLD).child(title))
+                .children(mark),
+        )
         .child(
             div()
                 .text_xs()
@@ -197,7 +227,7 @@ fn notes(state: ViewState, cx: &App) -> AnyElement {
             .child(div().text_sm().child(text))
     };
     page()
-        .child(heading("Notes", "No note is open in this tab", cx))
+        .child(view_heading(PaneKind::Notes, "No note is open in this tab", cx))
         .child(
             v_flex()
                 .gap_2()
@@ -215,8 +245,8 @@ fn notes(state: ViewState, cx: &App) -> AnyElement {
 fn preview(opened: Option<&OpenedFile>, cx: &App) -> AnyElement {
     let Some(file) = opened else {
         return page()
-            .child(heading(
-                "Preview",
+            .child(view_heading(
+                PaneKind::Preview,
                 "Open an image, video or other file from the tree to see it here",
                 cx,
             ))
@@ -301,8 +331,8 @@ fn storyboard(cx: &App) -> AnyElement {
             .child(panel(from + 2))
     };
     page()
-        .child(heading(
-            "Storyboard",
+        .child(view_heading(
+            PaneKind::Storyboard,
             "Whiteboard with storyboard and photography templates",
             cx,
         ))
@@ -326,8 +356,8 @@ fn browser(cx: &App) -> AnyElement {
 
 fn social(cx: &App) -> AnyElement {
     page()
-        .child(heading(
-            "SNS Columns",
+        .child(view_heading(
+            PaneKind::Social,
             "One column per account, side by side",
             cx,
         ))
@@ -354,8 +384,8 @@ fn social(cx: &App) -> AnyElement {
 fn analytics(cx: &App) -> AnyElement {
     let card = |label: &'static str| slot(label, cx).flex_1().h(px(64.));
     page()
-        .child(heading(
-            "Analytics",
+        .child(view_heading(
+            PaneKind::Analytics,
             "All platforms combined, with audience and flow",
             cx,
         ))
@@ -388,8 +418,8 @@ fn assets(cx: &App) -> AnyElement {
         row
     };
     page()
-        .child(heading(
-            "Asset Library",
+        .child(view_heading(
+            PaneKind::Assets,
             "Images and videos with thumbnails and tags",
             cx,
         ))
@@ -445,8 +475,8 @@ fn calendar(cx: &App) -> AnyElement {
         grid = grid.child(row);
     }
     page()
-        .child(heading(
-            "Content Calendar",
+        .child(view_heading(
+            PaneKind::Calendar,
             "Month view of posts and their results",
             cx,
         ))
@@ -457,8 +487,8 @@ fn calendar(cx: &App) -> AnyElement {
 
 fn post_editor(cx: &App) -> AnyElement {
     page()
-        .child(heading(
-            "Post Draft",
+        .child(view_heading(
+            PaneKind::PostEditor,
             "One draft with a variant per platform",
             cx,
         ))
@@ -581,8 +611,8 @@ pub fn render_panel(panel: &PanelSpec, cx: &App) -> AnyElement {
 fn converter(cx: &App) -> AnyElement {
     let preset = |label: &'static str| slot(label, cx).px_3().h(px(28.)).rounded_full();
     page()
-        .child(heading(
-            "Convert / Compress",
+        .child(view_heading(
+            PaneKind::Converter,
             "Shrink or convert local files for each destination",
             cx,
         ))
