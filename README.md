@@ -29,7 +29,7 @@ Zed のように軽く、Obsidian 互換の Markdown メモ、ホワイトボー
 
 ## 今の状態
 
-GPUI（GPUI Kit 経由）のネイティブアプリ。殻、ファイルツリー、メモ、ブラウザ、SNS の列、メディアの表示、Storyboard（自前の描く板とテキスト欄）が動く。ボードへのクリップと、構造化した脚本・絵コンテはまだ無い（2026-12-02、v0.3.30-beta）。
+GPUI（GPUI Kit 経由）のネイティブアプリ。殻、ファイルツリー、メモ、ブラウザ、SNS の列、メディアの表示、Storyboard（自前の描く板とテキスト欄）が動く。ボードへのクリップと、構造化した脚本・絵コンテはまだ無い（2026-12-02、v0.3.30-beta。これからの方向と作り方は `docs/map/README.md`）。
 
 | 部分 | 状態 |
 | --- | --- |
@@ -262,4 +262,4 @@ claude
 
 ## バージョンと push
 
-リモートは `1-underestimate/marketr`（private）。push するたびに、ルートの `Cargo.toml` の `[workspace.package] version` を上げ、同じ番号のタグ（例 `v0.3.30-beta`）を付ける。push は確認なしで行う。番号はステータスバーにも出る。
+リモートは `1-underestimate/marketr`（private）。push するたびに、ルートの `Cargo.toml` の `[workspace.package] version` を上げ、同じ番号のタグ（例 `v0.3.31-beta`）を付ける。push は確認なしで行う。番号はステータスバーにも出る。

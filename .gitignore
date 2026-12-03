@@ -58,3 +58,6 @@ Dummy-project/**
 
 # Stand-in media for the site's gallery (other companies' videos, to look at the layout only). Never commit.
 site/assets/gallery/
+# Worktrees of parallel lanes, and each lane's working folder (docs/map/build.md)
+.worktrees/
+.lane/

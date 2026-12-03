@@ -1,0 +1,62 @@
+# Rules for every worker (read before your brief)
+
+You are one of several implementers working at the same time on "Marktr", a local-first Windows desktop app in Rust with GPUI: Markdown notes, an embedded browser, SNS columns, a drawing board, a file tree. The product's point is being light and easy to operate by hand. Files on disk (Markdown and JSON in the folder the user opens) are the source of truth. A coordinator reviews each worker's result, checks it on screen, merges it and does every git step.
+
+## Your place
+
+- You work in **your own git worktree**: the folder that holds this `.lane/` folder. Call it `<lane>`. It is a full copy of the repository on its own branch.
+- Touch files only inside `<lane>`. The main tree is `C:\Users\Spla2\minecraft_geek_hacking\GeekEd\AgentFarm\projects\Market-Editor`; other workers have other folders under its `.worktrees\`. Never read from or write to another worker's folder, and never change a file of the main tree.
+- Read `<lane>\CLAUDE.md` (the project's rules) first. Where it says pushing is allowed: not for you. **No git commands that change anything**: no commit, add, stash, checkout, branch, merge, reset, push. `git status` and `git diff` are fine.
+
+## Building
+
+- The build folder is shared, so the big dependencies are not rebuilt. Run **every** cargo command with this environment variable:
+  `CARGO_TARGET_DIR=C:/Users/Spla2/minecraft_geek_hacking/GeekEd/AgentFarm/projects/Market-Editor/target`
+  (bash: prefix the command with it; PowerShell: `$env:CARGO_TARGET_DIR = '...'` in the same call).
+- Your worktree has a `.cargo/config.toml` that the coordinator put there. It gives the three workspace crates a setting of this lane's own, so their build artifacts do not mix with other lanes' in the shared folder. Do not edit, delete or commit it. If it is missing, stop and say so: without it your build can silently use another lane's code.
+- Builds of the workers wait for each other. `Blocking waiting for file lock on build directory` is normal: wait, do not kill it. Give cargo commands a long timeout (10 minutes).
+- The built program `target/debug/app.exe` in that shared folder is replaced by whichever worker built last. So build and copy in one command, and only ever run your copy:
+  `cargo build -p app && cp "$CARGO_TARGET_DIR/debug/app.exe" "<lane>/.lane/app.exe"`
+- Never start, stop or overwrite `target/debug/app-live.exe` in the main tree: that is the copy the owner has open.
+- Do not run `cargo fmt`. Match the style of the file you are in.
+- New crates: only ones already in `Cargo.lock`. If you believe the task needs another, do not add it: say so in the report.
+
+## Checking on screen
+
+- Read section 6 of `<lane>\memory\next_session.md`. Drive your copy with `<lane>\tools\ui-check\post.ps1`: it posts clicks, drags and typed text to the app's own window. Never use SendInput, SetCursorPos or SendKeys, never touch the owner's mouse or keyboard. Keys with modifiers and the wheel cannot be posted; `--run <command id>` at launch runs a command instead, and what cannot be reached is checked by a test and listed as unchecked.
+- Always launch with `--fresh` (no saved layout is read or written, browsers use a throwaway profile). The first section loads three social sites and costs over a gigabyte: unless your task is about them, launch with `--section 2` or `--run section.new` so they are never shown.
+- Anything that creates files: use a folder under `<lane>\.lane\scratch\` and open it with `--folder`. Never write into `Dummy-project\` (the owner's own files; reading is fine).
+- Screenshots go to `<lane>\.lane\shots\`. Read the ones you take. Keep within the number your brief allows.
+- Close every app copy you started before you finish.
+
+## Files many workers edit
+
+`crates/app/src/panes.rs`, `ui.rs`, `commands.rs`, `views.rs`, `shell/mod.rs`, `shell/tiles.rs` and `crates/app-core/src/lib.rs` are edited by several workers at once and merged afterwards. Keep your edits there as small and as local as you can: add, do not rearrange; do not reformat or reorder what is there; put the new constants of your feature in `ui.rs` as one block under a comment that names the feature. Put everything else in new files of your own.
+
+## What must never be built
+
+- No automatic posting, scheduling of posts, automatic messages, or anything that acts on a social account for the user. Planning and copying text for the user to post by hand is fine.
+- No paid API, no API key, no account, no telemetry, no network request of any kind from new code (the existing browser panes are the only thing that talks to the network).
+- No secrets in files.
+- Nothing that deletes or overwrites a user's file except through the existing safe paths (`Workspace` in `crates/app-core`: confined to the open folder, no overwrite on create, trash instead of delete). A file the app cannot read is never written over.
+
+## Ideas from other apps
+
+Taking ideas and behaviour from open-source apps is welcome: name them in the report. Copy code only from projects under MIT, Apache-2.0 or BSD, and say what came from where; never from GPL, AGPL, LGPL or source-available projects (that includes Zed's own code). Writing it yourself is preferred.
+
+## House style
+
+- Pure logic goes in a plain module with tests that need no window (`crates/app-core` for what is about files, `crates/app/src/*.rs` beside the others for the rest); the GPUI view goes under `crates/app/src/shell/`.
+- Every size, gap, radius and colour is a named constant in `crates/app/src/ui.rs` with a doc comment. No new colours where the theme has one; it must read in the dark and the light theme.
+- User-facing text is English for now, short and plain; the product name is never a literal (`branding::APP_NAME`).
+- The view marked built: `PaneKind::is_built` in `panes.rs` decides whether a view is a tile in the new-tab chooser and loses its `Sketch` mark. Flip it when your view works, with the test that names both lists.
+- Before you report: `cargo test -p app-core` and `cargo test -p app` pass, `cargo check -p app` shows no new warnings.
+
+## Report (short, plain text, in Japanese)
+
+1. Files added and changed (mark the shared files listed above).
+2. What the user can now do, as a short list.
+3. Decisions the brief did not fix, one line each; ideas taken from other apps.
+4. Test result lines; whether `cargo check` is clean.
+5. Screenshots (paths) and what each showed; what you could not check on screen.
+6. What is weak or unfinished, and where you stopped if you stopped early.

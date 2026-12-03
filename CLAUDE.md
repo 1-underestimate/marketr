@@ -8,6 +8,7 @@
 
 - 必読: [REQUIREMENTS.md](REQUIREMENTS.md)（コンセプト、MVP、やらないこと、技術スタック、データ設計、マイルストーン）。
 - 調査の根拠: `docs/research/` の調査メモ。6機能の構想の検討とプラン案は `docs/research/2026-11-28_idea_review.md`。
+- **地図**: `docs/map/README.md`（どこへ向かうか、何を基準に選ぶか、どう作るか。作業の種類ごとの読む順番が最初にある）。画面を触るなら `docs/map/design.md`、コードを書くなら `docs/map/build.md`、何を作るかは `docs/map/features.md`、そのまま実行できる指示書は `docs/map/briefs/`。
 - 決めたこと: `memory/decisions.md`。判断したら日付と理由を追記する。
 - 前のセッションからの引き継ぎ: `memory/next_session.md`（返事待ちのこと、次の候補、作業のしかた）。続きを始めるときに読み、状況が変わったら書き直す。
 
