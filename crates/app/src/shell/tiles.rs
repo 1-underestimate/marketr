@@ -279,6 +279,8 @@ impl Shell {
             PaneKind::Notes if self.notes_graph => Some(self.render_graph(section, id, cx)),
             PaneKind::Notes => self.note_view(section, id),
             PaneKind::Storyboard => Some(self.render_storyboard(section, id, cx)),
+            PaneKind::PostEditor => Some(self.render_post_draft(section, id, cx)),
+            PaneKind::Calendar => Some(self.render_calendar(section, id, cx)),
             // A video, a sound or a PDF plays in the pane.
             PaneKind::Preview => self.media_view(section, id, cx),
             _ => None,

@@ -105,7 +105,8 @@ impl Shell {
                             .text_xs()
                             .child(format!("{} · {panes}", section.name)),
                     )
-                    .children(opened),
+                    .children(opened)
+                    .children(self.render_posts_notice(cx)),
             )
             .right(
                 h_flex()

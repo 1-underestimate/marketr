@@ -24,6 +24,9 @@ futures = "0.3.34"
 # The user's UTC offset when a page is clipped, so a clip is dated by the
 # local clock. Already in the graph through GPUI; MIT OR Apache-2.0.
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
+# The day of a post, as the date picker of gpui-kit takes and gives it.
+# Already in the graph through gpui-kit; MIT OR Unlicense.
+jiff = "1.0.3"
 
 [target.'cfg(windows)'.dependencies]
 # The embedded browser (WebView2) of Browser panes; this workspace.

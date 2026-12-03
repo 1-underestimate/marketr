@@ -198,6 +198,7 @@ dependencies = [
  "dirs 6.0.0",
  "futures",
  "gpui-kit",
+ "jiff",
  "serde",
  "serde_json",
  "tempfile",
@@ -215,6 +216,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "trash",
+ "unicode-segmentation",
  "windows-sys 0.61.2",
 ]
 

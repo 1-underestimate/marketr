@@ -17,6 +17,9 @@ serde = "1.0.229"
 serde_json = { version = "1.0.154", features = ["raw_value"] }
 thiserror = "2.0.21"
 trash = "5.4.0"
+# Counting a post's characters as a reader sees them (grapheme clusters).
+# Already in the graph through GPUI; MIT OR Apache-2.0.
+unicode-segmentation = "1.13.3"
 
 [target.'cfg(windows)'.dependencies]
 # Already in the graph through notify/ignore: atomic no-replace rename, on-disk

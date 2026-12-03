@@ -443,6 +443,80 @@ pub const STORYBOARD_BOARD_SHARE: f32 = 2. / 3.;
 /// What a drag on the gap leaves the board and the text.
 pub const STORYBOARD_PART_MIN: f32 = 120.;
 
+// Post Draft and Content Calendar: the list of posts beside the editor, and
+// the month grid with its chips.
+/// Width of the list of posts beside the editor.
+pub const POST_LIST_WIDTH: f32 = 248.;
+/// Narrowest a Post Draft pane shows the list beside the editor; below, it
+/// shows one of them with a way back.
+pub const POST_DRAFT_SIDE_MIN_WIDTH: f32 = 600.;
+/// Around the list and the editor, and between their parts.
+pub const POST_PADDING: f32 = 12.;
+pub const POST_GAP: f32 = 10.;
+/// A row of the list.
+pub const POST_ROW_HEIGHT: f32 = 30.;
+pub const POST_ROW_PADDING_X: f32 = 8.;
+/// The dot that shows a post's status, in the list and on a chip.
+pub const POST_STATUS_DOT: f32 = 8.;
+/// Widest the editor gets in a wide pane.
+pub const POST_EDITOR_MAX_WIDTH: f32 = 760.;
+/// The title field's text.
+pub const POST_TITLE_TEXT_SIZE: f32 = 16.;
+/// Width of the date field.
+pub const POST_DATE_WIDTH: f32 = 150.;
+/// Least height of a post's text.
+pub const POST_TEXT_MIN_HEIGHT: f32 = 120.;
+/// The text of a post, a little larger than the interface.
+pub const POST_TEXT_SIZE: f32 = 14.;
+/// A site's mark on a platform switch, a text tab or a chip.
+pub const POST_MARK_SIZE: f32 = 12.;
+/// Opacity of a platform's mark while it is switched off.
+pub const POST_MARK_OFF_OPACITY: f32 = 0.45;
+/// Height of a platform switch and of a text tab.
+pub const POST_TOGGLE_HEIGHT: f32 = 24.;
+/// Fill of a platform switch that is on, from the accent colour.
+pub const POST_PLATFORM_ON_ALPHA: f32 = 0.12;
+/// The dot on a text tab whose text is over a limit.
+pub const POST_OVER_DOT: f32 = 6.;
+/// Fill of the band that says a post and its file disagree, from the
+/// warning colour.
+pub const POST_TROUBLE_ALPHA: f32 = 0.18;
+/// Widest the line of an empty Post Draft pane gets.
+pub const POST_EMPTY_MAX_WIDTH: f32 = 372.;
+/// Fill behind a chip, from its status colour.
+pub const POST_CHIP_FILL_ALPHA: f32 = 0.16;
+/// How long a note in the status bar stays, in milliseconds.
+pub const POST_NOTICE_MS: u64 = 4_000;
+/// Narrowest a Content Calendar pane keeps the undated posts beside the
+/// grid; below, they go under it.
+pub const CALENDAR_SIDE_MIN_WIDTH: f32 = 620.;
+/// Width of the undated posts beside the grid, and their height under it.
+pub const CALENDAR_NO_DATE_WIDTH: f32 = 160.;
+pub const CALENDAR_NO_DATE_HEIGHT: f32 = 92.;
+/// Between the days of the grid, and their corners.
+pub const CALENDAR_CELL_GAP: f32 = 4.;
+pub const CALENDAR_CELL_RADIUS: f32 = 8.;
+pub const CALENDAR_CELL_PADDING: f32 = 4.;
+/// The day's number, and the disc that marks today.
+pub const CALENDAR_DAY_NUMBER_HEIGHT: f32 = 20.;
+pub const CALENDAR_TODAY_SIZE: f32 = 20.;
+/// Opacity of the days of the months around the shown one.
+pub const CALENDAR_OTHER_MONTH_OPACITY: f32 = 0.45;
+/// A chip: its height, its row with the gap under it, its corners and its
+/// side padding.
+pub const CALENDAR_CHIP_HEIGHT: f32 = 20.;
+pub const CALENDAR_CHIP_ROW: f32 = 22.;
+pub const CALENDAR_CHIP_RADIUS: f32 = 5.;
+pub const CALENDAR_CHIP_PADDING_X: f32 = 5.;
+/// A day with less room than this shows dots instead of chips.
+pub const CALENDAR_CHIP_MIN_WIDTH: f32 = 48.;
+/// A chip narrower than this leaves out the marks of its platforms, so its
+/// title has the room.
+pub const CALENDAR_CHIP_MARKS_MIN_WIDTH: f32 = 110.;
+/// Most dots a day shows; the rest is a count. The size of a dot.
+pub const CALENDAR_MAX_DOTS: usize = 3;
+pub const CALENDAR_DOT: f32 = 10.;
+
 // The mark on a view that is still a sketch: a pill right of its title.
 /// Between the title and the mark.
 pub const SKETCH_MARK_GAP: f32 = 8.;

@@ -7,6 +7,8 @@
 //! `nav_rail`, `sidebar` (the card around the file tree), `section_row`,
 //! `tiles` (pane cards, tabs, drag and drop), `new_tab` (the chooser in an
 //! empty tab), `storyboard` (Storyboard panes; their board is `board`),
+//! `post_draft` and `calendar` (Post Draft and Content Calendar panes, over
+//! the folder's posts in `posts`; an open post is `post_doc`),
 //! `dock_view` (bottom and right docks). `file_tree` is a view
 //! of its own: the open folder, listed from app-core. `actions` binds keys
 //! and builds the menus from the command registry; `overlays` holds the
@@ -17,6 +19,7 @@
 mod actions;
 mod board;
 mod browser;
+mod calendar;
 mod chrome;
 mod developer;
 mod dock_view;
@@ -28,6 +31,9 @@ mod nav_rail;
 mod new_tab;
 mod notes;
 mod overlays;
+mod post_doc;
+mod post_draft;
+mod posts;
 mod saving;
 mod section_row;
 mod settings;
@@ -105,6 +111,8 @@ pub struct Shell {
     notes: notes::Notes,
     /// The boards and texts of Storyboard panes.
     storyboards: storyboard::Storyboards,
+    /// The folder's posts, and the Post Draft and Content Calendar panes.
+    posts: posts::Posts,
     /// The embedded browsers of Browser and SNS Columns panes.
     web: browser::Web,
     /// The SNS columns: which sites, in what order; saved.
@@ -194,14 +202,17 @@ impl Shell {
                     FileTreeEvent::OpenFile(path) => shell.open_file(path.to_string(), window, cx),
                     FileTreeEvent::Renamed { from, to } => {
                         shell.notes_renamed(&from.to_string(), &to.to_string(), cx);
+                        shell.posts_renamed(&from.to_string(), &to.to_string(), cx);
                         shell.index.update(cx, |index, cx| index.renamed(from, to, cx));
                     }
                     FileTreeEvent::Trashed(path) => {
                         shell.notes_trashed(&path.to_string(), cx);
+                        shell.posts_trashed(&path.to_string(), cx);
                         shell.index.update(cx, |index, cx| index.removed(path, cx));
                     }
                     FileTreeEvent::DiskChanged => {
                         shell.index.update(cx, |index, cx| index.reload_soon(cx));
+                        shell.posts_disk_changed(cx);
                     }
                     FileTreeEvent::FolderChanged => {
                         let now = shell.file_tree.read(cx).folder().map(str::to_string);
@@ -241,6 +252,7 @@ impl Shell {
         // user's files: what is unsaved is written before the app goes.
         subscriptions.push(cx.on_app_quit(|shell, cx| {
             shell.save_storyboards(cx);
+            shell.save_posts(cx);
             shell.flush_notes(cx);
             async {}
         }));
@@ -258,6 +270,7 @@ impl Shell {
             graph: None,
             notes: notes::Notes::new(open_notes),
             storyboards: storyboard::Storyboards::default(),
+            posts: posts::Posts::default(),
             web,
             social,
             social_selected: None,
@@ -682,6 +695,7 @@ impl Shell {
             self.swap_browsers(section, drag.pane, pane);
             self.swap_notes(section, drag.pane, pane);
             self.swap_storyboards(section, drag.pane, pane);
+            self.swap_posts(section, drag.pane, pane);
             cx.notify();
         }
     }
@@ -743,6 +757,7 @@ impl Render for Shell {
         self.sync_split_states(cx);
         self.sync_notes(window, cx);
         self.sync_storyboards(window, cx);
+        self.sync_posts(window, cx);
         self.sync_graph(cx);
         self.sync_browsers(window, cx);
         self.sync_strips(cx);
