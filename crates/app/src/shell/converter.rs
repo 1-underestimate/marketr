@@ -2,7 +2,8 @@
 //! where they are going, and the list of jobs it shares with the Convert
 //! Queue dock panel. The shell holds the queue; one job runs at a time on a
 //! thread of its own, as a child process, and its events come back here.
-//! What to run is `crate::convert`; running it is `crate::convert_run`.
+//! What to run is `crate::convert` (its size logic and encoder choice
+//! ported from Flect, see those files); running it is `crate::convert_run`.
 //! ffmpeg is the user's own install: nothing is downloaded.
 
 use std::path::PathBuf;
@@ -24,6 +25,7 @@ use gpui_kit::*;
 use super::Shell;
 use crate::branding::APP_NAME;
 use crate::convert::{self, Custom, EXPORTS_DIR, Format, Job, JobState, PresetId, Probe, Target};
+use crate::convert_encoder::{self, Hardware};
 use crate::convert_run::{self, Control, Event, Finish, Spec, Tools};
 use crate::docks::DockSide;
 use crate::panes::PaneKind;
@@ -69,8 +71,8 @@ pub(super) struct Converter {
     custom_format: Format,
     /// Made the first time Custom is chosen.
     fields: Option<CustomFields>,
-    /// A lower resolution the user took from a plan's suggestion.
-    cap: Option<u32>,
+    /// The GPU to encode MP4s on; `None`: the CPU, as Flect starts.
+    gpu: Option<Hardware>,
     queue: convert::Queue,
     /// The job that runs, and its switch.
     running: Option<(u64, Arc<Control>)>,
@@ -85,7 +87,7 @@ impl Default for Converter {
             preset: PresetId::Discord,
             custom_format: Format::Mp4,
             fields: None,
-            cap: None,
+            gpu: None,
             queue: convert::Queue::default(),
             running: None,
         }
@@ -214,7 +216,6 @@ impl Shell {
     /// its fields.
     fn set_convert_preset(&mut self, id: PresetId, window: &mut Window, cx: &mut Context<Self>) {
         self.converter.preset = id;
-        self.converter.cap = None;
         if id == PresetId::Custom && self.converter.fields.is_none() {
             let size = cx.new(|cx| InputState::new(window, cx).placeholder("No limit"));
             let longest = cx.new(|cx| InputState::new(window, cx).placeholder("As it is"));
@@ -250,7 +251,7 @@ impl Shell {
             custom.size_mb = convert::parse_mb(&fields.size.read(cx).value())?;
             custom.longest = convert::parse_side(&fields.longest.read(cx).value())?;
         }
-        Ok(Target::new(preset, &custom, self.converter.cap))
+        Ok(Target::new(preset, &custom))
     }
 
     /// Queues every chosen file that has a plan, then starts the queue.
@@ -290,7 +291,10 @@ impl Shell {
         if self.converter.running.is_some() {
             return;
         }
-        let Some(ffmpeg) = self.converter.tools.as_ref().and_then(|tools| tools.ffmpeg.clone()) else {
+        let Some(tools) = self.converter.tools.as_ref() else {
+            return;
+        };
+        let Some(ffmpeg) = tools.ffmpeg.clone() else {
             return;
         };
         let Some(job) = self.converter.queue.next().and_then(|id| self.converter.queue.get(id)) else {
@@ -305,8 +309,9 @@ impl Shell {
             plan: job.plan.clone(),
             folder: job.folder.clone(),
             id,
+            encoder: convert_encoder::choose(&tools.encoders, &tools.hardware, self.converter.gpu),
+            encoders: tools.encoders.clone(),
         };
-        let passes = job.plan.passes();
         let control = Arc::new(Control::default());
         let (sender, mut events) = futures::channel::mpsc::unbounded();
         let thread = std::thread::Builder::new().name("convert".into()).spawn({
@@ -323,10 +328,8 @@ impl Shell {
         self.converter.queue.set(
             id,
             JobState::Running {
-                output: None,
+                step: "Starting".to_string(),
                 done: None,
-                pass: 0,
-                passes,
             },
         );
         self.converter.running = Some((id, control));
@@ -343,33 +346,28 @@ impl Shell {
     /// What the running job `id` reported.
     fn conversion_event(&mut self, id: u64, event: Event, cx: &mut Context<Self>) {
         let queue = &mut self.converter.queue;
-        let output_now = match queue.get(id).map(|job| &job.state) {
-            Some(JobState::Running { output, .. }) => output.clone(),
-            _ => None,
+        let step_now = match queue.get(id).map(|job| &job.state) {
+            Some(JobState::Running { step, .. }) => step.clone(),
+            _ => String::new(),
         };
         match event {
-            Event::Started(output) => {
-                if let Some(JobState::Running { done, pass, passes, .. }) = queue.get(id).map(|job| job.state.clone()) {
-                    queue.set(
-                        id,
-                        JobState::Running {
-                            output: Some(output),
-                            done,
-                            pass,
-                            passes,
-                        },
-                    );
-                }
+            Event::Step(step) => {
+                queue.set(id, JobState::Running { step, done: None });
             }
-            Event::Progress { done, pass, passes } => {
-                queue.set(
-                    id,
-                    JobState::Running {
-                        output: output_now,
-                        done,
-                        pass,
-                        passes,
-                    },
+            Event::Progress(done) => {
+                queue.set(id, JobState::Running { step: step_now, done });
+            }
+            Event::HardwareFailed(hardware) => {
+                // Not used again this session (Flect's `DisableHardware`).
+                if let Some(tools) = self.converter.tools.as_mut() {
+                    tools.hardware.retain(|usable| *usable != hardware);
+                }
+                if self.converter.gpu == Some(hardware) {
+                    self.converter.gpu = None;
+                }
+                self.log_warning(
+                    format!("{} failed to encode; encoding on the CPU instead.", hardware.label()),
+                    cx,
                 );
             }
             Event::Finished(finish) => {
@@ -461,7 +459,7 @@ impl Shell {
                 Some(tools) if !self.converter.looking => {
                     column = column.child(render_ffmpeg_missing(tools, &key, cx));
                 }
-                _ => column = column.child(note("Looking for ffmpeg...", cx)),
+                _ => column = column.child(note("Looking for ffmpeg and its encoders...", cx)),
             }
         }
         let primary = cx.theme().primary;
@@ -567,7 +565,6 @@ impl Shell {
             .min_w_0()
             .gap(px(ui::CONVERT_TEXT_GAP))
             .child(row_title(chosen.name.clone()));
-        let mut suggestion = None;
         match &chosen.probe {
             Probing::Waiting | Probing::Reading => {
                 text = text.child(line("Reading...".into()).text_color(muted));
@@ -582,9 +579,6 @@ impl Shell {
                         Ok(plan) => text = text.child(line(plan.describe())),
                         Err(unfit) => {
                             text = text.child(line(unfit.describe(target)).text_color(warning));
-                            if let convert::Unfit::TooSmall { try_at: Some(lower), .. } = unfit {
-                                suggestion = Some(lower);
-                            }
                         }
                     }
                 }
@@ -592,20 +586,7 @@ impl Shell {
         }
         let path = chosen.path.clone();
         let id = |what: &str| SharedString::from(format!("{key}-{what}-{}", chosen.path.display()));
-        let mut buttons = h_flex().flex_none().gap(px(ui::CONVERT_CHIP_GAP));
-        if let Some(lower) = suggestion {
-            buttons = buttons.child(
-                Button::new(id("lower"))
-                    .outline()
-                    .xsmall()
-                    .label(format!("Use {lower}p"))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.converter.cap = Some(lower);
-                        cx.notify();
-                    })),
-            );
-        }
-        buttons = buttons.child(
+        let buttons = h_flex().flex_none().gap(px(ui::CONVERT_CHIP_GAP)).child(
             Button::new(id("remove"))
                 .ghost()
                 .xsmall()
@@ -679,26 +660,15 @@ impl Shell {
                     div()
                         .text_xs()
                         .text_color(muted)
-                        .child("A size applies to MP4 and MP3; pictures and GIFs are made as well as they go."),
+                        .child("A GIF takes no size: it is made as well as it goes."),
                 );
             }
         }
 
-        if let Some(cap) = self.converter.cap {
-            group = group.child(
-                h_flex().child(
-                    Button::new(SharedString::from(format!("{key}-cap")))
-                        .ghost()
-                        .xsmall()
-                        .icon(Icon::default().path("icons/x.svg"))
-                        .label(format!("Up to {cap}p"))
-                        .tooltip("Back to the preset's own size")
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.converter.cap = None;
-                            cx.notify();
-                        })),
-                ),
-            );
+        let makes_video = convert::preset(self.converter.preset).format == Format::Mp4
+            || (self.converter.preset == PresetId::Custom && self.converter.custom_format == Format::Mp4);
+        if makes_video && let Some(tools) = &self.converter.tools {
+            group = group.child(self.render_convert_encoders(key, tools, cx));
         }
 
         let target = self.convert_target(cx);
@@ -736,6 +706,51 @@ impl Shell {
             action = action.child(div().text_xs().text_color(colour).child(why));
         }
         group.child(action)
+    }
+
+    /// Where MP4s are encoded: the CPU, with the encoder this ffmpeg has,
+    /// or a GPU whose test encode passed (Flect's encoder choice).
+    fn render_convert_encoders(&self, key: &str, tools: &Tools, cx: &mut Context<Self>) -> Div {
+        let muted = cx.theme().muted_foreground;
+        let software = convert_encoder::software(&tools.encoders);
+        let mut row = h_flex()
+            .w_full()
+            .flex_wrap()
+            .gap(px(ui::CONVERT_CHIP_GAP))
+            .items_center()
+            .text_sm()
+            .child("Encode on")
+            .child(
+                choice(
+                    Button::new(SharedString::from(format!("{key}-encoder-cpu"))).xsmall(),
+                    self.converter.gpu.is_none(),
+                )
+                .label(format!("CPU ({})", software.name))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.converter.gpu = None;
+                    cx.notify();
+                })),
+            );
+        for hardware in tools.hardware.iter().copied() {
+            row = row.child(
+                choice(
+                    Button::new(SharedString::from(format!("{key}-encoder-{}", hardware.h264()))).xsmall(),
+                    self.converter.gpu == Some(hardware),
+                )
+                .label(hardware.label())
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.converter.gpu = Some(hardware);
+                    cx.notify();
+                })),
+            );
+        }
+        let mut group = v_flex().w_full().gap(px(ui::CONVERT_TEXT_GAP)).child(row);
+        if software.is_last_resort() && self.converter.gpu.is_none() {
+            group = group.child(div().text_xs().text_color(muted).child(
+                "This ffmpeg has no H.264 encoder: MP4s come out as MPEG-4 Part 2, which some sites do not play.",
+            ));
+        }
+        group
     }
 
     /// The jobs, newest last, with their progress and what each became.
@@ -800,18 +815,12 @@ impl Shell {
                 text = text.child(line(format!("Waiting · {}", job.plan.describe())).text_color(muted));
                 buttons = buttons.child(cancel());
             }
-            JobState::Running { output, done, pass, passes } => {
-                let mut words = Vec::new();
-                if *passes > 1 {
-                    words.push(format!("Pass {} of {passes}", pass + 1));
-                }
+            JobState::Running { step, done } => {
+                let mut words = vec![step.clone()];
                 if let Some(done) = done {
                     words.push(format!("{}%", (done * 100.).floor() as u32));
                 }
-                if let Some(output) = output {
-                    words.push(format!("to {}", output_rel(output)));
-                }
-                let words = if words.is_empty() { "Starting...".to_string() } else { words.join(" · ") };
+                let words = words.join(" · ");
                 text = text
                     .child(
                         Progress::new(id("progress"))
