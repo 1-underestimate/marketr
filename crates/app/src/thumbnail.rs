@@ -215,19 +215,19 @@ fn is_svg(path: &Path) -> bool {
         .is_some_and(|extension| extension.eq_ignore_ascii_case("svg"))
 }
 
-/// The thumbnail of the picture at `path`: a centred square at most `px`
-/// on a side, in BGRA as GPUI draws it. A turned photo is turned upright.
-/// Touches the disk and works the CPU: run it off the UI thread.
-pub fn decode(path: &Path, px: u32, svg: &SvgRenderer) -> Result<RgbaImage, String> {
+/// The picture at `path`, read whole within the limits above: an SVG drawn
+/// `svg_width` wide, already in BGRA (`true`); any other picture decoded
+/// and turned upright, in RGBA (`false`). A file too large, or a header
+/// that claims too many pixels, is refused before anything is decoded.
+fn read_picture(path: &Path, svg_width: u32, svg: &SvgRenderer) -> Result<(DynamicImage, bool), String> {
     let size = std::fs::metadata(path).map_err(|error| error.to_string())?.len();
     if size > MAX_FILE_BYTES {
-        return Err("too large for a thumbnail".into());
+        return Err("too large to decode".into());
     }
-    let image = if is_svg(path) {
+    if is_svg(path) {
         let bytes = std::fs::read(path).map_err(|error| error.to_string())?;
         let parsed = svg.parse_svg(&bytes).map_err(|error| error.to_string())?;
-        // As wide as the thumbnail; already in BGRA.
-        let side = gpui_kit::DevicePixels(px.max(1) as i32);
+        let side = gpui_kit::DevicePixels(svg_width.max(1) as i32);
         let drawn = svg
             .render_parsed(&parsed, gpui_kit::SvgSize::Size(gpui_kit::size(side, side)))
             .map_err(|error| error.to_string())?;
@@ -235,26 +235,60 @@ pub fn decode(path: &Path, px: u32, svg: &SvgRenderer) -> Result<RgbaImage, Stri
         let (width, height) = (i32::from(found.width) as u32, i32::from(found.height) as u32);
         let bgra = drawn.as_bytes(0).ok_or("the drawing is empty")?.to_vec();
         let buffer = RgbaImage::from_raw(width, height, bgra).ok_or("the drawing is malformed")?;
-        return Ok(square(DynamicImage::ImageRgba8(buffer), px).into_rgba8());
-    } else {
-        let reader = ImageReader::open(path)
-            .map_err(|error| error.to_string())?
-            .with_guessed_format()
-            .map_err(|error| error.to_string())?;
-        let mut decoder = reader.into_decoder().map_err(|error| error.to_string())?;
-        if decoder.total_bytes() > MAX_DECODED_BYTES {
-            return Err("too many pixels for a thumbnail".into());
-        }
-        let orientation = decoder.orientation().map_err(|error| error.to_string())?;
-        let mut image = DynamicImage::from_decoder(decoder).map_err(|error| error.to_string())?;
-        image.apply_orientation(orientation);
-        image
-    };
-    let mut thumb = square(image, px).into_rgba8();
-    for pixel in thumb.chunks_exact_mut(4) {
+        return Ok((DynamicImage::ImageRgba8(buffer), true));
+    }
+    let reader = ImageReader::open(path)
+        .map_err(|error| error.to_string())?
+        .with_guessed_format()
+        .map_err(|error| error.to_string())?;
+    let mut decoder = reader.into_decoder().map_err(|error| error.to_string())?;
+    if decoder.total_bytes() > MAX_DECODED_BYTES {
+        return Err("too many pixels to decode".into());
+    }
+    let orientation = decoder.orientation().map_err(|error| error.to_string())?;
+    let mut image = DynamicImage::from_decoder(decoder).map_err(|error| error.to_string())?;
+    image.apply_orientation(orientation);
+    Ok((image, false))
+}
+
+/// RGBA to the BGRA GPUI draws.
+fn to_bgra(image: &mut RgbaImage) {
+    for pixel in image.chunks_exact_mut(4) {
         pixel.swap(0, 2);
     }
+}
+
+/// The thumbnail of the picture at `path`: a centred square at most `px`
+/// on a side, in BGRA as GPUI draws it. A turned photo is turned upright.
+/// Touches the disk and works the CPU: run it off the UI thread.
+pub fn decode(path: &Path, px: u32, svg: &SvgRenderer) -> Result<RgbaImage, String> {
+    // An SVG as wide as the thumbnail.
+    let (image, bgra) = read_picture(path, px, svg)?;
+    let mut thumb = square(image, px).into_rgba8();
+    if !bgra {
+        to_bgra(&mut thumb);
+    }
     Ok(thumb)
+}
+
+/// The picture at `path` whole, as a board shows it: its longer side at
+/// most `max_side` (an SVG is drawn that wide), upright, in BGRA as GPUI
+/// draws it. The limits are a thumbnail's: a board's images are read on
+/// their own path, and GPUI's own loader reads and decodes any file whole,
+/// whatever its header claims. Touches the disk and works the CPU: run it
+/// off the UI thread.
+pub fn decode_whole(path: &Path, max_side: u32, svg: &SvgRenderer) -> Result<RgbaImage, String> {
+    let max_side = max_side.max(1);
+    let (image, bgra) = read_picture(path, max_side, svg)?;
+    let image = match image.width().max(image.height()) > max_side {
+        true => image.thumbnail(max_side, max_side),
+        false => image,
+    };
+    let mut whole = image.into_rgba8();
+    if !bgra {
+        to_bgra(&mut whole);
+    }
+    Ok(whole)
 }
 
 /// The centred square of `image`, shrunk to `px` on a side if it is
@@ -446,6 +480,48 @@ mod tests {
         let path = dir.path().join("huge.bmp");
         std::fs::write(&path, &bmp).unwrap();
         let error = decode(&path, 64, &svg_renderer()).unwrap_err();
-        assert_eq!(error, "too many pixels for a thumbnail");
+        assert_eq!(error, "too many pixels to decode");
+        // A board reads its images with the same limits.
+        let error = decode_whole(&path, 2048, &svg_renderer()).unwrap_err();
+        assert_eq!(error, "too many pixels to decode");
+    }
+
+    #[test]
+    fn a_board_reads_a_picture_whole_and_no_bigger_than_it_needs() {
+        let dir = tempfile::tempdir().unwrap();
+        // Wide, red on the left half and blue on the right.
+        let mut wide = RgbaImage::new(400, 100);
+        for (x, _, pixel) in wide.enumerate_pixels_mut() {
+            *pixel = if x < 200 {
+                image::Rgba([255, 0, 0, 255])
+            } else {
+                image::Rgba([0, 0, 255, 255])
+            };
+        }
+        let path = dir.path().join("wide.png");
+        wide.save(&path).unwrap();
+        // Whole, not cut to a square, in BGRA.
+        let whole = decode_whole(&path, 1000, &svg_renderer()).unwrap();
+        assert_eq!(whole.dimensions(), (400, 100));
+        assert_eq!(whole.get_pixel(10, 50).0, [0, 0, 255, 255]);
+        assert_eq!(whole.get_pixel(390, 50).0, [255, 0, 0, 255]);
+        // Shrunk to the longest side it may have, its proportions kept.
+        assert_eq!(decode_whole(&path, 100, &svg_renderer()).unwrap().dimensions(), (100, 25));
+
+        // A drawing is drawn as wide as that, at its own proportions.
+        let svg = dir.path().join("tall.svg");
+        std::fs::write(
+            &svg,
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="20"><rect width="10" height="20" fill="red"/></svg>"#,
+        )
+        .unwrap();
+        let drawn = decode_whole(&svg, 64, &svg_renderer()).unwrap();
+        assert_eq!(drawn.dimensions(), (32, 64));
+        assert_eq!(drawn.get_pixel(16, 32).0, [0, 0, 255, 255]);
+
+        let broken = dir.path().join("broken.png");
+        std::fs::write(&broken, b"not a picture").unwrap();
+        assert!(decode_whole(&broken, 64, &svg_renderer()).is_err());
+        assert!(decode_whole(&dir.path().join("missing.png"), 64, &svg_renderer()).is_err());
     }
 }

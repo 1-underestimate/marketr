@@ -18,6 +18,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::*;
 
+use super::super::paint::BoardImage;
 use super::{BoardView, BoardViewEvent, CancelName};
 use crate::board_cards;
 use crate::board_io;
@@ -301,8 +302,8 @@ impl BoardView {
             self.placing = None;
             return;
         };
-        let source = Resource::Path(root.join(&placing.path).into());
-        let Some(read) = window.use_asset::<ImageAssetLoader>(&source, cx) else {
+        // Read as the board shows it, so it is read once.
+        let Some(read) = window.use_asset::<BoardImage>(&root.join(&placing.path), cx) else {
             return;
         };
         let natural = read.ok().map(|image| {

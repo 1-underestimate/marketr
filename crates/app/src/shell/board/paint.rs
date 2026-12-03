@@ -17,6 +17,7 @@ use crate::board_cards::Face;
 use crate::board_outline::{self, Outline, Outlines};
 use crate::board_tools::{Handle, Handles, Transform};
 use crate::board_viewport::Viewport;
+use crate::thumbnail;
 use crate::ui;
 
 /// The finished items in view.
@@ -168,6 +169,26 @@ pub(super) fn paint_item(
     }
 }
 
+/// An image file of the folder as a board shows it, read off the UI thread
+/// the first time it is in view and kept by GPUI while the app runs. It is
+/// read with the Asset Library's limits and shrunk to what a board needs
+/// (`thumbnail::decode_whole`): GPUI's own `ImageAssetLoader` reads and
+/// decodes any file whole, whatever its header claims.
+pub(super) enum BoardImage {}
+
+impl Asset for BoardImage {
+    type Source = PathBuf;
+    type Output = Result<Arc<RenderImage>, SharedString>;
+
+    fn load(path: PathBuf, cx: &mut App) -> impl Future<Output = Self::Output> + Send + 'static {
+        let svg = cx.svg_renderer();
+        async move {
+            let picture = thumbnail::decode_whole(&path, ui::BOARD_IMAGE_MAX_SIDE, &svg)?;
+            Ok(Arc::new(RenderImage::new(vec![image::Frame::new(picture)])))
+        }
+    }
+}
+
 /// An image, read from its file the first time it is in view. Until it
 /// is, and when it cannot be, a quiet tile shows; one that cannot be read
 /// says its path.
@@ -181,10 +202,10 @@ fn paint_picture(
     cx: &mut App,
 ) {
     let frame = area_in_window(&picture.frame().moved(by.0, by.1), bounds, view);
-    let image = look.root.as_ref().and_then(|root| {
-        let source = Resource::Path(root.join(&picture.path).into());
-        window.use_asset::<ImageAssetLoader>(&source, cx)
-    });
+    let image = look
+        .root
+        .as_ref()
+        .and_then(|root| window.use_asset::<BoardImage>(&root.join(&picture.path), cx));
     match image {
         Some(Ok(image)) => {
             let _ = window.paint_image(frame, frame, Corners::default(), image, 0, false);

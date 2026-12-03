@@ -473,6 +473,10 @@ pub const BOARD_CARD_LEAST_TEXT: f32 = 4.;
 /// size one that cannot be read is placed at (board units).
 pub const BOARD_IMAGE_ROOM: f32 = 0.6;
 pub const BOARD_IMAGE_UNREAD: (f32, f32) = (320., 240.);
+/// The most pixels an image on a board keeps on its longer side once read:
+/// sharp at the zoom a board is worked at, and at most 16 MB each, which
+/// stay while the app runs.
+pub const BOARD_IMAGE_MAX_SIDE: u32 = 2048;
 /// The list over the board to place an image or a note from: its width
 /// and the most its rows take.
 pub const BOARD_PANEL_WIDTH: f32 = 340.;
