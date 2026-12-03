@@ -22,7 +22,7 @@ use std::time::Duration;
 
 use app_core::posts::{Day, Post, PostFile, PostStatus, count};
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _,
+    ActiveTheme as _, Disableable as _, Icon, Selectable as _, Sizable as _,
     button::{Button, ButtonVariants as _},
     calendar::Date as PickerDate,
     date_picker::{DatePicker, DatePickerEvent, DatePickerState},
@@ -673,26 +673,25 @@ impl PostDoc {
             .into_any_element()
     }
 
-    /// The four statuses, the chosen one filled.
+    /// The four statuses, the chosen one filled quietly (on, not orange:
+    /// design.md section 5).
     fn render_statuses(&self, cx: &mut Context<Self>) -> impl IntoElement {
         h_flex().flex_none().gap_1().children(PostStatus::ALL.map(|status| {
-            let button = Button::new(SharedString::from(format!("post-status-{}", status.id())))
+            Button::new(SharedString::from(format!("post-status-{}", status.id())))
+                .ghost()
                 .xsmall()
                 .label(status.label())
-                .on_click(cx.listener(move |doc, _, _, cx| doc.set_status(status, cx)));
-            if self.post.status == status {
-                button.primary()
-            } else {
-                button.ghost()
-            }
+                .selected(self.post.status == status)
+                .on_click(cx.listener(move |doc, _, _, cx| doc.set_status(status, cx)))
         }))
     }
 
-    /// A switch per platform: its mark and name, lit while chosen.
+    /// A switch per platform: its mark and name, filled quietly while
+    /// chosen (on, not orange: design.md section 5).
     fn render_platforms(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
-        let (primary, border, fg, muted, card) =
-            (theme.primary, theme.border, theme.foreground, theme.muted_foreground, ui::card(cx));
+        let (on_fill, border, fg, muted, card) =
+            (theme.secondary, theme.border, theme.foreground, theme.muted_foreground, ui::card(cx));
         h_flex()
             .flex_wrap()
             .gap_1()
@@ -712,9 +711,7 @@ impl PostDoc {
                     .cursor_pointer()
                     .map(|chip| {
                         if on {
-                            chip.border_color(primary)
-                                .bg(primary.opacity(ui::POST_PLATFORM_ON_ALPHA))
-                                .text_color(fg)
+                            chip.border_color(border).bg(on_fill).text_color(fg)
                         } else {
                             chip.border_color(border).text_color(muted)
                         }

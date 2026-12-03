@@ -474,8 +474,6 @@ pub const POST_MARK_SIZE: f32 = 12.;
 pub const POST_MARK_OFF_OPACITY: f32 = 0.45;
 /// Height of a platform switch and of a text tab.
 pub const POST_TOGGLE_HEIGHT: f32 = 24.;
-/// Fill of a platform switch that is on, from the accent colour.
-pub const POST_PLATFORM_ON_ALPHA: f32 = 0.12;
 /// The dot on a text tab whose text is over a limit.
 pub const POST_OVER_DOT: f32 = 6.;
 /// Fill of the band that says a post and its file disagree, from the

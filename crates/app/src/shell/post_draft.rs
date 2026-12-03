@@ -2,6 +2,9 @@
 //! on the right (`post_doc::PostDoc`). A narrow pane shows one of the two,
 //! with a way back to the list.
 
+use std::ops::Range;
+
+use app_core::posts::Day;
 use gpui_kit::base::ElementExt as _;
 use gpui_kit::component::{
     ActiveTheme as _, Icon, Sizable as _,
@@ -108,10 +111,10 @@ impl Shell {
             .into_any_element()
     }
 
-    /// The list of posts: a search field and New draft over the rows.
+    /// The list of posts: a search field and New draft over the rows. Only
+    /// the rows in sight are drawn.
     fn render_post_list(&self, key: (u32, u32), state: &DraftPane, alone: bool, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme();
-        let (muted, hover, selected_bg) = (theme.muted_foreground, theme.muted.opacity(0.4), theme.list_active);
+        let muted = cx.theme().muted_foreground;
         let query = state.search.read(cx).value().to_string();
         let selected = state
             .open
@@ -145,58 +148,24 @@ impl Shell {
             if found.is_empty() {
                 list_note("No post matches.", cx)
             } else {
-                let mut list = v_flex().px(px(ui::POST_PADDING / 2.)).pb(px(ui::POST_PADDING));
-                for index in found {
-                    let entry = &self.posts.entries[index];
-                    let rel = entry.path.as_str().to_string();
-                    let is_selected = selected.as_deref() == Some(rel.as_str());
-                    let title = post_plan::display_title(entry);
-                    let untitled = entry.post.title.trim().is_empty();
-                    let date = entry.post.date.map(|day| post_plan::short_date(day, today));
-                    let dot = status_colour(entry.post.status, cx);
-                    list = list.child(
-                        h_flex()
-                            .id(SharedString::from(format!("post-row-{}-{}-{rel}", key.0, key.1)))
-                            .flex_none()
-                            .h(px(ui::POST_ROW_HEIGHT))
-                            .px(px(ui::POST_ROW_PADDING_X))
-                            .gap_2()
-                            .items_center()
-                            .rounded(px(ui::ROW_RADIUS))
-                            .text_sm()
-                            .cursor_pointer()
-                            .when(is_selected, |row| row.bg(selected_bg))
-                            .when(!is_selected, |row| row.hover(move |style| style.bg(hover)))
-                            .child(
-                                div()
-                                    .flex_none()
-                                    .size(px(ui::POST_STATUS_DOT))
-                                    .rounded_full()
-                                    .bg(dot),
-                            )
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .overflow_hidden()
-                                    .whitespace_nowrap()
-                                    .text_ellipsis()
-                                    .when(untitled, |title| title.text_color(muted))
-                                    .child(title),
-                            )
-                            .children(date.map(|date| {
-                                div().flex_none().text_xs().text_color(muted).child(date)
-                            }))
-                            .on_click(cx.listener(move |this, _, window, cx| this.open_post_in(key, &rel, window, cx))),
-                    );
-                }
-                div()
-                    .id(SharedString::from(format!("post-list-{}-{}", key.0, key.1)))
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .child(list)
-                    .into_any_element()
+                let count = found.len();
+                uniform_list(
+                    SharedString::from(format!("post-list-{}-{}", key.0, key.1)),
+                    count,
+                    cx.processor(move |this, range: Range<usize>, _window, cx| {
+                        range
+                            .filter_map(|at| {
+                                let index = *found.get(at)?;
+                                this.render_post_row(key, index, selected.as_deref(), today, cx)
+                            })
+                            .collect::<Vec<_>>()
+                    }),
+                )
+                .flex_1()
+                .w_full()
+                .px(px(ui::POST_PADDING / 2.))
+                .pb(px(ui::POST_PADDING))
+                .into_any_element()
             }
         };
         v_flex()
@@ -205,6 +174,54 @@ impl Shell {
             .child(header)
             .child(rows)
             .into_any_element()
+    }
+
+    /// A row of the list: the post at `index` of the entries, its status
+    /// dot, title and day. A click opens it in the pane `key`.
+    fn render_post_row(
+        &self,
+        key: (u32, u32),
+        index: usize,
+        selected: Option<&str>,
+        today: Day,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let entry = self.posts.entries.get(index)?;
+        let theme = cx.theme();
+        let (muted, hover, selected_bg) = (theme.muted_foreground, theme.list_hover, theme.list_active);
+        let rel = entry.path.as_str().to_string();
+        let is_selected = selected == Some(rel.as_str());
+        let untitled = entry.post.title.trim().is_empty();
+        let date = entry.post.date.map(|day| post_plan::short_date(day, today));
+        let dot = status_colour(entry.post.status, cx);
+        Some(
+            h_flex()
+                .id(SharedString::from(format!("post-row-{}-{}-{rel}", key.0, key.1)))
+                .flex_none()
+                .h(px(ui::POST_ROW_HEIGHT))
+                .px(px(ui::POST_ROW_PADDING_X))
+                .gap_2()
+                .items_center()
+                .rounded(px(ui::ROW_RADIUS))
+                .text_sm()
+                .cursor_pointer()
+                .when(is_selected, |row| row.bg(selected_bg))
+                .when(!is_selected, |row| row.hover(move |style| style.bg(hover)))
+                .child(div().flex_none().size(px(ui::POST_STATUS_DOT)).rounded_full().bg(dot))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_ellipsis()
+                        .when(untitled, |title| title.text_color(muted))
+                        .child(post_plan::display_title(entry)),
+                )
+                .children(date.map(|date| div().flex_none().text_xs().text_color(muted).child(date)))
+                .on_click(cx.listener(move |this, _, window, cx| this.open_post_in(key, &rel, window, cx)))
+                .into_any_element(),
+        )
     }
 }
 

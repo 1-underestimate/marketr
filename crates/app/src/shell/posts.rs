@@ -394,8 +394,9 @@ impl Shell {
 
     /// A chip was dropped on a day (or on the undated posts): the post is
     /// planned for that day and saved. A post open in a Post Draft pane
-    /// changes there, with its unsaved changes; any other is changed on its
-    /// file, unless the file changed since it was listed.
+    /// changes there, with its unsaved changes; any other is read again and
+    /// only its `date` line is rewritten (a file that is no longer a post,
+    /// or that changes between the read and the write, is left alone).
     pub(super) fn move_post(&mut self, rel: &str, day: Option<Day>, window: &mut Window, cx: &mut Context<Self>) {
         let open = self.posts.drafts.values().find_map(|pane| {
             let open = pane.open.as_ref()?;

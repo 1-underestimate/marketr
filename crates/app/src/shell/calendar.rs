@@ -253,7 +253,7 @@ impl Shell {
             theme.border,
             theme.primary,
             theme.primary_foreground,
-            theme.muted.opacity(0.25),
+            theme.secondary,
         );
         let number = div()
             .flex_none()
