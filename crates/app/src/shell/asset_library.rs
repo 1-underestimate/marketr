@@ -869,6 +869,7 @@ impl AssetView {
             .p(px(ui::ASSET_TILE_PADDING))
             .gap(px(ui::ASSET_NAME_GAP))
             .rounded(px(ui::ASSET_TILE_RADIUS))
+            .cursor_pointer()
             .map(|tile| {
                 if selected {
                     tile.bg(selected_fill)

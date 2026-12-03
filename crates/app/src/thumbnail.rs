@@ -18,6 +18,11 @@ use image::{DynamicImage, ImageDecoder as _, ImageReader, RgbaImage};
 pub const BUDGET_BYTES: usize = 64 * 1024 * 1024;
 /// A picture bigger than this on disk gets its kind's icon instead.
 pub const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
+/// A picture whose pixels would take more than this once decoded gets its
+/// kind's icon too (about 85 megapixels in RGB). A file's header can claim
+/// far more pixels than the file holds, and only some of the decoders keep
+/// to the `image` crate's own allocation limit.
+pub const MAX_DECODED_BYTES: u64 = 256 * 1024 * 1024;
 /// Thumbnails decoded at the same time.
 pub const DECODES_AT_ONCE: usize = 2;
 /// A waiting thumbnail no tile asked for in this many frames is dropped.
@@ -237,6 +242,9 @@ pub fn decode(path: &Path, px: u32, svg: &SvgRenderer) -> Result<RgbaImage, Stri
             .with_guessed_format()
             .map_err(|error| error.to_string())?;
         let mut decoder = reader.into_decoder().map_err(|error| error.to_string())?;
+        if decoder.total_bytes() > MAX_DECODED_BYTES {
+            return Err("too many pixels for a thumbnail".into());
+        }
         let orientation = decoder.orientation().map_err(|error| error.to_string())?;
         let mut image = DynamicImage::from_decoder(decoder).map_err(|error| error.to_string())?;
         image.apply_orientation(orientation);
@@ -416,5 +424,28 @@ mod tests {
         std::fs::write(&broken, b"not a picture").unwrap();
         assert!(decode(&broken, 64, &svg_renderer()).is_err());
         assert!(decode(&dir.path().join("missing.png"), 64, &svg_renderer()).is_err());
+    }
+
+    #[test]
+    fn a_header_that_claims_huge_pixels_is_not_decoded() {
+        // A 58-byte BMP whose header says 60000 x 60000 at 24 bits: about
+        // 10 GB once decoded. It must fail before anything is allocated.
+        let mut bmp = Vec::new();
+        bmp.extend_from_slice(b"BM");
+        bmp.extend_from_slice(&58u32.to_le_bytes()); // file size
+        bmp.extend_from_slice(&0u32.to_le_bytes()); // reserved
+        bmp.extend_from_slice(&54u32.to_le_bytes()); // where the pixels start
+        bmp.extend_from_slice(&40u32.to_le_bytes()); // BITMAPINFOHEADER
+        bmp.extend_from_slice(&60_000i32.to_le_bytes()); // width
+        bmp.extend_from_slice(&60_000i32.to_le_bytes()); // height
+        bmp.extend_from_slice(&1u16.to_le_bytes()); // planes
+        bmp.extend_from_slice(&24u16.to_le_bytes()); // bits per pixel
+        bmp.extend_from_slice(&[0; 24]); // no compression, sizes, colours
+        bmp.extend_from_slice(&[0; 4]); // one pixel and padding
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("huge.bmp");
+        std::fs::write(&path, &bmp).unwrap();
+        let error = decode(&path, 64, &svg_renderer()).unwrap_err();
+        assert_eq!(error, "too many pixels for a thumbnail");
     }
 }
