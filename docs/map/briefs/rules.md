@@ -25,6 +25,8 @@ You are one of several implementers working at the same time on "Marktr", a loca
 
 - Read section 6 of `<lane>\memory\next_session.md`. Drive your copy with `<lane>\tools\ui-check\post.ps1`: it posts clicks, drags and typed text to the app's own window. Never use SendInput, SetCursorPos or SendKeys, never touch the owner's mouse or keyboard. Keys with modifiers and the wheel cannot be posted; `--run <command id>` at launch runs a command instead, and what cannot be reached is checked by a test and listed as unchecked.
 - Always launch with `--fresh` (no saved layout is read or written, browsers use a throwaway profile). The first section loads three social sites and costs over a gigabyte: unless your task is about them, launch with `--section 2` or `--run section.new` so they are never shown.
+- `--fresh` keeps its throwaway browser profile in the temp folder under one fixed name, so two app copies that show web pages at the same time (yours and another lane's) cannot both start their browsers. If your check needs a real page, give your copy a temp folder of its own for that launch: set `TEMP` and `TMP` to `<lane>/.lane/tmp` in the environment of the command that starts it.
+- Always pass `--folder`: a debug build started without it opens the owner's `Dummy-project`. `post.ps1` does not quote arguments that contain spaces, so keep the paths you pass to the app free of spaces.
 - Anything that creates files: use a folder under `<lane>\.lane\scratch\` and open it with `--folder`. Never write into `Dummy-project\` (the owner's own files; reading is fine).
 - Screenshots go to `<lane>\.lane\shots\`. Read the ones you take. Keep within the number your brief allows.
 - Close every app copy you started before you finish.
