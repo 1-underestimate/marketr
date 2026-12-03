@@ -9,7 +9,7 @@
 | 枝 | 中身 | 作り手 | 状態 |
 |---|---|---|---|
 | `fix1` | 小さい直し 11 件（`briefs/fix-1-small.md`） | Claude Opus（`main` の枠） | 作業中 |
-| `clips` | どこからでも Clip、URL の掃除、Clips の一覧 | Claude Opus | 作業中 |
+| `clips` | どこからでも Clip、URL の掃除、Clips の一覧 | Claude Opus | 取り込み済み（2026-12-03、v0.3.32-beta。複製は消してよい） |
 | `assets` | Asset Library | Claude Opus | 作業中 |
 | `posts` | Post Draft と Content Calendar | Claude Opus | 作業中 |
 | `board2` | 板の図形、大きさ変更、画像とメモのカード、複数の板 | Claude Opus | 作業中 |
@@ -20,6 +20,8 @@
 ## 2. 取り込みの順番
 
 1 度に 1 本。前の枝を取り込んで本線のテストが通ってから、次へ。
+
+実際には `clips` が先に終わったので、`fix1` より先に取り込んだ（2026-12-03）。`fix1` を取り込むときは、`shell/browser.rs` で `clips` の変更（`on_clipped`、`clip_saved`、列の見出し、新しいウィンドウ）と会う。
 
 1. `fix1`: 小さく、ほかの枝の土台になる。
 2. `clips`: ビューの種類を 1 つ足す（`panes.rs` の一覧が変わる）ので早めに。

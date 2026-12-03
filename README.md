@@ -29,7 +29,7 @@ Zed のように軽く、Obsidian 互換の Markdown メモ、ホワイトボー
 
 ## 今の状態
 
-GPUI（GPUI Kit 経由）のネイティブアプリ。殻、ファイルツリー、メモ、ブラウザ、SNS の列、メディアの表示、Storyboard（自前の描く板とテキスト欄）が動く。ボードへのクリップと、構造化した脚本・絵コンテはまだ無い（2026-12-02、v0.3.30-beta。これからの方向と作り方は `docs/map/README.md`）。
+GPUI（GPUI Kit 経由）のネイティブアプリ。殻、ファイルツリー、メモ、ブラウザ、SNS の列、メディアの表示、Storyboard（自前の描く板とテキスト欄）、クリップ（Browser と SNS の列から。一覧は Clips のビュー）が動く。ボードへのクリップと、構造化した脚本・絵コンテはまだ無い（2026-12-03、v0.3.32-beta。これからの方向と作り方は `docs/map/README.md`）。
 
 | 部分 | 状態 |
 | --- | --- |
@@ -37,7 +37,8 @@ GPUI（GPUI Kit 経由）のネイティブアプリ。殻、ファイルツリ�
 | ファイルツリー | 動く（作成、名前の変更、複製、ごみ箱、監視） |
 | メモ（Notes） | 動く（プレビューと編集、自動保存、`[[リンク]]`、逆リンク、クイックオープン、全文検索、グラフ） |
 | ブラウザ（Browser） | 動く（Windows のみ。タブあり。Clip は `clips/` にメモとして保存する） |
-| SNS の列（SNS Columns） | 動く（Windows のみ） |
+| SNS の列（SNS Columns） | 動く（Windows のみ。列の見出しに Clip） |
+| クリップの一覧（Clips） | 動く（新しい順、検索、メモとページを開く、リンクをコピー） |
 | 画像、動画、音声、PDF（Preview） | 動く（動画、音声、PDF は Windows のみ） |
 | Log パネル | 動く |
 | テーマ（オレンジの白と、オレンジの黒） | 動く（切り替えは保存される） |
@@ -98,7 +99,7 @@ cargo test -p app -p app-core -p web-pane   # 純ロジック、ディスク、�
 
 ### ナビゲーション、セクション、ペイン
 
-- 新しいタブ: `Ctrl+T`、左のナビゲーションの「+」（New Tab）、Window メニューの「New Tab」で、空のタブが 1 つ出る。中は 2 段: 上に、いま動くビュー（Notes、Storyboard、Browser、SNS Columns）のタイル（名前、1 行の説明、開くキー）。下に「Coming later」として、まだ下絵のビュー（Asset Library、Content Calendar、Post Draft、Analytics、Convert / Compress）の小さいチップ。どちらも押すとそのタブがそのビューになる。下絵のビューは、開くとタイトルの横に「Sketch」の印が出る。どれが動くかは `panes.rs` の `PaneKind::is_built` の 1 か所で決まる。空のタブがすでにあれば、新しく作らずそこへ移る。ペインが 8 枚あるとき、またはどのペインも左右にも上下にも半分にできないとき（半分が 320×220 を下回る）は、作らずに右上に知らせが出る（開いているビューは潰さない）。
+- 新しいタブ: `Ctrl+T`、左のナビゲーションの「+」（New Tab）、Window メニューの「New Tab」で、空のタブが 1 つ出る。中は 2 段: 上に、いま動くビュー（Notes、Storyboard、Browser、SNS Columns、Clips）のタイル（名前、1 行の説明、開くキー）。下に「Coming later」として、まだ下絵のビュー（Asset Library、Content Calendar、Post Draft、Analytics、Convert / Compress）の小さいチップ。どちらも押すとそのタブがそのビューになる。下絵のビューは、開くとタイトルの横に「Sketch」の印が出る。どれが動くかは `panes.rs` の `PaneKind::is_built` の 1 か所で決まる。空のタブがすでにあれば、新しく作らずそこへ移る。ペインが 8 枚あるとき、またはどのペインも左右にも上下にも半分にできないとき（半分が 320×220 を下回る）は、作らずに右上に知らせが出る（開いているビューは潰さない）。
 - 空のタブがあるセクションでビューを開くと（ナビゲーション、メニュー、`Ctrl+数字`、ツリーからファイルを開く、ほかのセクションからタブを移す）、そのビューは空のタブに入る。空のセクションは、空のタブ 1 つだけを持つ。
 - 左のナビゲーション、またはメニューからもビューを開ける。空のタブが無ければ、開くたびにフォーカス中のペインが半分に割れる（横長なら左右、縦長なら上下。その向きでは狭すぎて、もう一方の向きなら入るときは、そちらに割る）。フォーカス中のペインのビューはオレンジになる（空のタブにいる間は New Tab がオレンジ）。ナビゲーションのビューのボタンは、設定の「View buttons in the navigation rail」で消せる（消すと Files と New Tab だけになる）。
 - ナビゲーションのいちばん上のボタンで、列を広げる／たたむ。たたむとアイコンだけで、名前はポインタを載せると出る。広げると、各項目がアイコンと名前の行になる（アイコンの位置は変わらない）。View メニューの「Expand Navigation」（広げた後は「Collapse Navigation」）でも切り替えられる。
@@ -152,7 +153,7 @@ Browser、Notes、SNS Columns のペインは、タブの帯に複数のタブ�
 
 ### ブラウザ（Browser）
 
-- Browser のペインは本物のブラウザ（WebView2、Windows のみ）。アドレス欄に URL か検索語を入れる。タブにはページのタイトルが出る。Clip は、選んだ文章とページへのリンクを、開いているフォルダの `clips/` に Markdown のメモとして保存する（`clips/2026-11-29 ページのタイトル.md`。先頭の frontmatter に `type: clip`、`url`、`title`、`clipped`（現地時間）、本文に引用とリンク）。同じ名前があれば上書きせず、`… copy.md` にする。同じ内容を Markdown でクリップボードにも入れる。保存したクリップはふつうのメモなので、検索、`[[リンク]]`、グラフに出る。フォルダを開いていないときは、クリップボードに入れるだけ。http / https 以外のページは保存しない。ログインや Cookie は `%LOCALAPPDATA%\marktr\browser\profiles\main` に残る（`--fresh` の起動は一時フォルダの別プロファイルを使う）。`--browse <url>` で、起動時にその URL の Browser ペインを開く。
+- Browser のペインは本物のブラウザ（WebView2、Windows のみ）。アドレス欄に URL か検索語を入れる。タブにはページのタイトルが出る。Clip は、選んだ文章とページへのリンクを、開いているフォルダの `clips/` に Markdown のメモとして保存する（`clips/2026-11-29 ページのタイトル.md`。先頭の frontmatter に `type: clip`、`url`、`title`、`clipped`（現地時間）、本文に引用とリンク）。同じ名前があれば上書きせず、`… copy.md` にする。同じ内容を Markdown でクリップボードにも入れる。保存したクリップはふつうのメモなので、検索、`[[リンク]]`、グラフに出る。フォルダを開いていないときは、クリップボードに入れるだけ。http / https 以外のページは保存しない。クリップの詳しいことは下の「クリップと Clips のビュー」。ログインや Cookie は `%LOCALAPPDATA%\marktr\browser\profiles\main` に残る（`--fresh` の起動は一時フォルダの別プロファイルを使う）。`--browse <url>` で、起動時にその URL の Browser ペインを開く。
 
 ![Browser のペイン（--fresh --browse https://example.com/ のあと、アドレス欄に wikipedia.org と入力）](docs/screenshots/2026-11-29_shell-browser.png)
 
@@ -161,9 +162,20 @@ Browser、Notes、SNS Columns のペインは、タブの帯に複数のタブ�
 
 ### SNS の列（SNS Columns）
 
-- SNS Columns のペインは、Instagram、X、TikTok などの本物のサイトを横に並べて同時に見る（それぞれが 1 つのブラウザ。ログインと操作は自分の手で行う）。タブの帯に列がタブとして並ぶ。1 列は最低 340px で、ペインの幅に入る数だけ出る。入らない列は、タブをクリックすると出る（選んだ列から右へ、入る数だけ並ぶ）。`+` のメニューで列を足す（Instagram、X、TikTok、Threads、YouTube。6 列まで）。タブの `×` で列を閉じる。列の見出しには、戻る、再読み込み、ホーム、列を左右へ動かすボタンがある。列の並びは保存される。ペインを閉じるのは、帯の右端の `×`。ログインは Browser のペインと共通。列のタブと見出しには、そのサイトのマーク（Instagram、X、TikTok、Threads、YouTube）とサイトの色が出る。マークは Simple Icons（CC0）のもので、名前とロゴは各社の商標。配布の前に各社のブランドガイドラインを確認する。
+- SNS Columns のペインは、Instagram、X、TikTok などの本物のサイトを横に並べて同時に見る（それぞれが 1 つのブラウザ。ログインと操作は自分の手で行う）。タブの帯に列がタブとして並ぶ。1 列は最低 340px で、ペインの幅に入る数だけ出る。入らない列は、タブをクリックすると出る（選んだ列から右へ、入る数だけ並ぶ）。`+` のメニューで列を足す（Instagram、X、TikTok、Threads、YouTube。6 列まで）。タブの `×` で列を閉じる。列の見出しには、Clip、戻る、再読み込み、ホーム、列を左右へ動かすボタンがある。列のページが「新しいウィンドウで開く」リンクは、列を置き換えず、同じセクションの Browser のペインの新しいタブで開く（Browser のペインが無ければ作る）。列の並びは保存される。ペインを閉じるのは、帯の右端の `×`。ログインは Browser のペインと共通。列のタブと見出しには、そのサイトのマーク（Instagram、X、TikTok、Threads、YouTube）とサイトの色が出る。マークは Simple Icons（CC0）のもので、名前とロゴは各社の商標。配布の前に各社のブランドガイドラインを確認する。
 
 ![SNS Columns のペイン（列がタブになり、幅に入る 2 列が並ぶ）](docs/screenshots/2026-11-29_shell-sns-columns.png)
+
+### クリップと Clips のビュー
+
+- どこからでもクリップできる: Browser のツールバーの Clip、SNS の各列の見出しの Clip、コマンド「Clip Page」（`Ctrl+D`。Browser メニューとパレットにもある）。`Ctrl+D` は、Browser のペインでは表示中のタブを、SNS Columns のペインではキーボードのある列（無ければ選んでいる列）をクリップする。ほかのペインでは、ステータスバーに「クリップするページがない」と出る。ページにキーボードがあっても効く。
+- 保存できたことは、ステータスバー（5 秒）と Log パネルで知らせる。通知を出さないので、ページが静止画に替わらない。失敗は今までどおり通知。
+- 選んだ文章が 1 万字で切れたときは、知らせにそう出し、メモの引用の最後に `> [The selection was cut here.]` の行が入る。
+- 保存する前に、URL から持っていてはいけない部分を消す: `user:pass@`、トークンなどのフラグメント（`#見出し` と `#t=1m30s` は残す）、名前で決めたクエリ（`token`、`access_token`、`code`、`key`、`sig`、`session`、`password` など、大文字小文字を問わない。`X-Amz-*`、`X-Goog-*` も）、追跡用のクエリ（`utm_*`、`fbclid`、`gclid`、`igshid`）。消したときは、知らせに「The link was cleaned …」と出る。クリップボードに入れる版も同じ URL。
+- 引用の各行は、ページの文字をそのまま文字として書く: `\ [ ] < # |` の前にバックスラッシュを付けるので、ページの文章がメモに画像、リンク、HTML、`[[リンク]]`、タグ、表を足すことはない（Obsidian ではもとの文字どおりに見える）。
+- Clips のビュー（新しいタブの選ぶ画面のタイル、左のナビゲーションのいちばん下、Browser メニューの「Open Clips」。キーは無い）: 開いたフォルダの `clips/` のクリップを新しい順に並べる。行は、題、サイト、日（Today、Yesterday、Nov 29 など）、引用の最初の 2 行。上の欄で、題・サイト・引用を絞り込む（語はすべて含むもの）。行をクリックするとメモが開く。行の右のボタンで、ページを Browser で開く、リンクを Markdown でコピー。保存・名前の変更・ごみ箱に、その場でついていく。見えている行だけ描く。`clips/` の直下の `.md` だけを読み、1MB を超えるものは読まない。Clips のペインが無い間は読まない。
+- 空の画面: フォルダを開いていない（Open Folder のボタン）、クリップがまだ無い、検索に合うものが無い。
+- 人の手でまだ確かめていないこと: `Ctrl+D`（修飾キーは自動で送れない）、文章を選んでからの Clip と、1 万字で切れたときの知らせと印、SNS の列の「新しいウィンドウ」のリンク、行の「リンクをコピー」（確かめる人のクリップボードを上書きするので押していない）、名前の変更・ごみ箱への追従（テストでは確かめた）。
 
 ### 画像、動画、音声、PDF（Preview）
 
@@ -224,7 +236,7 @@ Browser、Notes、SNS Columns のペインは、タブの帯に複数のタブ�
 - 見た目（サイズ、角の丸み、隙間、色、ナビゲーションの幅、タブのグラデーション・斜線・ハイライトの強さ、ドックとパレットの大きさ）は `crates/app/src/ui.rs` の 1 か所にまとめてある。数字を変えてビルドし直すと反映される。
 - クレートは 3 つ。`crates/app` がアプリ。`crates/app-core` は GPUI を使わない基盤で、ファイルツリー、ファイルの安全な読み書き、メモのモデル（リンク、逆リンク、タグ、検索、グラフ）、クリップの保存を持つ。`crates/web-pane` は、WebView2 を GPUI のペインに埋め込むブラウザ部品。
 - 殻のコードは `crates/app/src/shell/` に分けてある（`mod.rs` が状態と並べ方、ほかは部品ごと: `chrome`、`nav_rail`、`sidebar`（ツリーのカード）、`section_row`、`tiles`、`dock_view`、`file_tree`（ファイルツリーのビュー。`mod.rs` が状態とディスクの仕事の振り分け、`render.rs` が描画）、`overlays`（パレット、About、通知。オーバーレイを開け閉めするのはここだけ）、`actions`、`saving`）。GPUI を使わない純ロジックは `panes`、`sections`、`nav`、`docks`、`commands`、`fuzzy`、`persist`、`store`、`start`、`tree_model`（ツリーの行・選択・古い結果の判定）にあり、それぞれテストがある。`tree_io` は app-core の呼び出しをまとめたもので、一時フォルダで試す。
-- あとから足した部品。`shell/` には `browser`（Browser、SNS の列、Preview の再生）、`notes`（メモのタブと編集）、`index`（メモの索引）、`graph_view`、`log_view`、`social`、`developer`、`strip_motion`（タブの出入りの動き）がある。純ロジックは `tabs`、`social`、`note_io`、`note_view`、`graph_layout`、`applog`、`developer`、`viewer`、`clip_io` で、それぞれテストがある。
+- あとから足した部品。`shell/` には `browser`（Browser、SNS の列、Preview の再生）、`notes`（メモのタブと編集）、`index`（メモの索引）、`graph_view`、`log_view`、`social`、`developer`、`strip_motion`（タブの出入りの動き）、`clips`（Clips のビュー）、`status_note`（ステータスバーの短い知らせ）がある。純ロジックは `tabs`、`social`、`note_io`、`note_view`、`graph_layout`、`applog`、`developer`、`viewer`、`clip_io`、`clip_list` で、それぞれテストがある。
 
 ### ウェブサイト（`site/`）
 
@@ -241,7 +253,7 @@ Browser、Notes、SNS Columns のペインは、タブの帯に複数のタブ�
 
 ### まだ無いもの
 
-- ボードへのクリップと、板の図形・画像。クリップの一覧の画面も無い（保存したクリップは、ファイルツリーとメモの検索から開く）。
+- ボードへのクリップと、板の図形・画像。
 - 構造化した脚本・絵コンテ（シーン、ショットなど）。いまの Storyboard は、描く板とテキスト欄だけ。
 - SQLite のインデックス。いまのメモの索引はメモリ上にあり、フォルダを開くたびにファイルから作る。
 - AI、Collab、Terminal、Convert Queue のパネルの中身。
