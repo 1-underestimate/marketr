@@ -14,7 +14,9 @@
 //! Runs the user's own ffprobe and ffmpeg for Convert / Compress.
 //!
 //! Each run is a child process of the app, given its arguments as a list
-//! (never through a shell), no console window and a priority below normal.
+//! (never through a shell), no console window and a priority below normal,
+//! and tied to the app (`crate::tied_child`): killed with it, however the
+//! app ends.
 //! What to run is decided in `crate::convert` and `crate::convert_size`;
 //! this module runs each try in a scratch folder of the job's own inside
 //! `exports/`, reports how far it is, and moves the try to keep into
@@ -25,7 +27,7 @@
 use std::collections::{HashSet, VecDeque};
 use std::io::{BufRead as _, BufReader, Read as _};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStderr, ChildStdout, Command, ExitStatus, Stdio};
+use std::process::{ChildStderr, ChildStdout, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -35,6 +37,7 @@ use app_core::{FsError, RelPath, Workspace};
 use crate::convert::{self, EXPORTS_DIR, Ending, Format, Plan, Probe, ProgressReader};
 use crate::convert_encoder::{self, Encoder, Hardware};
 use crate::developer;
+use crate::tied_child::TiedChild;
 
 /// Lines of ffmpeg's own messages kept, to show when a job fails.
 const TAIL_LINES: usize = 6;
@@ -115,7 +118,7 @@ fn command(program: &Path) -> Command {
 /// Runs a short command to its end: whether it succeeded and what it
 /// printed. Stopped after `timeout`, and `None`, as is a failure to start.
 fn run_briefly(command: &mut Command, timeout: Duration) -> Option<(bool, String)> {
-    let mut child = command.stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    let mut child = TiedChild::spawn(command.stdout(Stdio::piped()).stderr(Stdio::null())).ok()?;
     let mut stdout = child.stdout.take()?;
     let reader = std::thread::spawn(move || {
         let mut text = String::new();
@@ -149,11 +152,13 @@ fn path_text(path: &Path) -> Result<String, String> {
 /// What ffprobe says about `file`. Waits for it: call it off the UI thread.
 pub fn probe(ffprobe: &Path, file: &Path) -> Result<Probe, String> {
     let input = path_text(file)?;
-    let output = command(ffprobe)
+    let mut reading = command(ffprobe);
+    reading
         .args(convert::ffprobe_args(&input))
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .output()
+        .stderr(Stdio::piped());
+    let output = TiedChild::spawn(&mut reading)
+        .and_then(TiedChild::wait_with_output)
         .map_err(|error| format!("ffprobe did not start: {error}"))?;
     if !output.status.success() {
         let text = String::from_utf8_lossy(&output.stderr);
@@ -208,7 +213,7 @@ pub enum Finish {
 #[derive(Debug, Default)]
 pub struct Control {
     cancelled: AtomicBool,
-    child: Mutex<Option<Child>>,
+    child: Mutex<Option<TiedChild>>,
     /// The scratch folder, and its lock held open while the job runs.
     scratch: Mutex<Option<(PathBuf, Option<std::fs::File>)>>,
 }
@@ -251,10 +256,7 @@ impl Control {
         if self.is_cancelled() {
             return Ok(None);
         }
-        let mut child = command
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
+        let mut child = TiedChild::spawn(command.stdout(Stdio::piped()).stderr(Stdio::piped()))
             .map_err(|error| format!("ffmpeg did not start: {error}"))?;
         match (child.stdout.take(), child.stderr.take()) {
             (Some(stdout), Some(stderr)) => {

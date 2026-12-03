@@ -28,6 +28,7 @@ mod social;
 mod start;
 mod store;
 mod tabs;
+mod tied_child;
 mod tree_io;
 mod tree_model;
 mod ui;

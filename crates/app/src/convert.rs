@@ -13,7 +13,8 @@
 //! Convert / Compress, worked out without running anything: the presets,
 //! what ffprobe says about a file, the plan for a file and a preset, the
 //! exact ffmpeg arguments of each try, the output's name in `exports/`,
-//! ffmpeg's progress lines and the queue of jobs.
+//! ffmpeg's progress lines and the queue of jobs. What is made carries no
+//! metadata of its source (`LEAVE_BEHIND`).
 //!
 //! How a file is fitted under a size is `crate::convert_size`; which
 //! encoder makes the picture, `crate::convert_encoder`. ffmpeg is the
@@ -54,6 +55,29 @@ const JPEG_QSCALE: u32 = 3;
 /// Longest part of the source's name kept in the output's name, in
 /// characters, so the name stays well inside the 255 a name can have.
 const MAX_STEM_CHARS: usize = 120;
+
+/// What every output leaves behind of its source, since what is made here
+/// is made to be posted (not in Flect, whose compressor keeps them): the
+/// source's tags (title, place, device, dates, comments, a phone's handler
+/// names), its chapters, and ffmpeg's own name and version (`+bitexact`).
+/// Only the picture and the first sound are ever mapped, so attachments,
+/// data tracks (a phone's location track, a timecode) and subtitles stay
+/// out as well. Pictures come out without EXIF: ffmpeg's JPEG and WebP
+/// encoders write none (8.1, checked), and a JPEG loses ffmpeg's comment
+/// too (`JPEG_BITEXACT`).
+///
+/// Two things are not tags and come through on purpose. The quarter turn
+/// a phone clip is stored with is the stream's display matrix: a copied
+/// picture keeps it (ffmpeg 8.1, checked: a stream copy with these
+/// arguments still says `rotation=90`), and an encoded one is turned
+/// upright by ffmpeg before it is scaled, as is a photo turned by its EXIF
+/// orientation. The colour tags (primaries, transfer, matrix, range) are
+/// the stream's own properties: a copy keeps them and the frames carry them
+/// into an encode, so nothing here sets or clears them.
+const LEAVE_BEHIND: [&str; 6] = ["-map_metadata", "-1", "-map_chapters", "-1", "-fflags", "+bitexact"];
+/// Keeps ffmpeg's name out of a JPEG (its `Lavc` comment); the picture is
+/// the same.
+const JPEG_BITEXACT: [&str; 2] = ["-flags:v", "+bitexact"];
 
 /// What the output is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -496,7 +520,8 @@ pub fn clock(seconds: f64) -> String {
 
 /// ffprobe's arguments for `input`: JSON on its output, errors only on its
 /// error output. The name is one argument, behind `file:`, so it can never
-/// read as an option or a protocol.
+/// read as an option or a protocol. The first frame is read as well: a
+/// photo's EXIF orientation is only there, not on its stream.
 pub fn ffprobe_args(input: &str) -> Vec<String> {
     let mut args = strings(&[
         "-v",
@@ -505,6 +530,9 @@ pub fn ffprobe_args(input: &str) -> Vec<String> {
         "json",
         "-show_format",
         "-show_streams",
+        "-show_frames",
+        "-read_intervals",
+        "%+#1",
         "-i",
     ]);
     args.push(format!("file:{input}"));
@@ -519,6 +547,7 @@ pub fn parse_probe(json: &str) -> Result<Probe, String> {
         serde_json::from_str(json).map_err(|error| format!("ffprobe's answer was not JSON: {error}"))?;
     let format = &value["format"];
     let streams: &[Value] = value["streams"].as_array().map_or(&[], Vec::as_slice);
+    let frames: &[Value] = value["frames"].as_array().map_or(&[], Vec::as_slice);
     let of_kind = |kind: &'static str| streams.iter().filter(move |stream| stream["codec_type"] == kind);
     let picture = of_kind("video").find(|stream| stream["disposition"]["attached_pic"].as_i64() != Some(1));
     let sound = of_kind("audio").next();
@@ -541,7 +570,7 @@ pub fn parse_probe(json: &str) -> Result<Probe, String> {
     let video = picture.and_then(|stream| {
         let (width, height) = (stream["width"].as_u64()? as u32, stream["height"].as_u64()? as u32);
         // Stored sideways with a quarter turn: shown the other way round.
-        let (width, height) = if quarter_turn(stream) { (height, width) } else { (width, height) };
+        let (width, height) = if quarter_turn(stream, frames) { (height, width) } else { (width, height) };
         // Without a rate of its own, the container's less the sound's.
         let sound_kbps = audio.as_ref().and_then(|audio| audio.kbps).unwrap_or(0);
         let kbps = kbps(&stream["bit_rate"]).or_else(|| {
@@ -602,15 +631,27 @@ fn rational(value: &Value) -> Option<f64> {
 }
 
 /// Whether a stream is stored a quarter turn from how it shows: in its
-/// display matrix (newer ffprobe) or its `rotate` tag (older).
-fn quarter_turn(stream: &Value) -> bool {
-    let from_matrix = stream["side_data_list"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .find_map(|side| number(&side["rotation"]));
-    let rotation = from_matrix.or_else(|| number(&stream["tags"]["rotate"]));
-    rotation.is_some_and(|degrees| (degrees.round() as i64).rem_euclid(180) == 90)
+/// display matrix (newer ffprobe), its `rotate` tag (older), or, for a
+/// photo, the display matrix of its first frame (`frames`), where ffmpeg 8
+/// puts the EXIF orientation. ffmpeg turns such a picture upright before
+/// any filter of ours, so its size is planned the way it shows.
+fn quarter_turn(stream: &Value, frames: &[Value]) -> bool {
+    let rotation = |side_data: &Value| {
+        side_data
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find_map(|side| number(&side["rotation"]))
+    };
+    let first_frame = || {
+        let index = stream["index"].as_i64()?;
+        let frame = frames.iter().find(|frame| frame["stream_index"].as_i64() == Some(index))?;
+        rotation(&frame["side_data_list"])
+    };
+    let degrees = rotation(&stream["side_data_list"])
+        .or_else(|| number(&stream["tags"]["rotate"]))
+        .or_else(first_frame);
+    degrees.is_some_and(|degrees| (degrees.round() as i64).rem_euclid(180) == 90)
 }
 
 /// How the picture of an output is encoded.
@@ -975,7 +1016,8 @@ fn jpeg_qscale(quality: u32) -> u32 {
 /// `input` and `output` are absolute paths. Each is one argument, behind
 /// `file:`, so no name can read as an option or a protocol or be split.
 /// `-n`: a file that is there is never written over. `encoder` makes the
-/// picture of an MP4.
+/// picture of an MP4. Nothing of the source's metadata comes along
+/// (`LEAVE_BEHIND`).
 pub fn attempt_args(plan: &Plan, attempt: Attempt, encoder: &Encoder, input: &str, output: &str) -> Vec<String> {
     let mut args = strings(&[
         "-hide_banner",
@@ -989,6 +1031,7 @@ pub fn attempt_args(plan: &Plan, attempt: Attempt, encoder: &Encoder, input: &st
         "-i",
     ]);
     args.push(format!("file:{input}"));
+    args.extend(strings(&LEAVE_BEHIND));
     let faststart = strings(&["-movflags", "+faststart"]);
     let resized = plan.size_out.filter(|out| Some(*out) != plan.size_in);
     match attempt {
@@ -1068,6 +1111,7 @@ pub fn attempt_args(plan: &Plan, attempt: Attempt, encoder: &Encoder, input: &st
             } else {
                 args.extend(strings(&["-c:v", "mjpeg", "-q:v"]));
                 args.push(quality.map_or(JPEG_QSCALE, jpeg_qscale).to_string());
+                args.extend(strings(&JPEG_BITEXACT));
                 args.extend(strings(&["-update", "1"]));
             }
         }
@@ -1696,9 +1740,13 @@ mod tests {
         "-hide_banner", "-nostdin", "-nostats", "-loglevel", "error", "-progress", "pipe:1", "-n", "-i",
     ];
 
+    /// What follows the input in every try.
+    const STRIP: &str = "-map_metadata -1 -map_chapters -1 -fflags +bitexact";
+
     fn expected(rest: &[&str]) -> Vec<String> {
         let mut all: Vec<String> = HEAD.iter().map(|arg| arg.to_string()).collect();
         all.push(format!("file:{IN}"));
+        all.extend(STRIP.split(' ').map(str::to_string));
         all.extend(rest.iter().map(|arg| arg.to_string()));
         all
     }
@@ -1745,7 +1793,7 @@ mod tests {
         let gif = plan(&probe(CLIP), &target(PresetId::Gif)).unwrap();
         assert_eq!(
             joined(&gif, Attempt::Plain),
-            [&HEAD.join(" ")[..], "file:in -map 0:V:0 -vf fps=15,scale=640:360:flags=lanczos,split[a][b];\
+            [&HEAD.join(" ")[..], "file:in", STRIP, "-map 0:V:0 -vf fps=15,scale=640:360:flags=lanczos,split[a][b];\
              [a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle \
              -loop 0 -f gif file:out"]
             .join(" ")
@@ -1758,10 +1806,9 @@ mod tests {
         assert!(joined(&webp, attempt).ends_with("-map 0:V:0 -frames:v 1 -c:v libwebp -quality 80 -f webp file:out"));
         let jpeg = plan(&photo, &custom(Some(1.), Format::Jpeg)).unwrap();
         let smaller = Attempt::Still { quality: Some(72), size: (1280, 960) };
-        assert!(
-            joined(&jpeg, smaller)
-                .ends_with("-vf scale=1280:960 -frames:v 1 -c:v mjpeg -q:v 10 -update 1 -f image2 file:out")
-        );
+        assert!(joined(&jpeg, smaller).ends_with(
+            "-vf scale=1280:960 -frames:v 1 -c:v mjpeg -q:v 10 -flags:v +bitexact -update 1 -f image2 file:out"
+        ));
         assert_eq!((jpeg_qscale(95), jpeg_qscale(5), jpeg_qscale(100)), (3, 30, 2));
         // A clip without sound has none in the output either.
         let silent = plan(&clip(10., 1280, 720), &target(PresetId::TikTok)).unwrap();
@@ -1770,12 +1817,16 @@ mod tests {
         assert!(joined(&silent, Attempt::Encode(None)).contains(" -an "));
         assert_eq!(
             ffprobe_args("C:/a b.mp4"),
-            ["-v", "error", "-print_format", "json", "-show_format", "-show_streams", "-i", "file:C:/a b.mp4"]
+            [
+                "-v", "error", "-print_format", "json", "-show_format", "-show_streams",
+                "-show_frames", "-read_intervals", "%+#1", "-i", "file:C:/a b.mp4",
+            ]
         );
     }
 
-    #[test]
-    fn no_file_name_can_read_as_an_option() {
+    /// A plan for every kind of target, with the copies it tries and its
+    /// first encode.
+    fn every_try() -> Vec<(Plan, Attempt)> {
         let photo = probe(PHOTO);
         let mut mkv = clip(40., 1920, 1080);
         mkv.container = "matroska".into();
@@ -1789,21 +1840,138 @@ mod tests {
             (photo.clone(), target(PresetId::Webp)),
             (photo, custom(Some(1.), Format::Jpeg)),
         ];
+        let mut tries = Vec::new();
         for (source, target) in cases {
             let plan = plan(&source, &target).unwrap();
             let mut attempts = plan.stages.clone();
             attempts.extend(plan.search().next());
-            for attempt in attempts {
-                let args = attempt_args(&plan, attempt, &x264(), IN, OUT);
-                // Never written over; every name is one argument behind
-                // `file:`; the container is named, and the output is last.
-                assert!(args.contains(&"-n".to_string()), "{attempt:?}");
-                assert!(args.contains(&format!("file:{IN}")));
-                assert!(!args.iter().any(|arg| arg == IN || arg == OUT));
-                let f = args.iter().position(|arg| arg == "-f").unwrap();
-                assert_eq!(f + 3, args.len(), "{attempt:?}");
-                assert_eq!(args.last().unwrap(), &format!("file:{OUT}"));
+            tries.extend(attempts.into_iter().map(|attempt| (plan.clone(), attempt)));
+        }
+        // Both ways of copying are among them.
+        assert!(tries.iter().any(|(_, attempt)| *attempt == Attempt::Remux));
+        assert!(tries.iter().any(|(_, attempt)| *attempt == Attempt::SoundOnly));
+        tries
+    }
+
+    /// A 640x360 JPEG whose EXIF says to show it a quarter turn round:
+    /// ffprobe 8.1 with `ffprobe_args`, cut down to the fields read. The
+    /// turn is only on its first frame.
+    const SIDEWAYS_PHOTO: &str = r#"{
+        "frames": [{"media_type": "video", "stream_index": 0, "width": 640, "height": 360,
+                    "tags": {"Make": "TestMake", "Model": "TestPhone 9", "GPSInfo/GPSLatitudeRef": "N"},
+                    "side_data_list": [{"side_data_type": "3x3 displaymatrix", "rotation": -90},
+                                       {"side_data_type": "EXIF metadata", "size": 217}]}],
+        "streams": [{"index": 0, "codec_name": "mjpeg", "codec_type": "video", "width": 640, "height": 360,
+                     "avg_frame_rate": "25/1", "duration": "0.040000", "disposition": {"attached_pic": 0}}],
+        "format": {"format_name": "image2", "duration": "0.040000", "size": "18029"}
+    }"#;
+
+    /// A phone clip in H.264, stored 1920x1080 with a quarter turn, its
+    /// sound to encode (PCM), and too big for Discord as it is.
+    fn sideways_phone_clip() -> Probe {
+        let mut phone = probe(UPRIGHT);
+        phone.video.as_mut().unwrap().codec = "h264".into();
+        phone.audio.as_mut().unwrap().codec = "pcm_s16le".into();
+        phone.bytes = Some(50 * MB);
+        phone
+    }
+
+    #[test]
+    fn nothing_of_the_source_comes_along() {
+        for (plan, attempt) in every_try() {
+            let args = attempt_args(&plan, attempt, &x264(), IN, OUT);
+            let joined = args.join(" ");
+            // No tags, no chapters, no ffmpeg version: options of the
+            // output, so right after the input.
+            assert!(joined.contains(&format!("file:{IN} {STRIP} ")), "{attempt:?}: {joined}");
+            // Nothing puts a tag back.
+            assert!(!args.iter().any(|arg| arg.starts_with("-metadata")), "{joined}");
+            assert_eq!(args.iter().filter(|arg| arg.starts_with("-map_metadata")).count(), 1);
+            // Only the picture and the first sound are mapped: no
+            // attachment, data track, subtitle or cover picture comes along.
+            let maps: Vec<&str> = args
+                .windows(2)
+                .filter(|pair| pair[0] == "-map")
+                .map(|pair| pair[1].as_str())
+                .collect();
+            assert!(!maps.is_empty(), "{joined}");
+            assert!(maps.iter().all(|map| ["0:V:0", "0:a:0", "0:a:0?"].contains(map)), "{maps:?}");
+            // A JPEG without ffmpeg's comment.
+            if plan.format == Format::Jpeg {
+                assert!(joined.contains(" -c:v mjpeg -q:v 17 -flags:v +bitexact -update 1 "), "{joined}");
             }
+        }
+    }
+
+    #[test]
+    fn copies_keep_the_turn_and_the_colours() {
+        let phone = sideways_phone_clip();
+        let discord = target(PresetId::Discord);
+        let plan = plan(&phone, &discord).unwrap();
+        assert_eq!(plan.size_in, Some((1080, 1920)));
+        assert_eq!(plan.stages, [Attempt::SoundOnly]);
+        let mut light = sideways_phone_clip();
+        light.audio.as_mut().unwrap().codec = "aac".into();
+        let remux = super::plan(&light, &discord).unwrap();
+        assert_eq!(remux.stages, [Attempt::Remux]);
+        // A copied picture is the stream as it is: its display matrix (the
+        // turn) and colour tags go with it. Nothing filters, turns or
+        // retags it.
+        let changes = [
+            "-vf", "-filter", "-bsf", "-display_rotation", "-autorotate", "-noautorotate", "-color_primaries",
+            "-color_trc", "-colorspace", "-color_range", "-pix_fmt",
+        ];
+        for (plan, attempt) in [(&plan, Attempt::SoundOnly), (&remux, Attempt::Remux)] {
+            let args = attempt_args(plan, attempt, &x264(), IN, OUT);
+            assert!(args.windows(2).any(|pair| pair == ["-c:v", "copy"] || pair == ["-c", "copy"]), "{args:?}");
+            assert!(!args.iter().any(|arg| changes.iter().any(|change| arg.starts_with(change))), "{args:?}");
+        }
+        // An encode is scaled the way it shows: ffmpeg turns the picture
+        // upright first. No colour is set over the source's.
+        let smaller = Target::new(
+            preset(PresetId::Custom),
+            &Custom { size_mb: None, longest: Some(1280), format: Format::Mp4 },
+        );
+        let encode = super::plan(&phone, &smaller).unwrap();
+        let args = attempt_args(&encode, Attempt::Encode(None), &x264(), IN, OUT);
+        assert!(args.windows(2).any(|pair| pair == ["-vf", "scale=720:1280,setsar=1"]), "{args:?}");
+        let kept = &changes[3..10];
+        assert!(!args.iter().any(|arg| kept.iter().any(|change| arg.starts_with(change))), "{args:?}");
+        assert!(!args.iter().any(|arg| arg.contains("transpose") || arg.contains("setparams")), "{args:?}");
+    }
+
+    #[test]
+    fn a_sideways_photo_is_planned_the_way_it_shows() {
+        let photo = probe(SIDEWAYS_PHOTO);
+        assert_eq!(photo.video.as_ref().map(|video| (video.width, video.height)), Some((360, 640)));
+        assert!(photo.still);
+        assert_eq!(photo.facts(), "360x640 · 17.6 KB");
+        // Made smaller, it stays upright.
+        let webp = plan(&photo, &custom(Some(1.), Format::Webp)).unwrap();
+        assert_eq!(webp.size_out, Some((360, 640)));
+        let smaller = Attempt::Still { quality: Some(72), size: (180, 320) };
+        let args = attempt_args(&webp, smaller, &x264(), IN, OUT);
+        assert!(args.windows(2).any(|pair| pair == ["-vf", "scale=180:320"]), "{args:?}");
+        let fields = Custom { size_mb: None, longest: Some(320), format: Format::Jpeg };
+        let jpeg = plan(&photo, &Target::new(preset(PresetId::Custom), &fields)).unwrap();
+        assert_eq!(jpeg.size_out, Some((180, 320)));
+        // The first frame of another stream says nothing of this one.
+        let other = SIDEWAYS_PHOTO.replace(r#""stream_index": 0"#, r#""stream_index": 1"#);
+        assert_eq!(probe(&other).video.map(|video| (video.width, video.height)), Some((640, 360)));
+    }
+
+    #[test]
+    fn no_file_name_can_read_as_an_option() {
+        for (plan, attempt) in every_try() {
+            let args = attempt_args(&plan, attempt, &x264(), IN, OUT);
+            // Never written over; every name is one argument behind
+            // `file:`; the container is named, and the output is last.
+            assert!(args.contains(&"-n".to_string()), "{attempt:?}");
+            assert!(args.contains(&format!("file:{IN}")));
+            assert!(!args.iter().any(|arg| arg == IN || arg == OUT));
+            let f = args.iter().position(|arg| arg == "-f").unwrap();
+            assert_eq!(f + 3, args.len(), "{attempt:?}");
+            assert_eq!(args.last().unwrap(), &format!("file:{OUT}"));
         }
     }
 

@@ -28,6 +28,9 @@ chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 [target.'cfg(windows)'.dependencies]
 # The embedded browser (WebView2) of Browser panes; this workspace.
 web-pane = { path = "../web-pane" }
+# The Job Object that ends ffmpeg and ffprobe with the app (tied_child.rs).
+# Already in the graph through app-core, notify and others; MIT OR Apache-2.0.
+windows-sys = { version = "0.61", features = ["Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading"] }
 
 [dev-dependencies]
 # Temporary folders for the file tree's disk tests. Already in the graph
