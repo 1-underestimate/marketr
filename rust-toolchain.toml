@@ -1,0 +1,8 @@
+# The compiler every tool and every lane builds with: the one this machine
+# built with on 2026-12-03 (rustc 1.98.0 (88d9e12ae 2026-08-18)). Change it on
+# purpose, in its own commit, after checking the whole workspace builds with
+# the new one. rustup installs it on the first cargo command if it is missing.
+[toolchain]
+channel = "1.98.0"
+profile = "minimal"
+components = ["clippy", "rustfmt"]

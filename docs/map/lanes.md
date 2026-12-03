@@ -60,13 +60,15 @@
 
 地図と指示書は、どの道具・どのモデルでも使えるように書いてある。回し方は同じ。
 
-1. 複製を作り、決まりと指示書を置く（`build.md` の 5 節のコマンド）。
-2. 作業者を、その複製を作業フォルダにして、画面なしで起動する。渡す言葉は 1 行:
+1. 複製を作り、決まりと指示書を置く: `pwsh tools/lane/new.ps1 -Name <名前>`（`build.md` の 5 節）。
+2. 作業者を、その複製を作業フォルダにして、画面なしで起動する: `pwsh tools/lane/run.ps1 -Name <名前> -Tool <道具> [-Model <id>]`。その枝に生きている作業者がいれば断る。渡す言葉は決まった 1 行:
    `Read .lane/rules.md, then .lane/brief.md, and carry out the brief from start to finish. Finish with the report the rules ask for.`
-   - Grok: `grok -p "<上の 1 行>" --cwd .worktrees/<名前> --permission-mode acceptEdits`（先に `grok login`）
-   - Claude Code（別のモデルの口でも）: 作業フォルダをその複製にして、同じ 1 行。
-   - ほかの道具（opencode、codex など）も、非対話のモードで同じ 1 行。
-   - どの道具でも、cargo を呼ぶシェルに `CARGO_TARGET_DIR=<本線>/target` を渡す。
-3. 取り込む役（いちばん判断力のあるモデルを当てる）が、`build.md` の 6〜7 節で取り込む。
+   `CARGO_TARGET_DIR`（本線の `target`）と `TEMP`/`TMP`（`.lane/tmp`）は `run.ps1` が渡す。出力は `.lane/worker.log`、最後の報告は `.lane/report.md`。道具ごとに `run.ps1` が組み立てるコマンド（2026-12-03、この機械のそれぞれの `--help` から。本物の作業者ではまだ試していない。代役 `-DryRun` でだけ試した）:
+   - `-Tool claude`: `claude -p "<1 行>" --model opus --permission-mode acceptEdits --allowedTools Read,Edit,Write,Glob,Grep,Bash,PowerShell --permission-prompts none --output-format stream-json --verbose`。作業フォルダは起動した場所。`-Model` を付けなければ Opus（ワーカーは Opus）。
+   - `-Tool grok`: `grok -p "<1 行>" --cwd <複製> --always-approve --output-format plain`（先に `grok login`）。以前ここに書いていた `--permission-mode acceptEdits` は編集しか自動で通さないので、cargo を呼ぶシェルの確認に答える人がいない（見込み。試してはいない）。だから、全部の実行を通す `--always-approve`。
+   - `-Tool codex`: `codex exec -C <複製> -s workspace-write --add-dir <本線>/target -o .lane/report.md "<1 行>"`。`exec` は非対話のモードで、確認の設定を持たない（`codex exec --help`）。編集とコマンドは codex の砂場（作業フォルダと `target` だけ書ける）の中。砂場の中でアプリの画面確認まで動くかは、まだ分からない。
+   - `-Tool opencode`: `opencode run --dir <複製> --auto "<1 行>"`（`-Model` は `provider/model` の形）。最後の報告だけを分けて出す方法が無いので、`worker.log` を読む。
+   - 作業者には、従量課金になる API キー（`ANTHROPIC_API_KEY`、`OPENAI_API_KEY`、`XAI_API_KEY`）を渡さない。どの道具もサインインしたサブスクリプションで動く。
+3. 取り込む役（いちばん判断力のあるモデルを当てる）が、`build.md` の 6〜7 節で取り込む（`save.ps1` で枝に保存、`done.ps1` で片付け）。
 
 力の弱いモデルに出すときの順番: まず `fix` の束（小さく、テストで確かめられる）。次に、自分のファイルが中心の機能（`convert`、板のひな形）。共有ファイルを広く触るもの（`first-run`、`design-pass`、日本語）と、ファイルの形式や安全に関わるもの（`extract`、`fix2`）は、力のあるモデルに。取り込みは、弱いモデルに任せきりにしない。
