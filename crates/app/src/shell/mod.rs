@@ -18,6 +18,7 @@ mod actions;
 mod board;
 mod browser;
 mod chrome;
+mod converter;
 mod developer;
 mod dock_view;
 mod file_tree;
@@ -105,6 +106,8 @@ pub struct Shell {
     notes: notes::Notes,
     /// The boards and texts of Storyboard panes.
     storyboards: storyboard::Storyboards,
+    /// Convert / Compress: the chosen files and the queue of jobs.
+    converter: converter::Converter,
     /// The embedded browsers of Browser and SNS Columns panes.
     web: browser::Web,
     /// The SNS columns: which sites, in what order; saved.
@@ -240,6 +243,8 @@ impl Shell {
         // Whatever the run saves of its layout, notes and boards are the
         // user's files: what is unsaved is written before the app goes.
         subscriptions.push(cx.on_app_quit(|shell, cx| {
+            // A running conversion stops and leaves nothing half written.
+            shell.stop_conversions();
             shell.save_storyboards(cx);
             shell.flush_notes(cx);
             async {}
@@ -258,6 +263,7 @@ impl Shell {
             graph: None,
             notes: notes::Notes::new(open_notes),
             storyboards: storyboard::Storyboards::default(),
+            converter: converter::Converter::default(),
             web,
             social,
             social_selected: None,
@@ -743,6 +749,7 @@ impl Render for Shell {
         self.sync_split_states(cx);
         self.sync_notes(window, cx);
         self.sync_storyboards(window, cx);
+        self.sync_converter(cx);
         self.sync_graph(cx);
         self.sync_browsers(window, cx);
         self.sync_strips(cx);

@@ -30,10 +30,10 @@ pub struct ViewState<'a> {
 
 pub fn render(kind: PaneKind, state: ViewState, cx: &App) -> AnyElement {
     match kind {
-        // The empty tab's chooser and the storyboard act on the shell, so
-        // the shell draws them (`shell/new_tab.rs`, `shell/storyboard.rs`);
-        // this is never shown.
-        PaneKind::Welcome | PaneKind::Storyboard => div().into_any_element(),
+        // The empty tab's chooser, the storyboard and Convert / Compress
+        // act on the shell, so the shell draws them (`shell/new_tab.rs`,
+        // `shell/storyboard.rs`, `shell/converter.rs`); this is never shown.
+        PaneKind::Welcome | PaneKind::Storyboard | PaneKind::Converter => div().into_any_element(),
         PaneKind::Notes => notes(state, cx),
         PaneKind::Browser => browser(cx),
         PaneKind::Social => social(cx),
@@ -41,7 +41,6 @@ pub fn render(kind: PaneKind, state: ViewState, cx: &App) -> AnyElement {
         PaneKind::Assets => assets(cx),
         PaneKind::Calendar => calendar(cx),
         PaneKind::PostEditor => post_editor(cx),
-        PaneKind::Converter => converter(cx),
         PaneKind::Preview => preview(state.preview, cx),
     }
 }
@@ -563,39 +562,13 @@ pub fn render_panel(panel: &PanelSpec, cx: &App) -> AnyElement {
             .gap_3()
             .child(lines(4))
             .child(field("Prompt")),
-        PanelSketch::Queue => v_flex()
-            .flex_1()
-            .gap_2()
-            .child(row("Queued file and its progress"))
-            .child(row("Queued file and its progress")),
+        // Drawn by the shell; never shown.
+        PanelSketch::Built => v_flex().flex_1(),
         PanelSketch::Lines => v_flex().flex_1().child(lines(6)),
         PanelSketch::Tools => v_flex().flex_1().gap_2().child(row("External tool")),
     };
     page()
         .child(heading(panel.title, panel.hint, cx))
         .child(body.overflow_hidden())
-        .into_any_element()
-}
-
-fn converter(cx: &App) -> AnyElement {
-    let preset = |label: &'static str| slot(label, cx).px_3().h(px(28.)).rounded_full();
-    page()
-        .child(view_heading(
-            PaneKind::Converter,
-            "Shrink or convert local files for each destination",
-            cx,
-        ))
-        .child(slot("Drop files here", cx).w_full().flex_1())
-        .child(
-            h_flex()
-                .gap_2()
-                .flex_wrap()
-                .child(preset("Discord 20 MB"))
-                .child(preset("X"))
-                .child(preset("Instagram"))
-                .child(preset("TikTok"))
-                .child(preset("Custom size")),
-        )
-        .child(slot("Queue", cx).w_full().h(px(72.)))
         .into_any_element()
 }

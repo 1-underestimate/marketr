@@ -9,6 +9,8 @@ mod board_viewport;
 mod branding;
 mod clip_io;
 mod commands;
+mod convert;
+mod convert_run;
 mod developer;
 mod docks;
 mod fuzzy;

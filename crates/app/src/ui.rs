@@ -443,6 +443,40 @@ pub const STORYBOARD_BOARD_SHARE: f32 = 2. / 3.;
 /// What a drag on the gap leaves the board and the text.
 pub const STORYBOARD_PART_MIN: f32 = 120.;
 
+// Convert / Compress: the pane's files, its preset chips and Custom's
+// fields, and the job rows it shares with the Convert Queue panel.
+/// Widest the pane's column grows; wider, its rows would be hard to read.
+pub const CONVERT_MAX_WIDTH: f32 = 720.;
+/// Around the pane's column.
+pub const CONVERT_PADDING: f32 = 16.;
+/// Between the pane's groups: files, where they go, the queue.
+pub const CONVERT_GROUP_GAP: f32 = 18.;
+/// Between a group's heading and its content, and between the lines of a
+/// group.
+pub const CONVERT_LINE_GAP: f32 = 8.;
+/// Inside a file or job row.
+pub const CONVERT_ROW_PADDING: f32 = 10.;
+/// Between rows.
+pub const CONVERT_ROW_GAP: f32 = 6.;
+/// Corners of a row and of the drop area.
+pub const CONVERT_ROW_RADIUS: f32 = 10.;
+/// Between a row's icon, its text and its buttons.
+pub const CONVERT_ROW_INNER_GAP: f32 = 10.;
+/// Between the lines of text in a row.
+pub const CONVERT_TEXT_GAP: f32 = 2.;
+/// The kind icon at the start of a row.
+pub const CONVERT_ICON_SIZE: f32 = 16.;
+/// Between the preset chips, and between the buttons of a row.
+pub const CONVERT_CHIP_GAP: f32 = 6.;
+/// Custom's size and longest-side fields.
+pub const CONVERT_FIELD_WIDTH: f32 = 88.;
+/// Height of the drop area while no file is chosen.
+pub const CONVERT_DROP_HEIGHT: f32 = 112.;
+/// The accent over the pane while files are dragged onto it.
+pub const CONVERT_DROP_ALPHA: f32 = 0.08;
+/// Lines of ffmpeg's messages a failed job shows.
+pub const CONVERT_FAILED_LINES: usize = 3;
+
 // The mark on a view that is still a sketch: a pill right of its title.
 /// Between the title and the mark.
 pub const SKETCH_MARK_GAP: f32 = 8.;

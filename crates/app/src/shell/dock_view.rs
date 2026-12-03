@@ -137,6 +137,8 @@ impl Shell {
                     this.child(self.render_developer_panel(cx))
                 } else if panel.id == super::log_view::PANEL_ID {
                     this.child(self.render_log_panel(cx))
+                } else if panel.id == crate::convert::PANEL_ID {
+                    this.child(self.render_convert_queue_panel(cx))
                 } else {
                     this.child(views::render_panel(panel, cx))
                 }

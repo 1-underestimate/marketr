@@ -112,7 +112,7 @@ impl PaneKind {
             PaneKind::Assets => "Images and videos with their tags",
             PaneKind::Calendar => "Plan posts on a month view",
             PaneKind::PostEditor => "One draft with a variant per platform",
-            PaneKind::Converter => "Shrink or convert files for each site",
+            PaneKind::Converter => "Shrink a video, sound or picture to fit",
             PaneKind::Preview => "The file opened in the file tree",
         }
     }
@@ -127,12 +127,12 @@ impl PaneKind {
             | PaneKind::Storyboard
             | PaneKind::Browser
             | PaneKind::Social
+            | PaneKind::Converter
             | PaneKind::Preview => true,
             PaneKind::Analytics
             | PaneKind::Assets
             | PaneKind::Calendar
-            | PaneKind::PostEditor
-            | PaneKind::Converter => false,
+            | PaneKind::PostEditor => false,
         }
     }
 
@@ -1321,6 +1321,7 @@ mod tests {
                 PaneKind::Storyboard,
                 PaneKind::Browser,
                 PaneKind::Social,
+                PaneKind::Converter,
                 PaneKind::Preview,
             ]
         );
@@ -1331,7 +1332,6 @@ mod tests {
                 PaneKind::Assets,
                 PaneKind::Calendar,
                 PaneKind::PostEditor,
-                PaneKind::Converter,
             ]
         );
     }
