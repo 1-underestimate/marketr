@@ -920,8 +920,12 @@ impl PostDoc {
                         .placeholder("No date"),
                 ),
             );
+        // A low pane scrolls the fields and the text instead of cutting off
+        // the counts and the buttons under them (design.md section 6).
         v_flex()
+            .id("post-editor")
             .size_full()
+            .overflow_y_scroll()
             .max_w(px(ui::POST_EDITOR_MAX_WIDTH))
             .mx_auto()
             .p(px(ui::POST_PADDING))

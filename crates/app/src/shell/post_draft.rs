@@ -198,6 +198,8 @@ impl Shell {
             h_flex()
                 .id(SharedString::from(format!("post-row-{}-{}-{rel}", key.0, key.1)))
                 .flex_none()
+                // A list's rows are only as wide as they are told.
+                .w_full()
                 .h(px(ui::POST_ROW_HEIGHT))
                 .px(px(ui::POST_ROW_PADDING_X))
                 .gap_2()

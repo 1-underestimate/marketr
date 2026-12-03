@@ -185,6 +185,13 @@ impl Shell {
             .child(names)
             .child(measured_grid);
 
+        // The least height that keeps each day's number and a row of dots;
+        // a lower pane scrolls instead of squeezing the weeks flat
+        // (design.md section 6). The weekday names get a day number's room.
+        let month_min = ui::CALENDAR_DAY_NUMBER_HEIGHT
+            + ui::CALENDAR_CELL_GAP
+            + rows * ui::CALENDAR_WEEK_MIN_HEIGHT
+            + (rows - 1.) * ui::CALENDAR_CELL_GAP;
         let undated = self.render_undated(key, wide, cx);
         let body = if wide {
             // A plain row: its parts take its full height.
@@ -192,7 +199,7 @@ impl Shell {
                 .flex()
                 .flex_row()
                 .flex_1()
-                .min_h_0()
+                .min_h(px(month_min))
                 .gap(px(ui::POST_GAP))
                 .child(month_view)
                 .child(undated)
@@ -200,7 +207,7 @@ impl Shell {
         } else {
             v_flex()
                 .flex_1()
-                .min_h_0()
+                .min_h(px(month_min + ui::POST_GAP + ui::CALENDAR_NO_DATE_HEIGHT))
                 .gap(px(ui::POST_GAP))
                 .child(month_view)
                 .child(undated)
@@ -208,7 +215,9 @@ impl Shell {
         };
         let shell = cx.entity().downgrade();
         v_flex()
+            .id(SharedString::from(format!("calendar-{}-{}", key.0, key.1)))
             .size_full()
+            .overflow_y_scroll()
             .p(px(ui::POST_PADDING))
             .gap(px(ui::POST_GAP))
             // Measures the pane, to keep the undated posts beside the grid

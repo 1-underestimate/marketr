@@ -498,6 +498,9 @@ pub const CALENDAR_CELL_PADDING: f32 = 4.;
 /// The day's number, and the disc that marks today.
 pub const CALENDAR_DAY_NUMBER_HEIGHT: f32 = 20.;
 pub const CALENDAR_TODAY_SIZE: f32 = 20.;
+/// The least height of a week: a day keeps its number and a row of dots.
+/// A lower pane scrolls.
+pub const CALENDAR_WEEK_MIN_HEIGHT: f32 = 40.;
 /// Opacity of the days of the months around the shown one.
 pub const CALENDAR_OTHER_MONTH_OPACITY: f32 = 0.45;
 /// A chip: its height, its row with the gap under it, its corners and its
