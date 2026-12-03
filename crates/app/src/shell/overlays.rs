@@ -86,21 +86,22 @@ pub(super) fn notify_info(message: String, window: &mut Window, cx: &mut App) {
 /// Asks before something risky: what it is, what it means, and a button
 /// that names what goes ahead. Cancel and Escape change nothing.
 pub(super) fn confirm(
-    title: &'static str,
-    description: &'static str,
+    title: impl Into<SharedString>,
+    description: impl Into<SharedString>,
     ok_text: &'static str,
     on_ok: impl Fn(&mut Window, &mut App) + 'static,
     window: &mut Window,
     cx: &mut App,
 ) {
     let on_ok = Rc::new(on_ok);
+    let (title, description) = (title.into(), description.into());
     window.open_alert_dialog(cx, move |alert, _, _| {
         let on_ok = on_ok.clone();
         alert
             .confirm()
             .width(px(ui::CONFIRM_WIDTH))
-            .title(title)
-            .description(description)
+            .title(title.clone())
+            .description(description.clone())
             .ok_text(ok_text)
             .on_ok(move |_, window, cx| {
                 on_ok(window, cx);

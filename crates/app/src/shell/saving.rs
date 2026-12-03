@@ -5,12 +5,14 @@
 
 use std::collections::HashMap;
 
+use futures::StreamExt as _;
 use gpui_kit::component::resizable::ResizableState;
 use gpui_kit::*;
 
 use super::Shell;
 use crate::persist::{self, LayoutView, SavedWindow, WindowMode};
 use crate::sections::Sections;
+use crate::store::{SaveReport, Saver};
 
 /// Lengths the restored split sizes are written at. Only their ratio
 /// matters: the first layout shrinks both in proportion to the space there
@@ -78,8 +80,9 @@ pub fn window_bounds_for(saved: &SavedWindow) -> WindowBounds {
 
 /// Saves when the window moves or resizes (no redraw follows a move), and
 /// writes what is pending when the app quits, by the menu or by closing
-/// the window.
+/// the window. Writes that fail go to the log.
 pub(super) fn watch(window: &mut Window, cx: &mut Context<Shell>) -> Vec<Subscription> {
+    log_save_reports(cx);
     vec![
         cx.observe_window_bounds(window, |shell, window, cx| {
             shell.window_bounds = read_window_bounds(window);
@@ -89,12 +92,46 @@ pub(super) fn watch(window: &mut Window, cx: &mut Context<Shell>) -> Vec<Subscri
             if let Some(saver) = &shell.saver {
                 if !saver.flush() {
                     // The app is going: the console is all that is left.
-                    eprintln!("the layout writer did not finish before quitting");
+                    eprintln!("the layout could not be saved before quitting");
                 }
             }
             async {}
         }),
     ]
+}
+
+/// Puts what the layout writer reports in the log, for as long as the
+/// shell lives. Started while the shell is made: the task first runs once
+/// the shell is in place, and takes the reports from its saver.
+fn log_save_reports(cx: &mut Context<Shell>) {
+    cx.spawn(async move |shell, cx| {
+        let Ok(Some(mut reports)) = shell.update(cx, |shell, _| shell.saver.as_mut().and_then(Saver::reports)) else {
+            return;
+        };
+        while let Some(report) = reports.next().await {
+            let logged = shell.update(cx, |shell, cx| match report {
+                SaveReport::Failed {
+                    error,
+                    retry_in: Some(pause),
+                } => shell.log_warning(
+                    format!(
+                        "Could not save the window layout ({error}). Trying again in {} s.",
+                        pause.as_secs().max(1)
+                    ),
+                    cx,
+                ),
+                SaveReport::Failed { error, retry_in: None } => shell.log_error(
+                    format!("Could not save the window layout ({error}). The next change tries again."),
+                    cx,
+                ),
+                SaveReport::Recovered => shell.log_info("Saved the window layout again", cx),
+            });
+            if logged.is_err() {
+                break;
+            }
+        }
+    })
+    .detach();
 }
 
 impl Shell {

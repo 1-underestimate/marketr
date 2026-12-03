@@ -154,7 +154,7 @@ impl Shell {
             Command::NextSection => self.next_section(cx),
             Command::PreviousSection => self.previous_section(cx),
             Command::NewSection => self.new_section(cx),
-            Command::CloseSection => self.close_section(cx),
+            Command::CloseSection => self.close_section(window, cx),
             Command::SwitchToSection(index) => self.switch_section(index, cx),
             Command::CommandPalette => self.open_palette(overlays::PaletteMode::Commands, window, cx),
             Command::Settings => self.open_settings(window, cx),

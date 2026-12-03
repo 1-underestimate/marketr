@@ -49,6 +49,20 @@ impl StripMotion {
             .iter()
             .filter(move |ghost| ghost.section == section && ghost.pane == pane)
     }
+
+    /// Panes `a` and `b` of `section` swapped what they show: what each
+    /// strip held goes with it, so neither takes the other's tabs for ones
+    /// that came and went.
+    pub fn swap(&mut self, section: u32, a: u32, b: u32) {
+        let first = self.seen.remove(&(section, a));
+        let second = self.seen.remove(&(section, b));
+        if let Some(tabs) = first {
+            self.seen.insert((section, b), tabs);
+        }
+        if let Some(tabs) = second {
+            self.seen.insert((section, a), tabs);
+        }
+    }
 }
 
 fn same_tabs(a: &[PageTab], b: &[PageTab]) -> bool {
@@ -146,5 +160,41 @@ impl Shell {
             })
             .detach();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    // `gpui_kit::*` also exports GPUI's `test` attribute; keep the built-in one.
+    use core::prelude::v1::test;
+
+    fn strip(ids: &[usize]) -> Vec<PageTab> {
+        ids.iter()
+            .map(|id| PageTab {
+                id: *id,
+                title: SharedString::from(format!("tab {id}")),
+                active: false,
+                mark: None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn swapped_panes_take_their_strips_along() {
+        let mut motion = StripMotion::default();
+        motion.seen.insert((1, 2), strip(&[0, 1, 2]));
+        motion.seen.insert((1, 5), strip(&[7]));
+        motion.seen.insert((3, 2), strip(&[9]));
+        motion.swap(1, 2, 5);
+        assert_eq!(ids(&motion.seen[&(1, 5)]), [0, 1, 2]);
+        assert_eq!(ids(&motion.seen[&(1, 2)]), [7]);
+        // Another section's pane of the same id stays.
+        assert_eq!(ids(&motion.seen[&(3, 2)]), [9]);
+
+        // A pane with no strip (one tab, itself) swapped with one that has.
+        motion.swap(1, 5, 8);
+        assert_eq!(ids(&motion.seen[&(1, 8)]), [0, 1, 2]);
+        assert!(!motion.seen.contains_key(&(1, 5)));
     }
 }

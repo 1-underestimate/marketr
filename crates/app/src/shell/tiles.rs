@@ -267,6 +267,8 @@ impl Shell {
         } else {
             cx.theme().border
         };
+        // A closing pane is no place to drop a tab on.
+        let leaving = self.closing.contains(&(section, id));
 
         // Browser and SNS Columns panes show their browsers; until those
         // exist (and where there is no embedded browser) the placeholder.
@@ -315,7 +317,7 @@ impl Shell {
                 cx.listener(move |this, _, _, cx| this.focus_pane(section, id, cx)),
             )
             .drag_over::<DraggedTab>(move |style, drag, _, cx| {
-                if drag.is_other_pane(section, id) {
+                if !leaving && drag.is_other_pane(section, id) {
                     style.border_color(cx.theme().drag_border)
                 } else {
                     style
@@ -330,7 +332,7 @@ impl Shell {
             // content below stays clear.
             .child(
                 drop_veil(
-                    move |drag| drag.is_other_pane(section, id),
+                    move |drag| !leaving && drag.is_other_pane(section, id),
                     ui::pane_drop_glow,
                 )
                 .rounded(ui::card_inner_radius()),
@@ -736,8 +738,9 @@ impl Shell {
                     TabFamily::Note => this.activate_note_tab(section, id, tab, cx),
                 }))
             })
-            // An empty tab holds nothing to carry anywhere.
-            .when(kind != PaneKind::Welcome && !ghost, |this| {
+            // An empty tab holds nothing to carry anywhere, nor does a
+            // closing pane.
+            .when(kind != PaneKind::Welcome && !ghost && !self.closing.contains(&(section, id)), |this| {
                 // Any of a pane's tabs carries the pane.
                 this.on_drag(
                     DraggedTab {

@@ -43,6 +43,15 @@ impl FileKind {
         }
     }
 
+    /// What a Preview pane says of a file of this kind it does not show.
+    pub fn not_shown(self) -> String {
+        match self {
+            // "File" names no kind: "File file." would say nothing.
+            FileKind::Other => "This kind of file is not shown here yet.".to_string(),
+            kind => format!("{} file. It is not played or shown here yet.", kind.label()),
+        }
+    }
+
     pub fn icon_path(self) -> &'static str {
         match self {
             FileKind::Markdown | FileKind::Text => "icons/file-text.svg",
@@ -234,6 +243,19 @@ mod tests {
         assert_eq!(classify(".gitignore"), FileKind::Other);
         assert_eq!(classify("archive.tar.md"), FileKind::Markdown);
         assert_eq!(classify(""), FileKind::Other);
+    }
+
+    #[test]
+    fn a_file_that_is_not_shown_is_named_by_its_kind() {
+        assert_eq!(
+            classify("data.xyz").not_shown(),
+            "This kind of file is not shown here yet."
+        );
+        assert_eq!(
+            FileKind::Video.not_shown(),
+            "Video file. It is not played or shown here yet."
+        );
+        assert!(!FileKind::Other.not_shown().contains("File file"));
     }
 
     #[test]

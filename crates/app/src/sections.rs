@@ -224,6 +224,31 @@ impl Sections {
     }
 }
 
+/// The question before a section closes: its title, and what goes with it.
+/// `panes`: the section's views in order, each with the pages it holds (a
+/// Browser pane's tabs; 0 for the others). The empty tab is left out.
+/// No plural forms: the list and the count stand apart from the sentence,
+/// so it can be put in another language whole (design.md, section 9).
+pub fn close_question(name: &str, panes: &[(PaneKind, usize)]) -> (String, String) {
+    let names: Vec<String> = panes
+        .iter()
+        .filter(|(kind, _)| *kind != PaneKind::Welcome)
+        .map(|(kind, pages)| match pages {
+            0 => kind.title().to_string(),
+            pages => format!("{} (pages: {pages})", kind.title()),
+        })
+        .collect();
+    let text = if names.is_empty() {
+        "Files in the folder stay as they are.".to_string()
+    } else {
+        format!(
+            "Views that close with it: {}. Files in the folder stay as they are.",
+            names.join(", ")
+        )
+    };
+    (format!("Close the section {name}?"), text)
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::{HashMap, HashSet};
@@ -261,6 +286,28 @@ mod tests {
 
     fn names(sections: &Sections) -> Vec<&str> {
         sections.items().iter().map(|s| s.name.as_str()).collect()
+    }
+
+    #[test]
+    fn the_close_question_names_what_goes_with_the_section() {
+        let (title, text) = close_question(
+            "Research",
+            &[(PaneKind::Browser, 3), (PaneKind::Notes, 0), (PaneKind::Storyboard, 0)],
+        );
+        assert_eq!(title, "Close the section Research?");
+        assert_eq!(
+            text,
+            "Views that close with it: Browser (pages: 3), Notes, Storyboard. Files in the folder stay as they are."
+        );
+        // One page is counted as many are: no plural forms.
+        let (_, text) = close_question("Social", &[(PaneKind::Browser, 1), (PaneKind::Welcome, 0)]);
+        assert_eq!(
+            text,
+            "Views that close with it: Browser (pages: 1). Files in the folder stay as they are."
+        );
+        // Only an empty tab: nothing to list.
+        let (_, text) = close_question("Other", &[(PaneKind::Welcome, 0)]);
+        assert_eq!(text, "Files in the folder stay as they are.");
     }
 
     #[test]

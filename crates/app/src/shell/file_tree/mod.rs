@@ -808,6 +808,7 @@ impl FileTree {
         };
         edit.busy = true;
         let field = edit.input.clone();
+        let new_file = matches!(op, FileOp::NewFile { .. });
         self.perform_then(op, window, cx, move |this, result, window, cx| {
             // The field may have been closed meanwhile; the change still
             // happened on disk.
@@ -817,7 +818,15 @@ impl FileTree {
                     if same {
                         this.end_edit(window, cx);
                     }
+                    // A new file opens at once; a new folder only shows.
+                    let opens = match &done {
+                        OpDone::Created(path) if new_file => Some(path.clone()),
+                        _ => None,
+                    };
                     this.applied(done, window, cx);
+                    if let Some(path) = opens {
+                        cx.emit(FileTreeEvent::OpenFile(path));
+                    }
                 }
                 Err(error) => match this.edit.as_mut().filter(|_| same) {
                     // The field stays open with the reason under it.
