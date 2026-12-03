@@ -4,7 +4,7 @@
 
 The way in for people who write and fix Marktr's code. The same rules hold for people and for AI workers.
 
-> Where things stand: the repository is private. LICENSE-TBD-CONTRIB
+> Where things stand: the repository is still private. The code is licensed under MIT OR Apache-2.0 ([LICENSE-MIT](LICENSE-MIT), [LICENSE-APACHE](LICENSE-APACHE)), and a contribution is taken under the same two licences unless you say otherwise.
 
 ## Read first
 

@@ -89,7 +89,7 @@ marketr/
 
 依存は一方向です: `app` → `app-core`、`app` → `web-pane`。`app-core` と `web-pane` は、互いを知りません。
 
-外のクレートは少なく保っています。主なものは、描画の `gpui-kit`、ファイル監視の `notify`、無視規則の `ignore`、ごみ箱の `trash`、WebView の `lb-wry` と `webview2-com`、JSON の `serde_json` です（どれも MIT か Apache-2.0）。
+外のクレートは少なく保っています。主なものは、描画の `gpui-kit`、ファイル監視の `notify`、無視規則の `ignore`、ごみ箱の `trash`、WebView の `lb-wry` と `webview2-com`、JSON の `serde_json` です（どれも、MIT、Apache-2.0、CC0 のような緩いライセンス）。
 
 ## `app-core`: ファイルと、その中身
 

@@ -89,7 +89,7 @@ marketr/
 
 Dependencies go one way: `app` → `app-core`, `app` → `web-pane`. `app-core` and `web-pane` do not know each other.
 
-Outside crates are kept few. The main ones: `gpui-kit` for drawing, `notify` for watching files, `ignore` for ignore rules, `trash` for the Recycle Bin, `lb-wry` and `webview2-com` for the WebView, `serde_json` for JSON (all MIT or Apache-2.0).
+Outside crates are kept few. The main ones: `gpui-kit` for drawing, `notify` for watching files, `ignore` for ignore rules, `trash` for the Recycle Bin, `lb-wry` and `webview2-com` for the WebView, `serde_json` for JSON. All are under permissive licences (MIT, Apache-2.0 or CC0).
 
 ## `app-core`: files and what is in them
 

@@ -4,6 +4,7 @@ description = "UI-independent workspace backend: lazy file tree listing, watchin
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
 
 [lib]
 name = "app_core"

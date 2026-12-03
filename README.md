@@ -17,7 +17,7 @@ A desktop app for carrying what you looked up, by hand, to the shape of a post. 
 
 Not built: the app driving a web page to post for you, automated operation of an account, serious image or video editing, an AI agent. Where those are needed it works beside existing tools (Postiz, Remotion / ffmpeg, Claude Code and the like). Today the app does not send posts: you copy the text and post it yourself.
 
-**Status**: beta. It runs on Windows only so far. There is no installer yet: you build it from source. The name is provisional, and the repository (`1-underestimate/marketr`) is private. LICENSE-TBD-README
+**Status**: beta. It runs on Windows only so far. There is no installer yet: you build it from source. The name is provisional, and the repository (`1-underestimate/marketr`) is private. It is licensed under MIT or Apache-2.0, at your option ([License](#license)).
 
 ## Try it
 
@@ -40,6 +40,23 @@ What you need (Windows, Rust, the WebView2 Runtime) and the first five minutes a
 | How to join the work | [CONTRIBUTING](CONTRIBUTING.md) |
 
 The index is [docs/README.md](docs/README.md). Every page has a Japanese version beside it (`*.ja.md`).
+
+## License
+
+Licensed under either of
+
+- Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE))
+- MIT license ([LICENSE-MIT](LICENSE-MIT))
+
+at your option.
+
+Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in the work by you, as defined in the Apache-2.0 license, shall be dual licensed as above, without any additional terms or conditions.
+
+Third parties:
+
+- The icons are [Lucide](https://lucide.dev) (ISC License). The marks of the social sites are from [Simple Icons](https://simpleicons.org) (CC0 1.0).
+- Instagram, X, TikTok, Threads and YouTube are trademarks of their owners, shown only to say which sites the app can display.
+- The crates this is built on are under permissive licences (MIT, Apache-2.0, BSD, ISC, Zlib, CC0, Unicode), and a few, used unmodified, under MPL-2.0. No binary is distributed yet; when one is, it needs a list of these licences with it.
 
 ---
 

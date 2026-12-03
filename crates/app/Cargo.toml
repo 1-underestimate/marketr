@@ -4,6 +4,7 @@ description = "Desktop shell (window, menus, panes). The product name lives in s
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
 
 [[bin]]
 name = "app"
