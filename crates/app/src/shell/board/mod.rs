@@ -10,4 +10,4 @@ mod paint;
 mod view;
 
 pub(super) use doc::{BoardDoc, BoardEvent};
-pub(super) use view::{BoardView, bind_keys};
+pub(super) use view::{BoardView, BoardViewEvent, ListKind, bind_keys};

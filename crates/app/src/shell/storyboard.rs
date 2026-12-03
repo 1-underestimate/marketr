@@ -1,33 +1,40 @@
-//! Storyboard panes: the open folder's board with a text beside it, or
+//! Storyboard panes: a board of the open folder with a text beside it, or
 //! under it when the pane is narrow.
 //!
-//! The board is one for the folder (`board::BoardDoc`); each pane has its
-//! own look at it. The text is a note of its own in each pane (`NoteDoc`, as
-//! in Notes panes) on the same file: a note without unsaved text follows
-//! the file, and one with unsaved text never writes over a change made
-//! elsewhere but shows both choices.
+//! A folder has as many boards as `boards/*.json` files. Each pane shows
+//! one, by name, kept while the app runs (a new pane shows the storyboard
+//! if there is one, else the first board by name); the switcher at the
+//! left of its strip shows another, makes a new one or renames it. A board
+//! is opened once (`board::BoardDoc`) for all the panes that show it; each
+//! pane has its own look at it. The text is a note of its own in each pane
+//! (`NoteDoc`, as in Notes panes) on `boards/<name>.md`: a note without
+//! unsaved text follows the file, and one with unsaved text never writes
+//! over a change made elsewhere but shows both choices.
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
-use app_core::boards::{STORYBOARD_FILE, STORYBOARD_TEXT_FILE};
+use app_core::boards::board_text_file;
+use app_core::natural_cmp;
 use gpui_kit::base::ElementExt as _;
 use gpui_kit::component::{
     ActiveTheme as _, Icon, Sizable as _,
     button::{Button, ButtonVariants as _},
+    h_flex,
     resizable::{ResizableState, h_resizable, resizable_panel, v_resizable},
 };
 use gpui_kit::*;
 
 use super::Shell;
-use super::board::{BoardDoc, BoardEvent, BoardView};
+use super::board::{BoardDoc, BoardEvent, BoardView, BoardViewEvent, ListKind};
 use super::notes::OpenNote;
 use super::overlays;
 use super::saving;
+use crate::board_io;
 use crate::panes::PaneKind;
 use crate::ui;
 
-/// The board of the open folder.
+/// A board some pane shows.
 struct OpenBoard {
     doc: Entity<BoardDoc>,
     _subscription: Subscription,
@@ -35,8 +42,13 @@ struct OpenBoard {
 
 /// What a Storyboard pane holds.
 struct Storyboard {
+    /// The board it shows.
+    name: String,
     board: Entity<BoardView>,
-    text: OpenNote,
+    /// Hears the board view: a card that opens its note, another board.
+    _events: Subscription,
+    /// The text beside the board; `None` while the board is renamed.
+    text: Option<OpenNote>,
     text_shown: bool,
     /// Whether the board and the text sit side by side, as last measured.
     side_by_side: bool,
@@ -50,20 +62,28 @@ struct Storyboard {
 pub(super) struct Storyboards {
     /// The folder they belong to.
     folder: Option<String>,
-    board: Option<OpenBoard>,
+    /// The boards the panes show, by name.
+    boards: HashMap<String, OpenBoard>,
+    /// The folder's boards on disk, as last listed; `None` until then.
+    names: Option<Vec<String>>,
+    /// A listing is on its way.
+    listing: bool,
     panes: HashMap<(u32, u32), Storyboard>,
 }
 
 impl Shell {
-    /// Keeps the boards in step with the panes and the open folder: one that
-    /// shows for the first time is opened, one whose pane or folder is gone
-    /// is saved and closed. Called at the start of a frame.
+    /// Keeps the boards in step with the panes and the open folder: a pane
+    /// that shows for the first time opens its board (once the folder's
+    /// boards are listed), one whose pane or folder is gone is saved and
+    /// closed. Called at the start of a frame.
     pub(super) fn sync_storyboards(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let folder = self.file_tree.read(cx).folder().map(str::to_string);
         if self.storyboards.folder != folder {
             let gone: Vec<(u32, u32)> = self.storyboards.panes.keys().copied().collect();
             self.close_storyboards(gone, cx);
             self.storyboards.folder = folder.clone();
+            self.storyboards.names = None;
+            self.storyboards.listing = false;
         }
         let is_storyboard = |section: &crate::sections::Section, pane: &u32| {
             section.panes.kind_of(*pane) == Some(PaneKind::Storyboard)
@@ -94,51 +114,284 @@ impl Shell {
             .map(|pane| (active.id, pane))
             .filter(|key| !self.storyboards.panes.contains_key(key))
             .collect();
-        for key in new {
-            let doc = self.open_board(&folder, window, cx);
-            let board = cx.new(|cx| BoardView::new(doc, window, cx));
-            let text = self.open_note_doc(&folder, STORYBOARD_TEXT_FILE, true, window, cx);
-            let share = ui::STORYBOARD_BOARD_SHARE;
-            self.storyboards.panes.insert(
-                key,
-                Storyboard {
-                    board,
-                    text,
-                    text_shown: true,
-                    side_by_side: true,
-                    across: saving::seed_split(share, cx),
-                    down: saving::seed_split(share, cx),
-                },
-            );
+        if new.is_empty() {
+            return;
         }
+        // Which board they show waits for the folder's boards.
+        let Some(names) = self.storyboards.names.clone() else {
+            self.list_boards(cx);
+            return;
+        };
+        let first = board_io::first_board(&names);
+        for key in new {
+            self.open_storyboard(key, &folder, first.clone(), window, cx);
+        }
+        self.push_board_names(cx);
     }
 
-    /// The folder's board, opened with the first pane that shows it.
-    fn open_board(&mut self, folder: &str, window: &mut Window, cx: &mut Context<Self>) -> Entity<BoardDoc> {
-        if let Some(open) = &self.storyboards.board {
+    /// A new Storyboard pane showing the board `name`.
+    fn open_storyboard(&mut self, key: (u32, u32), folder: &str, name: String, window: &mut Window, cx: &mut Context<Self>) {
+        let doc = self.open_board(folder, &name, window, cx);
+        let index = self.index.clone();
+        let board = cx.new(|cx| BoardView::new(doc, index, window, cx));
+        let events = cx.subscribe_in(&board, window, |shell, view, event: &BoardViewEvent, window, cx| {
+            let Some(key) = shell.storyboard_of(view) else {
+                return;
+            };
+            match event {
+                BoardViewEvent::OpenFile(path) => shell.open_file(path.clone(), window, cx),
+                BoardViewEvent::Switch(name) | BoardViewEvent::Create(name) => {
+                    shell.show_board(key, name.clone(), window, cx);
+                }
+                BoardViewEvent::Rename(name) => shell.rename_board(key, name.clone(), cx),
+            }
+        });
+        let text = self.open_board_text(folder, &name, window, cx);
+        let share = ui::STORYBOARD_BOARD_SHARE;
+        self.storyboards.panes.insert(
+            key,
+            Storyboard {
+                name,
+                board,
+                _events: events,
+                text,
+                text_shown: true,
+                side_by_side: true,
+                across: saving::seed_split(share, cx),
+                down: saving::seed_split(share, cx),
+            },
+        );
+    }
+
+    /// The pane whose board view this is.
+    fn storyboard_of(&self, view: &Entity<BoardView>) -> Option<(u32, u32)> {
+        let panes = self.storyboards.panes.iter();
+        panes.filter(|(_, pane)| pane.board == *view).map(|(key, _)| *key).next()
+    }
+
+    /// The text beside the board `name`; `None` for a name that cannot be
+    /// a file's.
+    fn open_board_text(&mut self, folder: &str, name: &str, window: &mut Window, cx: &mut Context<Self>) -> Option<OpenNote> {
+        let path = board_text_file(name).ok()?;
+        Some(self.open_note_doc(folder, path.as_str(), true, window, cx))
+    }
+
+    /// The board `name`, opened with the first pane that shows it.
+    fn open_board(&mut self, folder: &str, name: &str, window: &mut Window, cx: &mut Context<Self>) -> Entity<BoardDoc> {
+        if let Some(open) = self.storyboards.boards.get(name) {
             return open.doc.clone();
         }
         let (root, writer) = (PathBuf::from(folder), self.notes.writer());
-        let doc = cx.new(|cx| BoardDoc::new(root, writer, cx));
+        let doc = cx.new(|cx| BoardDoc::new(root, name.to_string(), writer, cx));
         let subscription = cx.subscribe_in(&doc, window, |shell, _, event: &BoardEvent, window, cx| match event {
             // The pane shows it too.
-            BoardEvent::LoadFailed(reason) => {
-                shell.log_error(format!("Could not open {STORYBOARD_FILE}: {reason}"), cx);
+            BoardEvent::LoadFailed { file, reason } => {
+                shell.log_error(format!("Could not open {file}: {reason}"), cx);
             }
-            BoardEvent::SaveFailed(reason) => {
-                let what = format!("Could not save {STORYBOARD_FILE}: {reason}");
+            BoardEvent::SaveFailed { file, reason } => {
+                let what = format!("Could not save {file}: {reason}");
                 shell.log_error(&what, cx);
                 overlays::notify_error(what, window, cx);
             }
+            BoardEvent::Renamed { from, to } => shell.board_renamed(from, to, window, cx),
+            BoardEvent::RenameFailed { name, reason } => {
+                let what = format!("Could not rename the board {name}: {reason}");
+                shell.log_error(&what, cx);
+                overlays::notify_error(what, window, cx);
+                // Its texts come back.
+                shell.board_renamed(name, name, window, cx);
+            }
+            BoardEvent::Gone(name) => shell.board_gone(name, window, cx),
         });
-        self.storyboards.board = Some(OpenBoard {
-            doc: doc.clone(),
-            _subscription: subscription,
-        });
+        self.storyboards.boards.insert(
+            name.to_string(),
+            OpenBoard {
+                doc: doc.clone(),
+                _subscription: subscription,
+            },
+        );
         doc
     }
 
-    /// Saves and closes these panes' parts; with the last one, the board.
+    /// Lists the folder's boards again, off the UI thread; the panes hear
+    /// the names when they come.
+    fn list_boards(&mut self, cx: &mut Context<Self>) {
+        let Some(folder) = self.storyboards.folder.clone() else {
+            return;
+        };
+        if self.storyboards.listing {
+            return;
+        }
+        self.storyboards.listing = true;
+        let answer = self
+            .notes
+            .writer()
+            .with_folder(PathBuf::from(&folder), |workspace| board_io::names(workspace));
+        cx.spawn(async move |this, cx| {
+            let names = answer.await;
+            let _ = this.update(cx, |shell, cx| {
+                // Another folder was opened meanwhile: not ours any more.
+                if shell.storyboards.folder.as_deref() != Some(folder.as_str()) {
+                    return;
+                }
+                shell.storyboards.listing = false;
+                // A folder that cannot be listed shows its storyboard.
+                shell.storyboards.names = Some(names.ok().and_then(Result::ok).unwrap_or_default());
+                shell.push_board_names(cx);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// The boards the switchers list: those on disk and those shown, which
+    /// may not be saved yet.
+    fn board_names(&self) -> Vec<String> {
+        let mut names: Vec<String> = self.storyboards.names.clone().unwrap_or_default();
+        for name in self.storyboards.boards.keys() {
+            if !names.contains(name) {
+                names.push(name.clone());
+            }
+        }
+        names.sort_by(|a, b| natural_cmp(a, b));
+        names
+    }
+
+    fn push_board_names(&mut self, cx: &mut Context<Self>) {
+        let names = self.board_names();
+        for pane in self.storyboards.panes.values() {
+            let names = names.clone();
+            pane.board.update(cx, |view, cx| view.set_board_names(names, cx));
+        }
+    }
+
+    /// The pane `key` shows the board `name` (a new one is made on disk
+    /// with its first item).
+    fn show_board(&mut self, key: (u32, u32), name: String, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(folder) = self.storyboards.folder.clone() else {
+            return;
+        };
+        let Some(pane) = self.storyboards.panes.get(&key) else {
+            return;
+        };
+        if pane.name == name {
+            return;
+        }
+        let doc = self.open_board(&folder, &name, window, cx);
+        let text = self.open_board_text(&folder, &name, window, cx);
+        let Some(pane) = self.storyboards.panes.get_mut(&key) else {
+            return;
+        };
+        pane.board.update(cx, |view, cx| view.set_doc(doc, window, cx));
+        if let Some(old) = std::mem::replace(&mut pane.text, text) {
+            old.close(cx);
+        }
+        pane.name = name;
+        self.close_unshown_boards(cx);
+        self.push_board_names(cx);
+        cx.notify();
+    }
+
+    /// Renames the board the pane `key` shows: the texts beside it are
+    /// saved and closed until it is done (`board_renamed`).
+    fn rename_board(&mut self, key: (u32, u32), to: String, cx: &mut Context<Self>) {
+        let Some(from) = self.storyboards.panes.get(&key).map(|pane| pane.name.clone()) else {
+            return;
+        };
+        let Some(doc) = self.storyboards.boards.get(&from).map(|open| open.doc.clone()) else {
+            return;
+        };
+        for pane in self.storyboards.panes.values_mut().filter(|pane| pane.name == from) {
+            pane.board.update(cx, |view, cx| view.close(cx));
+            if let Some(text) = pane.text.take() {
+                text.close(cx);
+            }
+        }
+        doc.update(cx, |doc, cx| doc.rename(to, cx));
+        cx.notify();
+    }
+
+    /// The board `from` is called `to` now (the same when a rename failed):
+    /// the panes that show it follow, with the text of the new name.
+    fn board_renamed(&mut self, from: &str, to: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(folder) = self.storyboards.folder.clone() else {
+            return;
+        };
+        if from != to
+            && let Some(open) = self.storyboards.boards.remove(from)
+        {
+            self.storyboards.boards.insert(to.to_string(), open);
+        }
+        let keys: Vec<(u32, u32)> = self
+            .storyboards
+            .panes
+            .iter()
+            .filter(|(_, pane)| pane.name == from)
+            .map(|(key, _)| *key)
+            .collect();
+        for key in keys {
+            let text = self.open_board_text(&folder, to, window, cx);
+            if let Some(pane) = self.storyboards.panes.get_mut(&key) {
+                pane.name = to.to_string();
+                if let Some(old) = std::mem::replace(&mut pane.text, text) {
+                    old.close(cx);
+                }
+            }
+        }
+        if from != to {
+            self.log_info(format!("The board {from} is called {to} now"), cx);
+        }
+        self.storyboards.names = None;
+        self.list_boards(cx);
+        self.push_board_names(cx);
+        cx.notify();
+    }
+
+    /// The file of the board `name` was removed outside the app, with
+    /// nothing unsaved: the panes that show it show another board, when the
+    /// folder has one.
+    fn board_gone(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let others: Vec<String> = self
+            .board_names()
+            .into_iter()
+            .filter(|other| other != name && self.storyboards.names.as_ref().is_some_and(|names| names.contains(other)))
+            .collect();
+        let next = board_io::first_board(&others);
+        if next != name && !others.is_empty() {
+            let keys: Vec<(u32, u32)> = self
+                .storyboards
+                .panes
+                .iter()
+                .filter(|(_, pane)| pane.name == name)
+                .map(|(key, _)| *key)
+                .collect();
+            for key in keys {
+                self.show_board(key, next.clone(), window, cx);
+            }
+        }
+        self.log_info(format!("The board {name} was removed outside the app"), cx);
+        self.storyboards.names = None;
+        self.list_boards(cx);
+    }
+
+    /// Saves and closes the boards no pane shows.
+    fn close_unshown_boards(&mut self, cx: &mut Context<Self>) {
+        let shown: HashSet<String> = self.storyboards.panes.values().map(|pane| pane.name.clone()).collect();
+        let unshown: Vec<String> = self
+            .storyboards
+            .boards
+            .keys()
+            .filter(|name| !shown.contains(*name))
+            .cloned()
+            .collect();
+        for name in unshown {
+            if let Some(open) = self.storyboards.boards.remove(&name) {
+                open.doc.update(cx, |doc, cx| doc.save(cx));
+            }
+        }
+    }
+
+    /// Saves and closes these panes' parts, and the boards no pane shows.
     fn close_storyboards(&mut self, gone: Vec<(u32, u32)>, cx: &mut Context<Self>) {
         if gone.is_empty() {
             return;
@@ -146,24 +399,24 @@ impl Shell {
         for key in gone {
             if let Some(pane) = self.storyboards.panes.remove(&key) {
                 pane.board.update(cx, |board, cx| board.close(cx));
-                pane.text.close(cx);
+                if let Some(text) = &pane.text {
+                    text.close(cx);
+                }
             }
         }
-        if self.storyboards.panes.is_empty()
-            && let Some(open) = self.storyboards.board.take()
-        {
-            open.doc.update(cx, |doc, cx| doc.save(cx));
-        }
+        self.close_unshown_boards(cx);
     }
 
     /// Before quitting, ahead of waiting for the writer: what is unsaved on
-    /// the board and in the texts is queued to be written.
+    /// the boards and in the texts is queued to be written.
     pub(super) fn save_storyboards(&mut self, cx: &mut Context<Self>) {
         for pane in self.storyboards.panes.values() {
             pane.board.update(cx, |board, cx| board.close(cx));
-            pane.text.save(cx);
+            if let Some(text) = &pane.text {
+                text.save(cx);
+            }
         }
-        if let Some(open) = &self.storyboards.board {
+        for open in self.storyboards.boards.values() {
             open.doc.update(cx, |doc, cx| doc.save(cx));
         }
     }
@@ -202,7 +455,10 @@ impl Shell {
         };
         let body = if open.text_shown {
             let border = cx.theme().border;
-            let text = div().size_full().border_color(border).child(open.text.view());
+            let text = div()
+                .size_full()
+                .border_color(border)
+                .children(open.text.as_ref().map(OpenNote::view));
             let id = SharedString::from(format!("storyboard-{section}-{pane}-{}", open.side_by_side));
             let (group, state, text) = if open.side_by_side {
                 (h_resizable(id), &open.across, text.border_l(px(ui::HAIRLINE)))
@@ -240,6 +496,54 @@ impl Shell {
             })
             .child(body)
             .into_any_element()
+    }
+
+    /// The board switcher, at the left of the strip after the tab: the
+    /// board the pane shows, and a press lists the others. `None` before
+    /// the pane shows a board.
+    pub(super) fn render_board_switcher(&self, section: u32, pane: u32, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let open = self.storyboards.panes.get(&(section, pane))?;
+        let muted = cx.theme().muted_foreground;
+        Some(
+            div()
+                .flex_none()
+                .h_full()
+                .flex()
+                .items_center()
+                .pl(px(ui::TAB_GAP))
+                .min_w_0()
+                // The strip's press focuses the pane; the button only lists.
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .child(
+                    Button::new(SharedString::from(format!("storyboard-boards-{section}-{pane}")))
+                        .ghost()
+                        .xsmall()
+                        .tooltip("Boards of this folder")
+                        .child(
+                            h_flex()
+                                .gap(px(ui::BOARD_SWITCHER_GAP))
+                                .items_center()
+                                .max_w(px(ui::BOARD_SWITCHER_MAX_WIDTH))
+                                .child(
+                                    div()
+                                        .min_w_0()
+                                        .overflow_hidden()
+                                        .whitespace_nowrap()
+                                        .text_ellipsis()
+                                        .child(open.name.clone()),
+                                )
+                                .child(Icon::default().path("icons/chevron-down.svg").xsmall().text_color(muted)),
+                        )
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.focus_pane(section, pane, cx);
+                            this.list_boards(cx);
+                            if let Some(open) = this.storyboards.panes.get(&(section, pane)) {
+                                open.board.update(cx, |view, cx| view.toggle_list(ListKind::Boards, window, cx));
+                            }
+                        })),
+                )
+                .into_any_element(),
+        )
     }
 
     /// The switch of the text side, in the strip. `None` without a folder:

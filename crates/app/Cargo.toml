@@ -31,6 +31,10 @@ image = { version = "0.25.10", default-features = false }
 # The day of a post, as the date picker of gpui-kit takes and gives it.
 # Already in the graph through gpui-kit; MIT OR Unlicense.
 jiff = "1.0.3"
+# A board's strokes are outlined once and moved as the view pans. GPUI
+# outlines its own strokes with it, so it is already in the graph;
+# BSD-3-Clause.
+tiny-skia-path = "0.11.4"
 
 [target.'cfg(windows)'.dependencies]
 # The embedded browser (WebView2) of Browser panes; this workspace.

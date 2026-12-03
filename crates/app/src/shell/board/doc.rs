@@ -1,15 +1,17 @@
-//! The open folder's board: loaded, undone, saved by itself. Every
-//! Storyboard pane shows this one.
+//! A board of the open folder: loaded, undone, saved by itself, and
+//! followed when its file changes, moves or goes. Every Storyboard pane
+//! that shows this board shows this one.
 
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use app_core::FsError;
-use app_core::boards::{Board, History};
+use app_core::boards::{Board, History, board_file};
 use gpui_kit::*;
 
-use crate::board_io::{self, Known};
+use crate::board_io::{self, Disk, Known};
 use crate::note_io::NoteWriter;
 use crate::tree_model;
 
@@ -25,11 +27,18 @@ pub(in crate::shell) enum DocState {
     Failed(String),
 }
 
-/// What a board tells the shell.
+/// What a board tells the shell. Each says which file it is about.
 #[derive(Clone, Debug)]
 pub(in crate::shell) enum BoardEvent {
-    LoadFailed(String),
-    SaveFailed(String),
+    LoadFailed { file: String, reason: String },
+    SaveFailed { file: String, reason: String },
+    /// The board is called `to` now: renamed here, or its file moved
+    /// outside the app (followed with what is unsaved).
+    Renamed { from: String, to: String },
+    /// A rename here did not happen; the board keeps its name.
+    RenameFailed { name: String, reason: String },
+    /// Its file was removed outside the app, and nothing here was unsaved.
+    Gone(String),
 }
 
 impl EventEmitter<BoardEvent> for BoardDoc {}
@@ -37,6 +46,14 @@ impl EventEmitter<BoardEvent> for BoardDoc {}
 pub(in crate::shell) struct BoardDoc {
     /// The open folder the board belongs to.
     root: PathBuf,
+    /// Its name: the file is `boards/<name>.json`.
+    name: String,
+    /// The name its file has as the writer's thread sees it: a rename there
+    /// changes it once the files are renamed, so a save queued after a
+    /// rename goes to the file the board is in, whether the rename worked
+    /// or not (a failed one must not let it write over the board it would
+    /// have taken the name of).
+    on_disk: Arc<Mutex<String>>,
     writer: Rc<NoteWriter>,
     known: Known,
     state: DocState,
@@ -55,24 +72,29 @@ pub(in crate::shell) struct BoardDoc {
 }
 
 impl BoardDoc {
-    pub(in crate::shell) fn new(root: PathBuf, writer: Rc<NoteWriter>, cx: &mut Context<Self>) -> Self {
+    pub(in crate::shell) fn new(root: PathBuf, name: String, writer: Rc<NoteWriter>, cx: &mut Context<Self>) -> Self {
         let watch = cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(DISK_CHECK).await;
-                let Ok(answer) = this.update(cx, |doc: &mut Self, _| {
-                    let known = doc.known.clone();
-                    doc.writer
-                        .with_folder(doc.root.clone(), move |folder| Ok(board_io::changed(folder, &known)))
+                let Ok((name, answer)) = this.update(cx, |doc: &mut Self, _| {
+                    let (known, name) = (doc.known.clone(), doc.name.clone());
+                    let looked = name.clone();
+                    let answer = doc
+                        .writer
+                        .with_folder(doc.root.clone(), move |folder| Ok(board_io::look(folder, &looked, &known)));
+                    (name, answer)
                 }) else {
                     break;
                 };
-                if let Ok(Ok(true)) = answer.await {
-                    let _ = this.update(cx, |doc, cx| doc.file_changed(cx));
+                if let Ok(Ok(disk)) = answer.await {
+                    let _ = this.update(cx, |doc, cx| doc.looked(&name, disk, cx));
                 }
             }
         });
         let mut doc = Self {
             root,
+            on_disk: Arc::new(Mutex::new(name.clone())),
+            name,
             writer,
             known: Known::default(),
             state: DocState::Loading,
@@ -86,6 +108,20 @@ impl BoardDoc {
         };
         doc.load(cx);
         doc
+    }
+
+    /// The folder the board belongs to.
+    pub(super) fn root(&self) -> &std::path::Path {
+        &self.root
+    }
+
+    pub(in crate::shell) fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// The board's file, as messages name it.
+    pub(in crate::shell) fn file(&self) -> String {
+        board_file(&self.name).map_or_else(|_| self.name.clone(), |path| path.to_string())
     }
 
     pub(in crate::shell) fn state(&self) -> &DocState {
@@ -154,6 +190,68 @@ impl BoardDoc {
         self.saved != self.revision
     }
 
+    /// What a look at the file of the board `name` found.
+    fn looked(&mut self, name: &str, disk: Disk, cx: &mut Context<Self>) {
+        // Renamed meanwhile: about another file.
+        if name != self.name {
+            return;
+        }
+        match disk {
+            Disk::Same => {}
+            Disk::Changed => self.file_changed(cx),
+            Disk::Moved(to) => {
+                // What is unsaved goes with it, to the new file.
+                let from = std::mem::replace(&mut self.name, to.clone());
+                *self.on_disk.lock().unwrap_or_else(PoisonError::into_inner) = to.clone();
+                cx.emit(BoardEvent::Renamed { from, to });
+                cx.notify();
+            }
+            Disk::Gone => {
+                // Unsaved work is never lost: the next save writes it back.
+                if self.is_dirty() {
+                    return;
+                }
+                self.file_changed(cx);
+                cx.emit(BoardEvent::Gone(self.name.clone()));
+            }
+        }
+    }
+
+    /// Renames the board to `to`: its file and the text beside it, once
+    /// what is unsaved of the board is written. Its saves go to the new
+    /// file once the files are renamed; when the rename fails, the old name
+    /// comes back and they stay with the old file. The caller has saved and
+    /// closed the text beside it.
+    pub(in crate::shell) fn rename(&mut self, to: String, cx: &mut Context<Self>) {
+        self.save(cx);
+        let from = std::mem::replace(&mut self.name, to.clone());
+        let renamed = {
+            let (from, to, on_disk) = (from.clone(), to.clone(), self.on_disk.clone());
+            self.writer.with_folder(self.root.clone(), move |folder| {
+                folder.rename_board(&from, &to)?;
+                *on_disk.lock().unwrap_or_else(PoisonError::into_inner) = to;
+                Ok(())
+            })
+        };
+        cx.spawn(async move |this, cx| {
+            let done = renamed.await;
+            let _ = this.update(cx, |doc, cx| match done {
+                Ok(Ok(())) => cx.emit(BoardEvent::Renamed { from, to }),
+                Ok(Err(error)) => {
+                    let reason = tree_model::error_text(&error);
+                    // Unless another rename came in between.
+                    if doc.name == to {
+                        doc.name = from.clone();
+                    }
+                    cx.emit(BoardEvent::RenameFailed { name: from, reason });
+                }
+                Err(_) => {}
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
     /// The file holds something else than the app last saw. It is loaded,
     /// unless the board has changes of its own: then ours wins, and the
     /// next save writes over it. Version one: there is no merging, and no
@@ -171,9 +269,10 @@ impl BoardDoc {
 
     fn load(&mut self, cx: &mut Context<Self>) {
         let known = self.known.clone();
+        let name = self.name.clone();
         let answer = self
             .writer
-            .with_folder(self.root.clone(), move |folder| board_io::load(folder, &known));
+            .with_folder(self.root.clone(), move |folder| board_io::load(folder, &name, &known));
         let revision = self.revision;
         cx.spawn(async move |this, cx| {
             let Ok(loaded) = answer.await else {
@@ -198,7 +297,10 @@ impl BoardDoc {
             Ok(board) => DocState::Ready(History::new(board)),
             Err(error) => {
                 let reason = tree_model::error_text(&error);
-                cx.emit(BoardEvent::LoadFailed(reason.clone()));
+                cx.emit(BoardEvent::LoadFailed {
+                    file: self.file(),
+                    reason: reason.clone(),
+                });
                 DocState::Failed(reason)
             }
         };
@@ -218,9 +320,12 @@ impl BoardDoc {
         };
         let known = self.known.clone();
         let revision = self.revision;
-        let answer = self
-            .writer
-            .with_folder(self.root.clone(), move |folder| board_io::save(folder, &board, &known));
+        let on_disk = self.on_disk.clone();
+        let answer = self.writer.with_folder(self.root.clone(), move |folder| {
+            // Where the file is when this runs: after a rename queued before.
+            let name = on_disk.lock().unwrap_or_else(PoisonError::into_inner).clone();
+            board_io::save(folder, &name, &board, &known)
+        });
         cx.spawn(async move |this, cx| {
             let Ok(saved) = answer.await else {
                 return;
@@ -241,7 +346,10 @@ impl BoardDoc {
                 let reason = tree_model::error_text(&error);
                 // Said once per reason, not on every try.
                 if self.save_error.as_ref() != Some(&reason) {
-                    cx.emit(BoardEvent::SaveFailed(reason.clone()));
+                    cx.emit(BoardEvent::SaveFailed {
+                        file: self.file(),
+                        reason: reason.clone(),
+                    });
                 }
                 self.save_error = Some(reason);
             }

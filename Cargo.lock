@@ -203,6 +203,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "tiny-skia-path",
  "web-pane",
 ]
 

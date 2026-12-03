@@ -443,6 +443,48 @@ pub const STORYBOARD_BOARD_SHARE: f32 = 2. / 3.;
 /// What a drag on the gap leaves the board and the text.
 pub const STORYBOARD_PART_MIN: f32 = 120.;
 
+// The board's shapes, handles, images, note cards and boards.
+/// How strongly a filled rectangle or ellipse shows its colour inside.
+pub const BOARD_FILL_ALPHA: f32 = 0.18;
+/// A handle of the selection: its size on the screen, the corners of a
+/// box's handles and the ring around each.
+pub const BOARD_HANDLE_SIZE: f32 = 9.;
+pub const BOARD_HANDLE_RADIUS: f32 = 2.;
+pub const BOARD_HANDLE_BORDER: f32 = 1.5;
+/// How strongly the box around several selected items shows.
+pub const BOARD_GROUP_ALPHA: f32 = 0.5;
+/// The tile where an image is loading or cannot be read: its corners, the
+/// room inside it and the size of the path it says, on the screen.
+pub const BOARD_TILE_RADIUS: f32 = 4.;
+pub const BOARD_TILE_PADDING: f32 = 8.;
+pub const BOARD_TILE_TEXT: f32 = 12.;
+/// A note card, in board units (it grows with the zoom): its corners, the
+/// room inside it, between its parts, and the sizes of its site, title and
+/// lines. Below the last (pixels) its text is too small to read and is
+/// left out.
+pub const BOARD_CARD_RADIUS: f32 = 8.;
+pub const BOARD_CARD_PADDING: f32 = 12.;
+pub const BOARD_CARD_GAP: f32 = 4.;
+pub const BOARD_CARD_SITE: f32 = 11.;
+pub const BOARD_CARD_TITLE: f32 = 15.;
+pub const BOARD_CARD_TEXT: f32 = 12.;
+pub const BOARD_CARD_LEAST_TEXT: f32 = 4.;
+/// How much of the board in view a placed image takes at most, and the
+/// size one that cannot be read is placed at (board units).
+pub const BOARD_IMAGE_ROOM: f32 = 0.6;
+pub const BOARD_IMAGE_UNREAD: (f32, f32) = (320., 240.);
+/// The list over the board to place an image or a note from: its width
+/// and the most its rows take.
+pub const BOARD_PANEL_WIDTH: f32 = 340.;
+pub const BOARD_PANEL_LIST_HEIGHT: f32 = 280.;
+/// The name field of a new board: the room inside it and between its parts.
+pub const BOARD_NAME_PADDING: f32 = 10.;
+pub const BOARD_NAME_GAP: f32 = 8.;
+/// The board switcher in a Storyboard pane's strip: between the name and
+/// its arrow, and the most the name takes before it is cut.
+pub const BOARD_SWITCHER_GAP: f32 = 4.;
+pub const BOARD_SWITCHER_MAX_WIDTH: f32 = 160.;
+
 // The Asset Library: a bar with the search, the sort and the thumbnail
 // sizes, a row of kind filters, a grid of square thumbnails with each
 // file's name under it, and a line at the bottom for the selected file.
