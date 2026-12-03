@@ -4,7 +4,7 @@
 
 ## 1. いまの枝（2026-12-04 09:40 時点）
 
-本線は v0.3.40-beta（`08e9485`）。作業用の複製は `.worktrees/<名前>/`、ブランチは `lane/<名前>`、指示書は `briefs/<名前>.md`。
+本線は v0.3.45-beta。作業用の複製は `.worktrees/<名前>/`、ブランチは `lane/<名前>`、指示書は `briefs/<名前>.md`。
 
 **いま止まっている所: 実装が終わって保存した枝が 4 本（`convert`、`extract`、`post-flow`、`publish`）、取り込みを待っている。走っている作業役も、取り込み役もいない。** 続きは 2 節の順番で、1 本ずつ取り込む。4 本とも push 済みなので、複製が無くても `origin/lane/<名前>` から取り込める。作業役の報告は [`reports/`](reports/) に写してある（複製の `.lane/report.md` と同じもの）。
 
@@ -15,13 +15,15 @@
 | `assets` | Asset Library | Claude Opus | 取り込み済み（2026-12-03、v0.3.34-beta。複製は消してよい） |
 | `posts` | Post Draft と Content Calendar | Claude Opus | 取り込み済み（2026-12-03、v0.3.36-beta。複製は消してよい） |
 | `board2` | 板の図形、大きさ変更、画像とメモのカード、複数の板 | Claude Opus | 取り込み済み（2026-12-03、v0.3.39-beta。複製は消してよい） |
-| `convert` | Convert / Compress（ffmpeg。Flect の大きさと画質の決まり、個人情報のメタデータを落とす、アプリが落ちても ffmpeg を残さない） | Claude Opus | **保存済み、取り込み待ち**（`lane/convert` `9d5094d`、v0.3.30 から切った。5,400 行） |
-| `extract` | 開いているページから、本文・リンク・表・似た並びを抜き出してメモにする | Claude Opus | **保存済み、取り込み待ち**（`lane/extract` `5de0e2e`） |
+| `convert` | Convert / Compress（ffmpeg。Flect の大きさと画質の決まり、個人情報のメタデータを落とす、アプリが落ちても ffmpeg を残さない） | Claude Opus | **保存済み、取り込み待ち**（`lane/convert` `de949c6`、v0.3.30 から切った。5,400 行） |
+| `extract` | 開いているページから、本文・リンク・表・似た並びを抜き出してメモにする | Claude Opus | **保存済み、取り込み待ち**（`lane/extract` `d01a1eb`） |
 | `devtools` | 枝を回すスクリプト（`tools/lane/`、`tools/dev/`）、`post.ps1` の追加 | Claude Opus | 取り込み済み（2026-12-04、v0.3.42-beta。`rust-toolchain.toml` は外した: 持ち主の判断待ち。複製は消してよい） |
-| `post-flow` | 投稿の流れ: キャンペーン、添えるファイル、最初のリプライ、リンクの印の掃除と UTM、出す前のチェック、レビュー、もう一度計画 | Claude Opus | **保存済み、取り込み待ち**（`lane/post-flow` `86cfad7`、v0.3.37 から切った。作業役が画面で見ていない: Open all、承認の確認、SNS の列で開く経路。報告は末尾が欠けている） |
-| `publish` | Postiz へ渡して、いますぐ・決めた時刻に出す | Claude Opus | **保存済み、取り込み待ち**（`lane/publish` `cd40ba7`、v0.3.37 から切った。**本物の Postiz では確かめていない**。報告は末尾が欠けている） |
+| `post-flow` | 投稿の流れ: キャンペーン、添えるファイル、最初のリプライ、リンクの印の掃除と UTM、出す前のチェック、レビュー、もう一度計画 | Claude Opus | **保存済み、取り込み待ち**（`lane/post-flow` `080d8a4`、v0.3.37 から切った。作業役が画面で見ていない: Open all、承認の確認、SNS の列で開く経路。報告は末尾が欠けている） |
+| `publish` | Postiz へ渡して、いますぐ・決めた時刻に出す | Claude Opus | **保存済み、取り込み待ち**（`lane/publish` `04b8e09`、v0.3.37 から切った。**本物の Postiz では確かめていない**。報告は末尾が欠けている） |
 | `docs` | 使う人向けのガイド（`docs/guide/`）、構造（`docs/architecture.md`）、`CONTRIBUTING.md`、README の冒頭（指示書は無い。持ち主がその場で頼んだ） | Claude Fable | 取り込み済み（2026-12-03、v0.3.38-beta） |
 | `site` | ウェブサイトのランディング（写真）、裂け目、めくれる板。`site/` だけを触る（指示書は無い。持ち主がその場で頼んだ） | Claude Fable | 取り込み済み（2026-12-03、v0.3.35-beta。動きは持ち主にまだ見てもらっていない。直しが続くので複製は残す） |
+
+**コミットの番号について**: 2026-12-04 に、全コミットの名義を `1-underestimate` に書き換えた（持ち主の指示）。それより前に書かれた文書（`memory/decisions.md`、古い報告）に出てくる番号は、もう存在しない。コミットは、タグ（`v0.3.39-beta`）、ブランチ名、メッセージで探す。この表の番号は書き換え後のもの。
 
 作業者は commit しない。終わった枝の成果は、複製の中に未コミットで残っている。**取り込む前に、まず枝に保存して push する**（`git -C .worktrees/<名前> add -A && git -C .worktrees/<名前> commit` → `git push origin lane/<名前>`）。これで、複製が消えても成果は残る。
 

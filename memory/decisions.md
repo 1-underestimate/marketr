@@ -294,3 +294,16 @@
   - まだしていないこと: 配布物を出すときに付ける、第三者のライセンスの一覧。リポジトリの公開（いまも非公開）。
 - ドキュメントは英語を主にした（2026-12-04、ユーザー指示: 英語版にしといて）。英語になったのは `docs/README.md`、`docs/guide/`、`docs/architecture.md`、`CONTRIBUTING.md`、README の「ここが作業場所」より上。日本語版は消さずに、隣に `*.ja.md` として残した（司令塔の判断）。**ガイドを直すときは、英語（`usage.md` など）と日本語（`usage.ja.md` など）の両方を直す。**
   - README の「ここが作業場所」から下（「今の状態」など）は日本語のまま。取り込みのたびに書き足す場所なので、動かしていない。`docs/map/`、`memory/`、`CLAUDE.md` も日本語のまま。
+
+## 2026-12-04: コミットの名義を bnh から 1-underestimate へ（v0.3.45-beta）
+
+- 持ち主の指示: 「github を bnh から 1-underestimate に移行して」。聞いて確かめた範囲は 2 つ: 過去のコミットも書き換える／この PC 全体に効かせる。
+- それまで: コミットは名前 `bnh`、メールは B-H-Digital-Team の noreply で、GitHub では B-H-Digital-Team の作として表示されていた。リモート（`1-underestimate/marketr`）と `gh` のアカウントは、前から 1-underestimate。
+- やったこと:
+  1. ユーザーの `.gitconfig`（PC 全体）の `user.name` と `user.email` を、1-underestimate とその noreply のメールにした。
+  2. 全部を `target/backup/pre-identity-rewrite-2026-12-04.bundle` に退避した（`git bundle verify` 済み。Git には入らない）。
+  3. `git filter-branch` で、全ブランチ（14 本）と全タグ（45 個）の作者とコミッターを書き換えた。注釈つきのタグ 3 個（v0.2.0、v0.3.0、v0.3.1）は、同じ文と日付で付け直した。日付とメッセージ（`Co-Authored-By` を含む）は変えていない。
+  4. 書き換えの前後で、60 個の参照すべてについて、中身（ツリー）とコミットの数が同じことを確かめた。作業用の複製 7 つは、どれも変更なしのまま。
+  5. 全ブランチ（`--force-with-lease`）と全タグを強制 push した。GitHub の main の 94 コミットは、全部 1-underestimate の作として表示される。
+- 変わったこと: **全コミットの番号**。この日より前に文書へ書いた番号は、もう存在しない（タグ、ブランチ名、メッセージで探す）。`docs/map/lanes.md` の番号は直した。
+- 知っておくこと: ほかの場所にこのリポジトリの複製があれば、取り直す（古い複製から push しない）。GitHub は、古いコミットを番号の直接指定でしばらく見せることがある。`gh` には B-H-Digital-Team のサインインも残してある（使っていない側。消していない）。もう 1 つの Claude のセッションには、始める前に知らせ、push を止めてもらった。
