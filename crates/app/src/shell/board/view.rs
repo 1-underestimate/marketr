@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use app_core::boards::{Area, Board, Color, Item, Pos, Shape, Text};
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, Size,
+    ActiveTheme as _, Disableable as _, Icon, Selectable as _, Sizable as _, Size,
     button::{Button, ButtonVariants as _},
     h_flex,
     input::{InputEvent, Textarea, TextareaState},
@@ -97,7 +97,11 @@ pub(in crate::shell) fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-y", Redo, context),
         KeyBinding::new("escape", FinishText, Some(TEXT_CONTEXT)),
         KeyBinding::new("escape", CancelName, Some(NAME_CONTEXT)),
-        KeyBinding::new("ctrl-d", Duplicate, context),
+        // Ctrl+D is Clip Page, a command of the registry: those work
+        // everywhere, and one bound here as well would win over it while the
+        // board has the focus (GPUI takes the later of two bindings at the
+        // same depth). Tested below.
+        KeyBinding::new("ctrl-shift-d", Duplicate, context),
         KeyBinding::new("ctrl-c", CopyItems, context),
         KeyBinding::new("ctrl-v", PasteItems, context),
         KeyBinding::new("left", NudgeLeft, context),
@@ -590,7 +594,7 @@ impl BoardView {
         }
     }
 
-    /// Ctrl+D: copies of the selection, a step aside.
+    /// Ctrl+Shift+D: copies of the selection, a step aside.
     fn duplicate(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some((shapes, _)) = self.selected_shapes(cx) {
             let step = board_tools::COPY_OFFSET / self.view.zoom();
@@ -939,7 +943,8 @@ impl BoardView {
             let button = Self::button(id, tip)
                 .icon(Icon::default().path(icon))
                 .on_click(cx.listener(move |view, _, window, cx| view.toggle_list(kind, window, cx)));
-            bar = bar.child(if open { button.primary() } else { button });
+            // Open is on: a quiet fill, not orange (design.md section 5).
+            bar = bar.child(button.selected(open));
         }
         bar = bar.child(Self::divider(cx));
         for (index, (name, color)) in ui::BOARD_COLORS.into_iter().enumerate() {
@@ -968,7 +973,7 @@ impl BoardView {
                 view.focus.focus(window, cx);
                 cx.notify();
             }));
-        bar = bar.child(if self.hand.fill { fill.primary() } else { fill });
+        bar = bar.child(fill.selected(self.hand.fill));
         bar = bar.child(Self::divider(cx));
         for (index, (name, width, _)) in ui::BOARD_WIDTHS.into_iter().enumerate() {
             let dot = div()
@@ -1182,5 +1187,28 @@ impl Render for BoardView {
                     .left(px(ui::BOARD_BAR_MARGIN))
                     .child(self.render_zoom(cx)),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::commands::Command;
+
+    #[test]
+    fn no_key_of_the_board_is_one_the_registry_binds_everywhere() {
+        // The keys `bind_keys` binds, read from this file.
+        let source = include_str!("view.rs");
+        let keys: Vec<&str> = source
+            .split(concat!("KeyBinding::new(", '"'))
+            .skip(1)
+            .filter_map(|rest| rest.split('"').next())
+            .collect();
+        assert!(keys.contains(&"ctrl-shift-d") && keys.contains(&"ctrl-c"), "{keys:?}");
+        assert!(!keys.contains(&"ctrl-d"), "{keys:?}");
+        for command in Command::all() {
+            if let (Some(key), None) = (command.key(), command.key_context()) {
+                assert!(!keys.contains(&key), "{key} is the board's and {}'s", command.id());
+            }
+        }
     }
 }

@@ -734,6 +734,52 @@ fn shapes_that_are_not_understood_are_kept() {
 }
 
 #[test]
+fn a_board_of_this_build_goes_through_an_older_build_without_loss() {
+    // An older build knows strokes and texts only. The new kinds are items
+    // of a type it does not know: renamed to types this build does not know
+    // either, they take the same way through the reader.
+    const NEW_KINDS: [&str; 6] = ["rect", "ellipse", "line", "arrow", "image", "card"];
+    let kind = |name: &str| format!("\"type\": \"{name}\"");
+    let to_older = |json: &str| {
+        NEW_KINDS
+            .iter()
+            .fold(json.to_string(), |json, name| json.replace(&kind(name), &kind(&format!("older-{name}"))))
+    };
+    let from_older = |json: &str| {
+        NEW_KINDS
+            .iter()
+            .fold(json.to_string(), |json, name| json.replace(&kind(&format!("older-{name}")), &kind(name)))
+    };
+    let mut ours = read(SHAPES);
+    let text_id = ours.add(text((0., 500.), "kept"));
+    let json = ours.to_json();
+
+    // The older build sees the text alone, and works on it.
+    let mut older = read(&to_older(&json));
+    assert_eq!(ids(&older), [text_id]);
+    older.move_by(&set(&[text_id]), 5., 5.);
+    let drawn = older.add(stroke(&[(0., 0.), (10., 10.)], 2.));
+    // Its fresh id is none of the items it kept.
+    assert!(drawn > text_id, "{drawn}");
+    // Selecting everything and erasing it takes only what it knows.
+    let all: HashSet<u64> = older.items().map(|item| item.id).collect();
+    older.remove(&all);
+    older.add(text((1., 1.), "after"));
+
+    // Back in this build, every new item is there as it was, in its place.
+    let back = read(&from_older(&older.to_json()));
+    for id in 1..=6 {
+        assert_eq!(back.item(id), ours.item(id), "{id}");
+    }
+    assert_eq!(ids(&back)[..6], [1, 2, 3, 4, 5, 6]);
+    assert_eq!(back.items().count(), 7);
+    // The lines of the new items are the very bytes this build wrote.
+    for line in json.lines().filter(|line| NEW_KINDS.iter().any(|name| line.contains(&kind(name)))) {
+        assert!(back.to_json().contains(line.trim_end_matches(',')), "{line}");
+    }
+}
+
+#[test]
 fn a_rectangle_is_hit_by_its_outline_and_when_filled_inside() {
     let board = board([rect((0., 0.), (100., 50.), false), rect((200., 0.), (300., 50.), true)]);
     let hit = |x, y, tolerance| board.hit(p(x, y), tolerance, &measure).map(|item| item.id);

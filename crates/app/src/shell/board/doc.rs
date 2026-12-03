@@ -4,6 +4,7 @@
 
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use app_core::FsError;
@@ -47,6 +48,12 @@ pub(in crate::shell) struct BoardDoc {
     root: PathBuf,
     /// Its name: the file is `boards/<name>.json`.
     name: String,
+    /// The name its file has as the writer's thread sees it: a rename there
+    /// changes it once the files are renamed, so a save queued after a
+    /// rename goes to the file the board is in, whether the rename worked
+    /// or not (a failed one must not let it write over the board it would
+    /// have taken the name of).
+    on_disk: Arc<Mutex<String>>,
     writer: Rc<NoteWriter>,
     known: Known,
     state: DocState,
@@ -86,6 +93,7 @@ impl BoardDoc {
         });
         let mut doc = Self {
             root,
+            on_disk: Arc::new(Mutex::new(name.clone())),
             name,
             writer,
             known: Known::default(),
@@ -194,6 +202,7 @@ impl BoardDoc {
             Disk::Moved(to) => {
                 // What is unsaved goes with it, to the new file.
                 let from = std::mem::replace(&mut self.name, to.clone());
+                *self.on_disk.lock().unwrap_or_else(PoisonError::into_inner) = to.clone();
                 cx.emit(BoardEvent::Renamed { from, to });
                 cx.notify();
             }
@@ -210,15 +219,19 @@ impl BoardDoc {
 
     /// Renames the board to `to`: its file and the text beside it, once
     /// what is unsaved of the board is written. Its saves go to the new
-    /// file from now on; when the rename fails, the old name comes back.
-    /// The caller has saved and closed the text beside it.
+    /// file once the files are renamed; when the rename fails, the old name
+    /// comes back and they stay with the old file. The caller has saved and
+    /// closed the text beside it.
     pub(in crate::shell) fn rename(&mut self, to: String, cx: &mut Context<Self>) {
         self.save(cx);
         let from = std::mem::replace(&mut self.name, to.clone());
         let renamed = {
-            let (from, to) = (from.clone(), to.clone());
-            self.writer
-                .with_folder(self.root.clone(), move |folder| folder.rename_board(&from, &to))
+            let (from, to, on_disk) = (from.clone(), to.clone(), self.on_disk.clone());
+            self.writer.with_folder(self.root.clone(), move |folder| {
+                folder.rename_board(&from, &to)?;
+                *on_disk.lock().unwrap_or_else(PoisonError::into_inner) = to;
+                Ok(())
+            })
         };
         cx.spawn(async move |this, cx| {
             let done = renamed.await;
@@ -307,10 +320,12 @@ impl BoardDoc {
         };
         let known = self.known.clone();
         let revision = self.revision;
-        let name = self.name.clone();
-        let answer = self
-            .writer
-            .with_folder(self.root.clone(), move |folder| board_io::save(folder, &name, &board, &known));
+        let on_disk = self.on_disk.clone();
+        let answer = self.writer.with_folder(self.root.clone(), move |folder| {
+            // Where the file is when this runs: after a rename queued before.
+            let name = on_disk.lock().unwrap_or_else(PoisonError::into_inner).clone();
+            board_io::save(folder, &name, &board, &known)
+        });
         cx.spawn(async move |this, cx| {
             let Ok(saved) = answer.await else {
                 return;
