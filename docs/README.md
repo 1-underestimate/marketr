@@ -1,43 +1,45 @@
-# Marktr のドキュメント
+# Marktr documentation
 
-Marktr（仮称）は、調べたものを手で投稿の形まで運ぶための、ローカル優先のデスクトップアプリです。SNS のフィード、ブラウザ、Markdown のメモ、絵コンテの板が 1 つのウィンドウに並び、中身はすべて自分のフォルダの中のファイルになります。
+**English** | [日本語](README.ja.md)
 
-![Story セクション: 左に絵コンテの板、右にメモ](../site/assets/shots/story.png)
+Marktr (a provisional name) is a local-first desktop app for carrying what you looked up, by hand, to the shape of a post. Social feeds, a browser, Markdown notes and a storyboard sit side by side in one window, and everything you make is a file in a folder of your own.
 
-## 使う人へ
+![The Story section: a storyboard on the left, a note on the right](../site/assets/shots/story.png)
 
-| 読むもの | 中身 | 目安 |
+## Using it
+
+| Read | What is in it | Time |
 |---|---|---|
-| [はじめる](guide/getting-started.md) | 要るもの、ビルドと起動、最初の 5 分 | 5 分 |
-| [使い方](guide/usage.md) | 画面の見方、ビューごとの操作 | 15 分 |
-| [キーの一覧](guide/shortcuts.md) | キーボードの操作を 1 ページに | 引くとき |
-| [フォルダとファイル](guide/files.md) | 何がどこに、どんな形で保存されるか | 5 分 |
+| [Getting started](guide/getting-started.md) | What you need, building and starting, the first five minutes | 5 min |
+| [Usage](guide/usage.md) | How the screen is laid out, and what each view does | 15 min |
+| [Keys](guide/shortcuts.md) | Every keyboard shortcut on one page | when you need one |
+| [Folders and files](guide/files.md) | What is saved where, and in what form | 5 min |
 
-## 作る人へ
+## Building it
 
-| 読むもの | 中身 |
+| Read | What is in it |
 |---|---|
-| [構造](architecture.md) | クレート、モジュール、データの流れ、設計の約束 |
-| [CONTRIBUTING](../CONTRIBUTING.md) | 環境、テスト、コードの決まり、コミットと版 |
-| [地図](map/README.md) | どこへ向かうか、何を基準に選ぶか（`design.md` は見た目、`build.md` は作り方、`features.md` は機能の設計） |
-| [決めたこと](../memory/decisions.md) | 何を、いつ、なぜ決めたか |
-| [要件](../REQUIREMENTS.md) | コンセプト、技術、データ設計、マイルストーン |
+| [Architecture](architecture.md) | Crates, modules, how data flows, the rules of the design |
+| [CONTRIBUTING](../CONTRIBUTING.md) | Setup, tests, code conventions, commits and versions |
+| [The map](map/README.md) (Japanese) | Where the product is going and how to choose (`design.md` for looks, `build.md` for how to build, `features.md` for feature designs) |
+| [Decisions](../memory/decisions.md) (Japanese) | What was decided, when and why |
+| [Requirements](../REQUIREMENTS.md) (Japanese) | Concept, technology, data design, milestones |
 
-いま何が動いて何がまだ無いかの正確な一覧は、ルートの [README](../README.md) の「今の状態」にあります。このドキュメントとずれていたら、README が正です。
+The exact list of what works today and what does not is in the root [README](../README.md), under 「今の状態」 (in Japanese). Where these pages and that list disagree, the README is right.
 
-## 約束
+## Three promises
 
-どの機能も、この 3 つを破りません。
+No feature breaks these.
 
-1. **軽い。** すぐ起動し、打った瞬間に反応する。重い部品（WebView）は、ブラウザと SNS の列にしか使わない。
-2. **手で操作しやすい。** 強みは AI ではなく、人が直接さわって作れること。
-3. **ファイルが正。** 中身は開いたフォルダの Markdown と JSON。アプリが無くても読める。アプリは、あなたが押したとき以外は通信しない（いま通信するのは、自分で開いたページを表示するブラウザだけ）。
+1. **Light.** It starts at once and answers the moment you type. The heavy part (a WebView) is used only for the browser and the social columns.
+2. **Made for hands.** The strength is not AI. It is that a person can touch things directly and make something.
+3. **Files are the truth.** What you make is Markdown and JSON in the folder you opened, readable without the app. The app does not talk to the network unless you press something (today, the only thing that does is the browser showing a page you opened).
 
-作らないもの: アプリがページを自動で操作して投稿すること、自動の返信や DM、アカウントの自動操作、有料 API の組み込み。いまのアプリは投稿を送りません（Copy して、自分の手で投稿します）。規則の正は [CLAUDE.md](../CLAUDE.md) の「禁止事項」です。
+Not built: the app driving a web page to post for you, automatic replies or direct messages, automated operation of an account, paid APIs built in. Today the app does not send posts at all: you copy the text and post it yourself. The rules themselves are in [CLAUDE.md](../CLAUDE.md), under 「禁止事項」.
 
-## 状態
+## Status
 
-- ベータ版。Windows でだけ確かめています。
-- 配布物（インストーラー）はまだ無く、ソースからビルドします。
-- リポジトリは非公開で、ライセンスはまだ決めていません。
-- 名前（Marktr）は仮のものです。
+- Beta. Checked on Windows only.
+- There is no installer yet: you build it from source.
+- LICENSE-TBD
+- The name (Marktr) is provisional.

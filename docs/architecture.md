@@ -1,39 +1,41 @@
-# 構造
+# Architecture
 
-コードがどう分かれていて、データがどう流れるか。初めてこのリポジトリを読む人が、10 分で全体をつかむためのページです。細かい作り方は [`map/build.md`](map/build.md)、見た目の決まりは [`map/design.md`](map/design.md) にあります。
+**English** | [日本語](architecture.ja.md)
 
-[ドキュメントの目次](README.md) ・ [CONTRIBUTING](../CONTRIBUTING.md)
+How the code is divided and how data flows. A page for someone reading this repository for the first time, to see the whole in ten minutes. How to build things in detail is in [`map/build.md`](map/build.md) and the rules of the look are in [`map/design.md`](map/design.md) (both in Japanese).
 
-**目次**
+[Documentation home](README.md) · [CONTRIBUTING](../CONTRIBUTING.md)
 
-- [ひと目で](#ひと目で)
-- [リポジトリの中](#リポジトリの中)
-- [3 つのクレート](#3-つのクレート)
-- [`app-core`: ファイルと、その中身](#app-core-ファイルとその中身)
-- [`app`: アプリ本体](#app-アプリ本体)
-- [`web-pane`: 埋め込みブラウザ](#web-pane-埋め込みブラウザ)
-- [データの流れ](#データの流れ)
-- [スレッド](#スレッド)
-- [設計の決まり](#設計の決まり)
-- [何かを足すときの入口](#何かを足すときの入口)
-- [テストと、画面の確かめ](#テストと画面の確かめ)
+**Contents**
 
-## ひと目で
+- [At a glance](#at-a-glance)
+- [What is in the repository](#what-is-in-the-repository)
+- [Three crates](#three-crates)
+- [`app-core`: files and what is in them](#app-core-files-and-what-is-in-them)
+- [`app`: the application](#app-the-application)
+- [`web-pane`: the embedded browser](#web-pane-the-embedded-browser)
+- [How data flows](#how-data-flows)
+- [Threads](#threads)
+- [The rules of the design](#the-rules-of-the-design)
+- [Where to start when adding something](#where-to-start-when-adding-something)
+- [Tests and checking on screen](#tests-and-checking-on-screen)
 
-Marktr は Rust のネイティブアプリです。画面は [GPUI](https://www.gpui.rs/)（Zed と同じ描画の土台）を `gpui-kit` 経由で使い、Web が要る所（ブラウザ、SNS の列、動画・音声・PDF の表示）だけ、OS の WebView2 をペインに埋め込みます。
+## At a glance
+
+Marktr is a native app written in Rust. The screen is drawn with [GPUI](https://www.gpui.rs/) (the rendering foundation Zed uses), through `gpui-kit`. Only where the web is needed (the browser, the social columns, showing video, audio and PDFs) is the system's WebView2 embedded in a pane.
 
 ```mermaid
 flowchart LR
-  subgraph APP["crates/app（アプリ本体）"]
-    SHELL["shell/<br>画面（GPUI のビュー）"]
-    LOGIC["src/*.rs<br>純ロジック"]
+  subgraph APP["crates/app (the application)"]
+    SHELL["shell/<br>the screen (GPUI views)"]
+    LOGIC["src/*.rs<br>pure logic"]
   end
-  CORE["crates/app-core<br>ファイルと中身のロジック"]
-  WEB["crates/web-pane<br>埋め込みブラウザ"]
-  FOLDER[("開いたフォルダ<br>Markdown / JSON")]
-  STATE[("state.json<br>画面の並び")]
-  PROFILE[("ブラウザの<br>プロファイル")]
-  NET(("Web"))
+  CORE["crates/app-core<br>files and the logic of their contents"]
+  WEB["crates/web-pane<br>the embedded browser"]
+  FOLDER[("the folder you open<br>Markdown / JSON")]
+  STATE[("state.json<br>the layout")]
+  PROFILE[("the browser's<br>profile")]
+  NET(("the web"))
 
   SHELL --> LOGIC
   SHELL --> CORE
@@ -45,205 +47,205 @@ flowchart LR
   WEB --> NET
 ```
 
-読み方:
+How to read it:
 
-- **ファイルに触るのは `app-core` だけ。** 開いたフォルダの外には出ません。
-- **いま通信するのは `web-pane` だけ。** それも、ユーザーが開いたページを表示するためだけです。
-- **`app` の中は 2 層。** 窓が無くてもテストできる純ロジック（`src/*.rs`）と、それを画面にする薄いビュー（`src/shell/`）。
+- **Only `app-core` touches files.** It never leaves the folder that was opened.
+- **Today only `web-pane` talks to the network**, and only to show a page the user opened.
+- **`app` has two layers.** Pure logic that can be tested without a window (`src/*.rs`), and thin views that put it on screen (`src/shell/`).
 
-## リポジトリの中
+## What is in the repository
 
 ```
 marketr/
 ├─ crates/
-│   ├─ app/            アプリ本体（実行ファイル `app`）
-│   ├─ app-core/       ファイルの読み書きと、メモ・クリップ・板のロジック
-│   └─ web-pane/       WebView2 を GPUI のペインに埋め込む部品
+│   ├─ app/            the application (the executable `app`)
+│   ├─ app-core/       reading and writing files; the logic of notes, clips, posts and boards
+│   └─ web-pane/       the part that embeds WebView2 in a GPUI pane
 ├─ docs/
-│   ├─ guide/          使う人向け（はじめる、使い方、キー、ファイル）
-│   ├─ architecture.md このページ
-│   ├─ map/            作る人向けの地図（方向、見た目、作り方、機能の設計、指示書）
-│   ├─ research/       調査メモ
-│   └─ screenshots/    画面の記録
-├─ site/               紹介用のウェブサイト（ビルドなしの静的ページ）
-├─ tools/ui-check/     画面を実際に動かして確かめるスクリプト
-├─ memory/             決めたこと（decisions.md）と、引き継ぎ（next_session.md）
-├─ spikes/             試作（WebView の埋め込みの検証）
-├─ README.md           いまの状態: 何が動くか
-├─ REQUIREMENTS.md     要件
-├─ CONTRIBUTING.md     開発に加わる人へ
-└─ CLAUDE.md / AGENTS.md   AI の作業者への規則
+│   ├─ guide/          for people who use it (getting started, usage, keys, files)
+│   ├─ architecture.md this page
+│   ├─ map/            the map for people who build it (direction, look, how to build, feature designs, briefs)
+│   ├─ research/       research notes
+│   └─ screenshots/    a record of the screen
+├─ site/               the website (a static page with no build step)
+├─ tools/ui-check/     scripts that drive the real screen to check it
+├─ memory/             what was decided (decisions.md) and the handover (next_session.md)
+├─ spikes/             experiments (checking how to embed a WebView)
+├─ README.md           the state today: what works
+├─ REQUIREMENTS.md     requirements
+├─ CONTRIBUTING.md     for people joining the work
+└─ CLAUDE.md / AGENTS.md   rules for AI workers
 ```
 
-`Dummy-project/`（試し用のフォルダ）と `refs/`（参考に読む他のプロジェクト）は、中身を Git に入れていません。
+`Dummy-project/` (a folder for trying things) and `refs/` (other projects kept for reading) are not in Git.
 
-## 3 つのクレート
+## Three crates
 
-| クレート | 役割 | 守ること |
+| Crate | What it does | What it keeps to |
 |---|---|---|
-| [`crates/app-core`](../crates/app-core) | ファイルの読み書きと、その中身の純ロジック | GPUI を知らない。窓なしでテストできる。開いたフォルダの外に出ない |
-| [`crates/web-pane`](../crates/web-pane) | 埋め込みブラウザ（WebView2）の部品 | ページとアプリの間の安全の規則を持つ。アプリが使うのは Windows でだけ |
-| [`crates/app`](../crates/app) | アプリ本体。殻、ビュー、コマンド、保存 | 見た目の値は `src/ui.rs`、製品名は `src/branding.rs` からだけ読む |
+| [`crates/app-core`](../crates/app-core) | Reading and writing files, and the pure logic of their contents | Knows nothing of GPUI. Testable without a window. Never leaves the opened folder |
+| [`crates/web-pane`](../crates/web-pane) | The embedded browser (WebView2) | Holds the safety rules between a page and the app. The app uses it on Windows only |
+| [`crates/app`](../crates/app) | The application: the shell, the views, commands, saving | Values of the look come only from `src/ui.rs`, the product's name only from `src/branding.rs` |
 
-依存は一方向です: `app` → `app-core`、`app` → `web-pane`。`app-core` と `web-pane` は、互いを知りません。
+Dependencies go one way: `app` → `app-core`, `app` → `web-pane`. `app-core` and `web-pane` do not know each other.
 
-外のクレートは少なく保っています。主なものは、描画の `gpui-kit`、ファイル監視の `notify`、無視規則の `ignore`、ごみ箱の `trash`、WebView の `lb-wry` と `webview2-com`、JSON の `serde_json` です（どれも MIT か Apache-2.0）。
+Outside crates are kept few. The main ones: `gpui-kit` for drawing, `notify` for watching files, `ignore` for ignore rules, `trash` for the Recycle Bin, `lb-wry` and `webview2-com` for the WebView, `serde_json` for JSON (all MIT or Apache-2.0).
 
-## `app-core`: ファイルと、その中身
+## `app-core`: files and what is in them
 
-| ファイル | 中身 |
+| File | What is in it |
 |---|---|
-| `workspace.rs` | `Workspace`: 開いたフォルダ。一覧、作成、改名、移動、複製、ごみ箱、監視。全部フォルダの中に閉じる |
-| `text_file.rs` | 文字コードと改行を保って読み書きする。`FileStamp` で「前に見たときから変わっていないか」を確かめてから置き換える |
-| `path.rs`、`name.rs`、`rules.rs` | フォルダ内の相対パス（`RelPath`）、名前の検査、ツリーが薄く出すものの規則 |
-| `watch.rs` | ディスクの変化の監視 |
-| `notes/` | メモの解析（frontmatter、`[[リンク]]`）、索引（リンク、逆リンク、タグ）、検索、グラフ |
-| `clips.rs` | クリップ: URL の掃除、Markdown への書き出しと読み戻し、上書きしない保存 |
-| `boards.rs`、`boards/` | 板: 項目、当たり判定、取り消しの履歴、JSON の形式 |
-| `posts.rs`、`posts/` | 投稿（`posts/` の Markdown）: 元の文と媒体ごとの版、変わった所だけを書き戻す、媒体ごとの文字数の数え方 |
+| `workspace.rs` | `Workspace`: the opened folder. Listing, creating, renaming, moving, duplicating, the Recycle Bin, watching. All confined to the folder |
+| `text_file.rs` | Reads and writes text keeping its encoding and line endings. A `FileStamp` checks "has it changed since I last saw it" before a file is replaced |
+| `path.rs`, `name.rs`, `rules.rs` | Paths relative to the folder (`RelPath`), checking names, the rules for what the tree dims |
+| `watch.rs` | Watching the disk for changes |
+| `notes/` | Parsing notes (frontmatter, `[[links]]`), the index (links, backlinks, tags), search, the graph |
+| `clips.rs` | Clips: cleaning the address, writing to Markdown and reading back, saving without replacing |
+| `boards.rs`, `boards/` | Boards: items, hit testing, the undo history, the JSON format |
+| `posts.rs`, `posts/` | Posts (Markdown in `posts/`): the base text and a version per platform, writing back only what changed, how each platform counts characters |
 
-ここにあるものは、ファイルの形式そのものです。形式については [フォルダとファイル](guide/files.md) を読んでください。
+What lives here is the file formats themselves. For the formats, read [Folders and files](guide/files.md).
 
-## `app`: アプリ本体
+## `app`: the application
 
-### 純ロジック（`crates/app/src/*.rs`）
+### Pure logic (`crates/app/src/*.rs`)
 
-| ファイル | 中身 |
+| File | What is in it |
 |---|---|
-| `panes.rs` | `PaneKind`（ビューの種類: id、名前、アイコン、説明、動くかどうか）と `PaneTree`（タイル分割の木） |
-| `sections.rs`、`tabs.rs`、`docks.rs`、`nav.rs` | セクション、ペインの中のタブ、パネル、ナビゲーション |
-| `commands.rs` | **コマンドの登録簿。** メニュー、キー、コマンドパレットは、全部ここから作られる |
-| `ui.rs` | **見た目の値。** 大きさ、隙間、角の丸み、色、動きの時間 |
-| `branding.rs` | 製品名、版、識別子 |
-| `persist.rs`、`store.rs` | 保存する並びの形（読みは寛容、書きは安定）と、`state.json` の読み書き |
-| `start.rs` | 起動時の引数（`--fresh`、`--folder`、`--run` など） |
-| `note_io.rs` | メモを書く専用のスレッド（`NoteWriter`） |
-| `tree_model.rs`、`tree_io.rs` | ファイルツリーの状態と、ディスクとのやりとり |
-| `board_tools.rs`、`board_viewport.rs`、`board_io.rs`、`board_outline.rs`、`board_cards.rs` | 板の道具の状態機械（図形、取っ手）、表示範囲、読み書きと複数の板、線の輪郭の作り置き、付箋に出す中身 |
-| `clip_io.rs`、`clip_list.rs` | クリップの保存と、Clips の一覧 |
-| `asset_library.rs`、`thumbnail.rs` | 素材の一覧・検索・並び、サムネイルの縮小と置き場。画像を展開するときの上限（板の画像もここを通る） |
-| `post_plan.rs` | 投稿の下書きとカレンダーが見せるもの: 媒体の表、検索、日付と数の読み方、カレンダーの 1 日に入る数 |
-| `social.rs`、`viewer.rs` | SNS のサイトの表、ファイルの種類の判定 |
-| `fuzzy.rs`、`graph_layout.rs`、`applog.rs` | あいまい一致、グラフの配置、ログ |
+| `panes.rs` | `PaneKind` (the kinds of view: id, name, icon, description, whether it works yet) and `PaneTree` (the tree of the tiled layout) |
+| `sections.rs`, `tabs.rs`, `docks.rs`, `nav.rs` | Sections, tabs inside a pane, panels, the navigation rail |
+| `commands.rs` | **The registry of commands.** Menus, keys and the command palette are all made from it |
+| `ui.rs` | **The values of the look.** Sizes, gaps, corner radii, colours, durations of motion |
+| `branding.rs` | The product's name, version and identifiers |
+| `persist.rs`, `store.rs` | The shape of the saved layout (lenient when read, stable when written) and reading and writing `state.json` |
+| `start.rs` | Start-up arguments (`--fresh`, `--folder`, `--run` and so on) |
+| `note_io.rs` | The thread that writes notes (`NoteWriter`) |
+| `tree_model.rs`, `tree_io.rs` | The file tree's state, and its exchange with the disk |
+| `board_tools.rs`, `board_viewport.rs`, `board_io.rs`, `board_outline.rs`, `board_cards.rs` | The state machine of the board's tools (shapes, handles), what is in view, reading and writing and several boards, the cached outlines of strokes, what a note card shows |
+| `clip_io.rs`, `clip_list.rs` | Saving clips, and the list in Clips |
+| `asset_library.rs`, `thumbnail.rs` | Listing, searching and sorting assets; shrinking thumbnails and holding them. The limits for decoding a picture (a board's images go through here too) |
+| `post_plan.rs` | What Post Draft and Content Calendar show: the table of platforms, search, how a day and a count read, how many posts fit in a day of the calendar |
+| `social.rs`, `viewer.rs` | The table of social sites, telling kinds of file apart |
+| `fuzzy.rs`, `graph_layout.rs`, `applog.rs` | Fuzzy matching, laying out the graph, the log |
 
-### 画面（`crates/app/src/shell/`）
+### The screen (`crates/app/src/shell/`)
 
-| ファイル | 中身 |
+| File | What is in it |
 |---|---|
-| `mod.rs` | `Shell`: 全体の状態と、画面の組み立て |
-| `actions.rs` | コマンドの実行（`Shell::run`）、キーの割り当て、メニュー |
-| `chrome.rs`、`nav_rail.rs`、`sidebar.rs`、`section_row.rs`、`dock_view.rs` | タイトルバーとステータスバー、ナビゲーション、ツリーの枠、セクションの帯、パネル |
-| `tiles.rs` | ペインのカード、タブの帯、ドラッグと落とす先。ビューの中身を種類で選ぶ所（`render_pane`） |
-| `new_tab.rs`、`settings.rs`、`overlays.rs` | 新しいタブの選ぶ画面、設定、パレット・ダイアログ・通知 |
-| `file_tree/`、`notes.rs`、`index.rs`、`graph_view.rs` | ツリー、メモ、メモの索引、グラフ |
-| `browser.rs`、`social.rs` | ブラウザと SNS の列（`web-pane` を使う側） |
-| `board/`、`storyboard.rs` | 描く板と、Storyboard のタブ |
-| `clips.rs`、`asset_library.rs` | Clips と Asset Library のビュー |
-| `post_draft.rs`、`post_doc.rs`、`calendar.rs` | Post Draft（一覧と、開いている 1 つの投稿）と Content Calendar |
-| `saving.rs` | 並びの保存 |
+| `mod.rs` | `Shell`: the state of the whole, and assembling the screen |
+| `actions.rs` | Running commands (`Shell::run`), binding keys, the menus |
+| `chrome.rs`, `nav_rail.rs`, `sidebar.rs`, `section_row.rs`, `dock_view.rs` | Title bar and status bar, the navigation rail, the tree's frame, the row of sections, the panels |
+| `tiles.rs` | A pane's card, the tab strip, dragging and where things can be dropped. Where a view's content is chosen by kind (`render_pane`) |
+| `new_tab.rs`, `settings.rs`, `overlays.rs` | The chooser of a new tab, Settings, the palette, dialogs and notifications |
+| `file_tree/`, `notes.rs`, `index.rs`, `graph_view.rs` | The tree, notes, the index of notes, the graph |
+| `browser.rs`, `social.rs` | The browser and the social columns (the side that uses `web-pane`) |
+| `board/`, `storyboard.rs` | The board you draw on, and the Storyboard tab |
+| `clips.rs`, `asset_library.rs` | The Clips and Asset Library views |
+| `post_draft.rs`, `post_doc.rs`, `calendar.rs` | Post Draft (the list, and the one post that is open) and Content Calendar |
+| `saving.rs` | Saving the layout |
 
-## `web-pane`: 埋め込みブラウザ
+## `web-pane`: the embedded browser
 
-WebView2 を、GPUI のペインの中の決まった矩形に置く部品です。ツールバー（アドレス欄、戻る、再読み込み、Clip）、プロファイル、寿命の管理を持ちます。
+The part that puts a WebView2 into a fixed rectangle inside a GPUI pane. It has the toolbar (address bar, back, reload, Clip), profiles, and the management of a page's lifetime.
 
-知っておくこと:
+Good to know:
 
-- **WebView は、アプリの描画の上に重なる別の窓です。** だから、通知やダイアログが出ている間、ページは静止画に替わります（ページがダイアログを覆わないため）。うまくいった知らせを通知で出さないのは、これが理由です。
-- **ページから来た文字列は信用しません。** タイトル、選んだ文章、URL は、ファイル名やメモに入れる前に無害にします。
-- **Preview**（動画・音声・PDF）も同じ部品で表示しますが、開いているフォルダのファイルしか出せず、ネットワークにつながらず、スクリプトも動かしません。
-- **プロファイル**（ログインと Cookie）は、このアプリ専用の場所に置きます。`--fresh` で起動したときは、使い捨てのプロファイルを使います。
+- **A WebView is a separate window laid over the app's own drawing.** So while a notification or a dialog is showing, the page is replaced by a still picture of itself (otherwise the page would cover the dialog). This is why good news is not announced with a notification.
+- **Strings that come from a page are not trusted.** A title, selected text and an address are made harmless before they go into a file name or a note.
+- **Preview** (video, audio, PDF) is shown with the same part, but it can show only files of the open folder, is not connected to the network and runs no scripts.
+- **The profile** (logins and cookies) is kept in a place that belongs to this app alone. Started with `--fresh`, the app uses a throwaway profile.
 
-## データの流れ
+## How data flows
 
-### メモを打ってから、ディスクに書かれるまで
+### From typing a note to the disk
 
 ```mermaid
 sequenceDiagram
-  participant U as 人
-  participant V as Notes のビュー<br>(shell/notes.rs)
-  participant W as NoteWriter<br>(別スレッド)
+  participant U as Person
+  participant V as Notes view<br>(shell/notes.rs)
+  participant W as NoteWriter<br>(its own thread)
   participant C as app-core<br>(text_file.rs)
-  participant D as ディスク
-  U->>V: 打つ
-  Note over V: 打ち終えて 0.8 秒待つ
-  V->>W: このメモを書いて
-  W->>C: write_text(パス, 中身, 前に見た印)
-  C->>D: 一時ファイルに書いて、置き換える
-  W-->>V: 書けた（または、書けなかった理由）
-  Note over V: 索引を更新し、逆リンクとグラフに反映する
+  participant D as Disk
+  U->>V: types
+  Note over V: waits 0.8 s after the last key
+  V->>W: write this note
+  W->>C: write_text(path, text, stamp last seen)
+  C->>D: write a temporary file, then replace
+  W-->>V: written (or why not)
+  Note over V: updates the index, backlinks and the graph
 ```
 
-ほかのアプリが先にそのファイルを変えていたら、「前に見た印」（`FileStamp`）が合わないので書かずに戻り、画面に「どちらを残すか」の帯が出ます。ほかのアプリによる変更は、監視（`watch.rs`）が知らせます。
+If another program changed the file first, the stamp last seen (`FileStamp`) does not match: nothing is written, and the screen shows a strip asking which one to keep. Changes made by other programs are reported by the watcher (`watch.rs`).
 
-### Clip を押してから、ファイルになるまで
+### From pressing Clip to a file
 
 ```mermaid
 sequenceDiagram
-  participant P as ページ<br>(WebView2)
+  participant P as Page<br>(WebView2)
   participant B as web-pane
   participant S as Shell<br>(shell/browser.rs)
   participant C as app-core<br>(clips.rs)
-  participant D as ディスク
-  P->>B: 選んだ文章、タイトル、URL
-  B->>S: クリップの材料
-  S->>C: Clip を作る（URL を掃除し、文字を無害にする）
-  C->>D: clips/日付 タイトル.md（同じ名前は上書きしない）
-  S-->>S: ステータスバーに 5 秒、Log に 1 行
+  participant D as Disk
+  P->>B: selected text, title, address
+  B->>S: what the clip is made of
+  S->>C: make a Clip (clean the address, make the text harmless)
+  C->>D: clips/date title.md (a file of that name is not replaced)
+  S-->>S: five seconds in the status bar, one line in the Log
 ```
 
-### 画面の並び
+### The layout of the screen
 
-セクション、ペイン、大きさ、開いていたタブなどは、変更から約 0.2 秒後に、別スレッドで `state.json` に書きます（一時ファイルに書いてから置き換える）。読み込みは失敗しません。壊れていたら、壊れた部分だけ既定に戻して起動します。
+Sections, panes, sizes, open tabs and the rest are written to `state.json` about 0.2 seconds after a change, on another thread (a temporary file, then a replace). Reading never fails: if the file is damaged, only the damaged part goes back to the default and the app starts.
 
-## スレッド
+## Threads
 
-UI スレッドは、ディスクにも重い計算にも触りません。
+The UI thread touches neither the disk nor heavy computation.
 
-| 仕事 | どこで |
+| Work | Where |
 |---|---|
-| 描画、入力、状態の更新 | UI スレッド |
-| ツリーの一覧、作成・改名・ごみ箱、監視 | バックグラウンド |
-| メモの読み書き | `NoteWriter` の専用スレッド（順番に実行する） |
-| 並びの保存 | 別スレッド |
-| 素材の走査、サムネイルの縮小（同時に 2 枚） | 別スレッド。ペインが出ている間だけ |
-| ページの表示 | WebView2 のプロセス |
+| Drawing, input, updating state | The UI thread |
+| Listing the tree; creating, renaming, the Recycle Bin; watching | In the background |
+| Reading and writing notes | `NoteWriter`'s own thread (one thing after another) |
+| Saving the layout | Another thread |
+| Scanning for assets, shrinking thumbnails (two at a time) | Another thread, only while the pane is showing |
+| Showing pages | WebView2's own processes |
 
-裏の仕事の結果が戻ってきたときは、まだ同じ対象を見ているかを確かめてから反映します（フォルダを替えたあとに、前のフォルダの一覧が画面に出ない、ということです）。
+When background work comes back, it is applied only after checking that the screen is still looking at the same thing (so the listing of the previous folder never shows up after you switched folders).
 
-## 設計の決まり
+## The rules of the design
 
-短く言うと、次の 7 つです。理由と手本は [`map/build.md`](map/build.md) にあります。
+In short, these seven. The reasons and the models to copy are in [`map/build.md`](map/build.md).
 
-1. **ロジックは窓の外に。** 純ロジックは普通のモジュールに書いてテストし、ビューは薄くする。
-2. **値は 1 か所。** 大きさと色は `ui.rs`、名前は `branding.rs`、コマンドとキーは `commands.rs`。
-3. **ファイルが正。** アプリの中の状態は、ファイルから作り直せる。索引はメモリの上にあり、フォルダを開くたびに作る。
-4. **ユーザーのファイルを壊さない。** 上書きしない、消さずにごみ箱へ、読めないものは触らない、知らない項目は消さずに書き戻す。
-5. **見える分だけ描く。** 長い一覧（ツリー、Clips、素材）は、画面に入る行だけを描く。
-6. **id は変えない。** ビューの `id`、コマンドの `id` は保存した並びに入っているので、一度決めたら変えない。
-7. **勝手に通信しない。** 通信するのは、ユーザーが開いたページを表示するブラウザだけ。投稿を送る機能を足すときも、ユーザーが自分でつないだサービスへ、押して確認したものだけを渡す。外部のプログラムは、ユーザーが自分で入れたものだけを呼ぶ。
+1. **Logic stays outside the window.** Pure logic goes in ordinary modules with tests; views stay thin.
+2. **One place for each value.** Sizes and colours in `ui.rs`, the name in `branding.rs`, commands and keys in `commands.rs`.
+3. **Files are the truth.** The state inside the app can be rebuilt from the files. The index lives in memory and is built each time a folder is opened.
+4. **Never damage the user's files.** No overwriting, the Recycle Bin instead of deletion, what cannot be read is left alone, unknown items are written back and not dropped.
+5. **Draw only what is in view.** Long lists (the tree, Clips, assets) draw only the rows on screen.
+6. **An id never changes.** A view's `id` and a command's `id` are in saved layouts, so once chosen they stay.
+7. **No talking to the network unasked.** The only thing that does is the browser showing a page the user opened. When sending a post is added, it hands over only what the user pressed and confirmed, to a service the user connected. Outside programs are called only if the user installed them.
 
-## 何かを足すときの入口
+## Where to start when adding something
 
-| 足すもの | 触る所 | 手本 |
+| To add | Touch | Model |
 |---|---|---|
-| コマンド（メニュー、キー、パレットに出るもの） | `commands.rs` に登録し、`shell/actions.rs` で実行する | `map/build.md` の型 B |
-| ビュー | `panes.rs` の `PaneKind`、`shell/<名前>.rs`、`shell/tiles.rs` の `render_pane` | 型 A（Storyboard が手本） |
-| パネル | `docks.rs` の `PANELS` に 1 行（コマンドとメニューは自動で増える） | Log |
-| 設定の項目 | `shell/settings.rs` と、保存する形 `persist.rs` | 型 C |
-| ファイルの形式 | `app-core` に、往復のテストと一緒に | 型 D（板の JSON が手本） |
-| 見た目の値 | `ui.rs` に、名前つきの定数として | [`map/design.md`](map/design.md) |
-| SNS のサイト | `social.rs` の表 | |
-| 起動時の引数 | `start.rs` | |
+| A command (something in a menu, on a key, in the palette) | Register it in `commands.rs`, run it in `shell/actions.rs` | Pattern B in `map/build.md` |
+| A view | `PaneKind` in `panes.rs`, `shell/<name>.rs`, `render_pane` in `shell/tiles.rs` | Pattern A (Storyboard is the model) |
+| A panel | One line in `PANELS` in `docks.rs` (the command and the menu item follow) | Log |
+| A setting | `shell/settings.rs`, and the saved shape in `persist.rs` | Pattern C |
+| A file format | In `app-core`, together with round-trip tests | Pattern D (the board's JSON is the model) |
+| A value of the look | In `ui.rs`, as a named constant | [`map/design.md`](map/design.md) |
+| A social site | The table in `social.rs` | |
+| A start-up argument | `start.rs` | |
 
-## テストと、画面の確かめ
+## Tests and checking on screen
 
 ```powershell
-cargo test -p app -p app-core -p web-pane   # 純ロジック、ディスク、ブラウザ部品
-cargo check -p app                          # 警告を増やさない
+cargo test -p app -p app-core -p web-pane   # pure logic, the disk, the browser part
+cargo check -p app                          # add no warnings
 ```
 
-- テストは、窓もネットワークも外のプログラムも使いません。ディスクの試験は一時フォルダで行います。
-- 画面は、[`tools/ui-check/post.ps1`](../tools/ui-check/post.ps1) で確かめます。アプリの窓にだけクリックとキーを送るので、使っている人のマウスとキーボードは動きません。必ず `--fresh` と `--folder` を付けて、試験用のフォルダで行います。
-- ウェブサイトは、[`tools/ui-check/site-shot.mjs`](../tools/ui-check/site-shot.mjs)（ヘッドレスの Edge）で撮って確かめます。
+- Tests use no window, no network and no outside program. Disk tests run in temporary folders.
+- The screen is checked with [`tools/ui-check/post.ps1`](../tools/ui-check/post.ps1). It sends clicks and keys only to the app's own window, so the mouse and keyboard of whoever is using the machine do not move. Always pass `--fresh` and `--folder`, with a folder made for the test.
+- The website is checked with [`tools/ui-check/site-shot.mjs`](../tools/ui-check/site-shot.mjs) (a headless Edge that takes pictures).
 
-手順は [CONTRIBUTING](../CONTRIBUTING.md) に、細かい決まりは [`map/build.md`](map/build.md) の 4 節にあります。
+The steps are in [CONTRIBUTING](../CONTRIBUTING.md); the finer rules are in section 4 of [`map/build.md`](map/build.md).

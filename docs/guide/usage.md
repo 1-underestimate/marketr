@@ -1,314 +1,316 @@
-# 使い方
+# Usage
 
-画面の見方と、ビューごとの操作。上から読んでも、要る所だけ引いても使えます。
+**English** | [日本語](usage.ja.md)
 
-[ドキュメントの目次](../README.md) ・ 前: [はじめる](getting-started.md) ・ [キーの一覧](shortcuts.md)
+How the screen is laid out, and what each view does. Read it top to bottom, or look up only the part you need.
 
-**目次**
+[Documentation home](../README.md) · Previous: [Getting started](getting-started.md) · [Keys](shortcuts.md)
 
-- [画面の見方](#画面の見方)
-- [セクション: 作業場所を切り替える](#セクション-作業場所を切り替える)
-- [ビューを開く](#ビューを開く)
-- [ペインを並べる](#ペインを並べる)
-- [ファイルツリー](#ファイルツリー)
-- [メモ（Notes）](#メモnotes)
-- [ブラウザ（Browser）とクリップ](#ブラウザbrowserとクリップ)
-- [SNS の列（SNS Columns）](#sns-の列sns-columns)
-- [クリップの一覧（Clips）](#クリップの一覧clips)
-- [絵コンテ（Storyboard）](#絵コンテstoryboard)
-- [素材（Asset Library と Preview）](#素材asset-library-と-preview)
-- [投稿の下書きと計画（Post Draft と Content Calendar）](#投稿の下書きと計画post-draft-と-content-calendar)
-- [コマンドパレット](#コマンドパレット)
-- [設定とテーマ](#設定とテーマ)
-- [下と右のパネル](#下と右のパネル)
-- [まだ無いもの](#まだ無いもの)
+**Contents**
 
-## 画面の見方
+- [The screen](#the-screen)
+- [Sections: switch your workplace](#sections-switch-your-workplace)
+- [Opening a view](#opening-a-view)
+- [Arranging panes](#arranging-panes)
+- [The file tree](#the-file-tree)
+- [Notes](#notes)
+- [Browser and clipping](#browser-and-clipping)
+- [SNS Columns](#sns-columns)
+- [Clips](#clips)
+- [Storyboard](#storyboard)
+- [Asset Library and Preview](#asset-library-and-preview)
+- [Post Draft and Content Calendar](#post-draft-and-content-calendar)
+- [The command palette](#the-command-palette)
+- [Settings and themes](#settings-and-themes)
+- [The bottom and right panels](#the-bottom-and-right-panels)
+- [Not there yet](#not-there-yet)
 
-![Story セクション: ファイルツリー、絵コンテ、メモ](../../site/assets/shots/story.png)
+## The screen
+
+![The Story section: the file tree, a storyboard, a note](../../site/assets/shots/story.png)
 
 ```
 ┌──────────────────────────────────────────────────────────────────────┐
-│ File  View  Post  Board  Browser  Window  Help        Marktr ⚙ ─ □ × │  メニューバー
-│ (1 Social) (2 Story) (3 Contents) (4 Research) +                     │  セクション
+│ File  View  Post  Board  Browser  Window  Help        Marktr ⚙ ─ □ × │  menu bar
+│ (1 Social) (2 Story) (3 Contents) (4 Research) +                     │  sections
 ├───┬────────────┬─────────────────────────┬───────────────────────────┤
-│ ▤ │ フォルダ    │ [ Storyboard ]          │ [ Hooks × ]  +            │  タブ
+│ ▤ │ folder     │ [ Storyboard ]          │ [ Hooks × ]  +            │  tabs
 │ + │  boards    │                         │                           │
-│ ✎ │  clips     │        ペイン            │        ペイン              │
+│ ✎ │  clips     │         pane            │          pane             │
 │ … │  notes     │                         │                           │
 ├───┴────────────┴─────────────────────────┴───────────────────────────┤
-│ ● Story · 2 panes                                Notes  v0.3.x  ▭ ▯  │  ステータスバー
+│ ● Story · 2 panes                                Notes  v0.3.x  ▭ ▯  │  status bar
 └──────────────────────────────────────────────────────────────────────┘
   ↑        ↑
-  │        ファイルツリー
-  ナビゲーション
+  │        file tree
+  navigation rail
 ```
 
-| 呼び名 | 何か |
+| Name | What it is |
 |---|---|
-| **セクション** | 上の帯の丸いチップ（Social、Story、Contents、Research）。作業場所。セクションごとに、ペインの並びを持つ |
-| **ペイン** | 画面を分けている 1 枚のカード |
-| **タブ** | ペインの見出し。Browser、Notes、SNS Columns のペインは、1 枚の中にタブを何枚も持てる |
-| **ビュー** | タブの中身の種類（Notes、Storyboard、Browser など） |
-| **ナビゲーション** | 左端の細い列。ファイルツリーの出し入れ、新しいタブ、各ビューを開くボタン |
-| **パネル** | 下と右から出し入れする場所（Log など） |
+| **Section** | A round chip in the top row (Social, Story, Contents, Research). A workplace: each section keeps its own arrangement of panes |
+| **Pane** | One card of the divided screen |
+| **Tab** | The heading of a pane. Browser, Notes and SNS Columns panes can hold several tabs in one pane |
+| **View** | The kind of thing a tab shows (Notes, Storyboard, Browser and so on) |
+| **Navigation rail** | The narrow column at the far left: show or hide the file tree, a new tab, a button for each view |
+| **Panel** | The areas that slide in from the bottom and the right (Log and others) |
 
-オレンジは「いまここ」の印です。いまのセクションのチップ、フォーカスのあるペインの枠とタブ、ナビゲーションの現在のビューがオレンジになります。
+Orange means "you are here": the chip of the current section, the frame and tab of the focused pane, and the current view in the navigation rail are orange.
 
-## セクション: 作業場所を切り替える
+## Sections: switch your workplace
 
-セクションは、ペインの並びを丸ごと切り替える作業場所です。順番に決まった流れはありません。
+A section swaps the whole arrangement of panes. Their order implies no workflow.
 
-| すること | 操作 |
+| To | Do |
 |---|---|
-| 切り替える | チップをクリック、<kbd>Alt</kbd>+<kbd>1</kbd>〜<kbd>9</kbd>、<kbd>Ctrl</kbd>+<kbd>Tab</kbd>（前へは <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Tab</kbd>） |
-| 足す | 帯の `+`（9 個まで） |
-| 並べ替える | チップをドラッグして、別のチップに落とす |
-| 閉じる | Window → Close Section。ビューが入っていれば、先に確認が出る。フォルダの中のファイルは消えない |
+| Switch | Click a chip, <kbd>Alt</kbd>+<kbd>1</kbd>–<kbd>9</kbd>, or <kbd>Ctrl</kbd>+<kbd>Tab</kbd> (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Tab</kbd> for the previous one) |
+| Add one | The `+` in the row (up to nine) |
+| Reorder | Drag a chip onto another chip |
+| Close one | Window → Close Section. If it holds views, you are asked first. No file in your folder is removed |
 
-既定では Social が先頭で、起動するとまず SNS の列が出ます。
+By default Social comes first, so the app opens on the social columns.
 
-## ビューを開く
+## Opening a view
 
-入口は 3 つあり、どれも同じ結果になります。
+There are three ways in, and they all do the same thing.
 
-1. **新しいタブ**（<kbd>Ctrl</kbd>+<kbd>T</kbd>、またはナビゲーションの `+`）。空のタブが出て、開けるビューがタイルで並びます。
-2. **ナビゲーション**の各ボタン、またはメニュー。
-3. **キー**（<kbd>Ctrl</kbd>+数字）か、[コマンドパレット](#コマンドパレット)。
+1. **A new tab** (<kbd>Ctrl</kbd>+<kbd>T</kbd>, or the `+` in the navigation rail). An empty tab appears with a tile for each view you can open.
+2. The buttons of the **navigation rail**, or the menus.
+3. **Keys** (<kbd>Ctrl</kbd>+a digit) or [the command palette](#the-command-palette).
 
-![新しいタブ: 開けるビューのタイル](../../site/assets/shots/newtab.png)
+![A new tab: a tile for each view](../../site/assets/shots/newtab.png)
 
-| ビュー | キー | すること | 中身の置き場 |
+| View | Key | What you do there | Where its content lives |
 |---|---|---|---|
-| Notes | <kbd>Ctrl</kbd>+<kbd>1</kbd> | Markdown のメモを書いて、つなぐ | フォルダの中の `.md` |
-| Storyboard | <kbd>Ctrl</kbd>+<kbd>2</kbd> | 板に描いて、横に台本を書く | `boards/<名前>.json`、`boards/<名前>.md` |
-| Asset Library | <kbd>Ctrl</kbd>+<kbd>3</kbd> | フォルダの画像・動画・音声・PDF を探す | 読むだけ |
-| Content Calendar | <kbd>Ctrl</kbd>+<kbd>4</kbd> | 投稿を月の表で計画する | `posts/` を読み、日付だけ書く |
-| Post Draft | <kbd>Ctrl</kbd>+<kbd>5</kbd> | 投稿を 1 度書いて、媒体ごとに合わせる | `posts/` の `.md` |
-| Browser | <kbd>Ctrl</kbd>+<kbd>6</kbd> | ページを見て、クリップする | クリップは `clips/` |
-| SNS Columns | <kbd>Ctrl</kbd>+<kbd>7</kbd> | 自分のフィードを横に並べて見る | 列の並びはアプリの設定 |
-| Clips | （キーなし） | 取ったページの一覧 | `clips/` を読む |
-| Preview | （ツリーから） | 画像、動画、音声、PDF を表示する | 読むだけ |
+| Notes | <kbd>Ctrl</kbd>+<kbd>1</kbd> | Write Markdown notes and link them | `.md` files in your folder |
+| Storyboard | <kbd>Ctrl</kbd>+<kbd>2</kbd> | Draw on a board, with a script beside it | `boards/<name>.json`, `boards/<name>.md` |
+| Asset Library | <kbd>Ctrl</kbd>+<kbd>3</kbd> | Find the folder's images, videos, audio and PDFs | read only |
+| Content Calendar | <kbd>Ctrl</kbd>+<kbd>4</kbd> | Plan posts on a month | reads `posts/`, writes only the date |
+| Post Draft | <kbd>Ctrl</kbd>+<kbd>5</kbd> | Write a post once and fit it to each platform | `.md` files in `posts/` |
+| Browser | <kbd>Ctrl</kbd>+<kbd>6</kbd> | Look at pages and clip them | clips go to `clips/` |
+| SNS Columns | <kbd>Ctrl</kbd>+<kbd>7</kbd> | See your own feeds side by side | the order of columns is an app setting |
+| Clips | (no key) | The list of pages you kept | reads `clips/` |
+| Preview | (from the tree) | Show an image, a video, audio or a PDF | read only |
 
-新しいタブの下の段に「Coming later」として出るビューは、まだ下絵です。開くと、タイトルの横に **Sketch** の印が出ます。開発が進むと、上の段のタイルに移ります（どれが動くかの、いまの正確な一覧は [README](../../README.md) の「今の状態」）。
+Views listed under "Coming later" in the lower row of a new tab are still sketches. Open one and a **Sketch** mark appears beside its title. As development goes on they move up to the tiles (for which views work right now, see 「今の状態」 in the [README](../../README.md)).
 
-## ペインを並べる
+## Arranging panes
 
-ビューを開くと、フォーカスのあるペインが半分に割れて、そこに入ります（横長なら左右、縦長なら上下）。空のタブがあれば、割らずにそこへ入ります。
+Opening a view splits the focused pane in half and puts the view there (left and right if the pane is wide, top and bottom if it is tall). If there is an empty tab, the view goes into it without a split.
 
-| すること | 操作 |
+| To | Do |
 |---|---|
-| ペインを閉じる | タブの `×`、タブを中クリック、<kbd>Ctrl</kbd>+<kbd>W</kbd> |
-| 2 つのペインを入れ替える | タブをドラッグして、別のペインに落とす |
-| 別のセクションへ移す | タブをドラッグして、セクションのチップに落とす |
-| 大きさを変える | ペインの間の隙間をドラッグ |
-| ペインの中のタブを切り替える | <kbd>Ctrl</kbd>+<kbd>PageDown</kbd> / <kbd>Ctrl</kbd>+<kbd>PageUp</kbd> |
-| ペインの中のタブを並べ替える | タブをドラッグして、同じ帯の別のタブに落とす |
+| Close a pane | The `×` on its tab, a middle click on its tab, or <kbd>Ctrl</kbd>+<kbd>W</kbd> |
+| Swap two panes | Drag a tab onto another pane |
+| Move a pane to another section | Drag its tab onto a section chip |
+| Resize | Drag the gap between panes |
+| Switch tabs inside a pane | <kbd>Ctrl</kbd>+<kbd>PageDown</kbd> / <kbd>Ctrl</kbd>+<kbd>PageUp</kbd> |
+| Reorder tabs inside a pane | Drag a tab onto another tab of the same strip |
 
-- 1 つのセクションにペインは 8 枚まで。半分にすると 320×220 より小さくなるときは、割らずに右上に知らせが出ます。
-- 並び、大きさ、開いていたメモと Browser のタブは保存され、次の起動で戻ります。
+- A section holds up to eight panes. If a half would be smaller than 320×220, the pane is not split and a notice appears at the top right.
+- The arrangement, the sizes, and the notes and Browser tabs that were open are saved and come back the next time you start.
 
-## ファイルツリー
+## The file tree
 
-左のカードが、開いたフォルダの中身です。<kbd>Ctrl</kbd>+<kbd>B</kbd> で出し入れします。
+The card on the left is the folder you opened. <kbd>Ctrl</kbd>+<kbd>B</kbd> shows or hides it.
 
-- クリックで開きます。Markdown とテキストは Notes に、画像・動画・音声・PDF は Preview に出ます。
-- 右クリックのメニュー: New File、New Folder、Rename（<kbd>F2</kbd>）、Duplicate、Move to Trash（<kbd>Delete</kbd>）、Copy Relative Path、Reveal in File Explorer。
-- 消す操作は、ごみ箱へ送るだけです。完全に消す操作はありません。
-- New File は拡張子を付け足しません。メモにするなら `plan.md` のように打ちます。
-- `.gitignore` で無視されたものと隠しファイルは、薄く出ます。
-- ほかのアプリがフォルダを変えると、ツリーはその場でついていきます。
+- Click to open. Markdown and text open in Notes; images, video, audio and PDFs open in Preview.
+- Right-click menu: New File, New Folder, Rename (<kbd>F2</kbd>), Duplicate, Move to Trash (<kbd>Delete</kbd>), Copy Relative Path, Reveal in File Explorer.
+- Removing something only sends it to the Recycle Bin. There is no way to delete for good.
+- New File does not add an extension. For a note, type a name such as `plan.md`.
+- Entries ignored by `.gitignore`, and hidden files, are shown dimmed.
+- When another program changes the folder, the tree follows at once.
 
-キーボード（ツリーにフォーカスがある間）: <kbd>↑</kbd> <kbd>↓</kbd> で移動、<kbd>→</kbd> で開く、<kbd>←</kbd> で閉じる、<kbd>Enter</kbd> で開く。
+Keyboard (while the tree has the focus): <kbd>↑</kbd> <kbd>↓</kbd> to move, <kbd>→</kbd> to open, <kbd>←</kbd> to close, <kbd>Enter</kbd> to open.
 
-## メモ（Notes）
+## Notes
 
-メモは Markdown のファイルです。書き方は Obsidian と同じなので、同じフォルダを Obsidian でもそのまま開けます。
+A note is a Markdown file. The syntax is Obsidian's, so the same folder opens in Obsidian as it is.
 
-![メモのグラフ: メモが点、リンクが線](../../site/assets/shots/graph.png)
+![The graph of notes: notes are dots, links are lines](../../site/assets/shots/graph.png)
 
-| すること | 操作 |
+| To | Do |
 |---|---|
-| 新しいメモ | <kbd>Ctrl</kbd>+<kbd>N</kbd>（開いているメモと同じフォルダに `Untitled.md`） |
-| 編集とプレビューを切り替える | <kbd>Ctrl</kbd>+<kbd>E</kbd> |
-| すぐ保存する | <kbd>Ctrl</kbd>+<kbd>S</kbd>（何もしなくても、打ち終えて 0.8 秒で保存される） |
-| 名前から開く | <kbd>Ctrl</kbd>+<kbd>P</kbd>（無い名前を打つと、その名前で作る行が出る） |
-| 全部のメモを検索する | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>（`tag:名前`、`path:文字`、`"語句"` が使える） |
-| グラフで見る | <kbd>Ctrl</kbd>+<kbd>G</kbd>（点を押すと、そのメモが開く） |
+| Make a note | <kbd>Ctrl</kbd>+<kbd>N</kbd> (`Untitled.md`, in the folder of the note that is open) |
+| Switch between editing and the preview | <kbd>Ctrl</kbd>+<kbd>E</kbd> |
+| Save now | <kbd>Ctrl</kbd>+<kbd>S</kbd> (it is saved anyway, 0.8 seconds after you stop typing) |
+| Open by name | <kbd>Ctrl</kbd>+<kbd>P</kbd> (type a name that does not exist and a row offers to make it) |
+| Search every note | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> (`tag:name`, `path:text` and `"a phrase"` work) |
+| See the graph | <kbd>Ctrl</kbd>+<kbd>G</kbd> (press a dot and that note opens) |
 
-**つなぐ。** `[[メモ名]]` と書くと、そのメモへのリンクになります（`[[メモ名|表示名]]`、`[[メモ名#見出し]]` も）。プレビューでクリックすると開き、まだ無いメモなら作って開きます。メモの下には、そのメモを指しているメモ（逆リンク）が、リンクのある行つきで並びます。
+**Linking.** `[[Note name]]` is a link to that note (`[[Note name|shown text]]` and `[[Note name#Heading]]` too). Click it in the preview and the note opens; if it does not exist yet, it is made and opened. Under a note, the notes that point to it (backlinks) are listed with the line the link is on.
 
-**守られること。**
+**What is kept safe.**
 
-- 保存は、一時ファイルに書いてから置き換えます。途中で落ちても、元のメモは壊れません。
-- 改行コードと BOM は、元のファイルのまま保ちます。
-- ほかのアプリが同じメモを変えたとき、こちらに未保存の文字があれば上書きせず、「ファイルを読み込む」か「自分のを残す」かを選ぶ帯が出ます。
-- プレビューのチェックボックスは、クリックするとファイルに書き込まれます。
-- 1MB を超えるファイルは開きません。
+- A save writes a temporary file and then replaces the note. If the app stops halfway, the old note is intact.
+- Line endings and the BOM stay as they were in the file.
+- If another program changed the same note and you have unsaved text, nothing is overwritten: a strip asks whether to load the file or keep yours.
+- A checkbox clicked in the preview is written to the file.
+- Files over 1 MB are not opened.
 
-## ブラウザ（Browser）とクリップ
+## Browser and clipping
 
-Browser のペインは本物のブラウザです（Windows の WebView2）。アドレス欄に URL か検索語を入れます。タブの帯の `+` でページを足せます（1 ペインに 20 枚まで）。
+A Browser pane is a real browser (WebView2, on Windows). Type an address or a search into the address bar. The `+` in the tab strip adds a page (up to 20 in one pane).
 
-**クリップ**は、見たものをファイルにする操作です。
+**Clipping** turns what you saw into a file.
 
-1. 残したい文章を選ぶ（選ばなければ、ページのリンクだけ）。
-2. ツールバーの **Clip**、または <kbd>Ctrl</kbd>+<kbd>D</kbd>。
-3. `clips/2026-12-03 ページのタイトル.md` ができる。同じ内容が、Markdown でクリップボードにも入る。
+1. Select the text you want to keep (with nothing selected, only the link to the page is kept).
+2. Press **Clip** in the toolbar, or <kbd>Ctrl</kbd>+<kbd>D</kbd>.
+3. `clips/2026-12-03 The page's title.md` is written. The same content also goes to the clipboard as Markdown.
 
-クリップについて知っておくこと:
+Good to know about clips:
 
-- 同じ名前のファイルがあっても、上書きしません（`… copy.md` になります）。
-- 保存する前に、URL からトークンや追跡用の部分（`utm_*`、`fbclid`、`access_token` など）を消します。フォルダを Git に入れても、鍵が残りません。
-- 引用は文字として書き込まれます。ページの文章が、メモにリンクや画像や HTML を足すことはありません。
-- 保存できたことは、ステータスバーに 5 秒出ます。
-- フォルダを開いていないときは、クリップボードに入れるだけです。
+- A file with the same name is never replaced (the new one becomes `… copy.md`).
+- Before saving, tokens and tracking parts are removed from the address (`utm_*`, `fbclid`, `access_token` and the like). Put the folder in Git and no key goes with it.
+- The quotation is written as plain characters. Text from a page cannot add links, images or HTML to your note.
+- The status bar says for five seconds that the clip was saved.
+- With no folder open, the clip only goes to the clipboard.
 
-ログインと Cookie は、このアプリ専用のプロファイルに残ります（[フォルダとファイル](files.md)）。ログインは、自分の手で行います。
+Logins and cookies stay in a profile that belongs to this app alone ([Folders and files](files.md)). You log in yourself.
 
-## SNS の列（SNS Columns）
+## SNS Columns
 
-Instagram、X、TikTok などの本物のサイトを、横に並べて同時に見るビューです。1 列が 1 つのブラウザで、ログインも操作も自分の手で行います。アプリが代わりに投稿したり、操作したりすることはありません。
+A view that shows real sites such as Instagram, X and TikTok side by side. Each column is a browser of its own; you log in and you act. The app never posts or acts for you.
 
-- 1 列は 340px から。ペインの幅に入る数だけ並び、入らない列はタブをクリックすると出ます。
-- タブの帯の `+` で列を足します（Instagram、X、TikTok、Threads、YouTube。6 列まで）。
-- 列の見出しに、Clip、戻る、再読み込み、ホーム、列を左右へ動かすボタンがあります。
-- 列の中の「新しいウィンドウで開く」リンクは、列を置き換えず、Browser のペインの新しいタブで開きます。
-- 見ていないセクションの列は、30 秒たつと休みます（メモリを返すため）。
+- A column is at least 340 px wide. As many are shown as fit in the pane; the rest come up when you click their tabs.
+- The `+` in the tab strip adds a column (Instagram, X, TikTok, Threads, YouTube; up to six).
+- A column's header has Clip, back, reload, home, and buttons that move the column left or right.
+- A link that asks for a new window does not replace the column: it opens in a new tab of a Browser pane.
+- Columns of a section you are not looking at go to rest after 30 seconds (to give memory back).
 
-## クリップの一覧（Clips）
+## Clips
 
-`clips/` のクリップを、取った日の新しい順に並べます。新しいタブのタイル、ナビゲーションのいちばん下、Browser メニューの「Open Clips」から開きます。
+The clips in `clips/`, newest first. Open it from a tile of a new tab, from the bottom of the navigation rail, or from Browser → Open Clips.
 
-![右下が Clips: 題、サイト、日、引用の最初の 2 行](../../site/assets/shots/clips.png)
+![Bottom right is Clips: title, site, day, the first two lines of the quotation](../../site/assets/shots/clips.png)
 
-- 上の欄で、題・サイト・引用を絞り込みます（打った語をすべて含むもの）。
-- 行をクリックすると、そのメモが開きます。
-- 行の右のボタンで、もとのページを Browser で開く／リンクを Markdown でコピーする。
+- The field at the top narrows the list by title, site and quotation (rows that contain every word you typed).
+- Click a row and its note opens.
+- The buttons at the right of a row open the original page in Browser, or copy the link as Markdown.
 
-## 絵コンテ（Storyboard）
+## Storyboard
 
-描く板と、その横のテキスト欄です。板は自前のもので、WebView も外部のサービスも使いません。
+A board to draw on, and a text area beside it. The board is the app's own: no WebView, no outside service.
 
-| 道具 | キー | 使い方 |
+| Tool | Key | How it works |
 |---|---|---|
-| 選択 | <kbd>V</kbd> | クリックで選び、ドラッグで動かす。何もない所からドラッグすると囲んで選ぶ。<kbd>Shift</kbd> で足す。<kbd>Delete</kbd> で消す。選ぶと出る取っ手のドラッグで大きさを変える |
-| ペン | <kbd>P</kbd> | ドラッグで線。クリックだけなら点 |
-| 四角 / 楕円 | <kbd>R</kbd> / <kbd>O</kbd> | ドラッグで描く。<kbd>Shift</kbd> で正方形 / 円。塗りのボタンを入れると、中を同じ色で薄く塗る |
-| 直線 / 矢印 | <kbd>L</kbd> / <kbd>A</kbd> | ドラッグで描く。<kbd>Shift</kbd> で 45 度刻み。選ぶと両端に取っ手が出る |
-| 文字 | <kbd>T</kbd> | クリックした所に置いて打つ。<kbd>Enter</kbd> は改行、<kbd>Esc</kbd> か外側のクリックで確定 |
-| 消しゴム | <kbd>E</kbd> | ドラッグで触れたものを丸ごと消す |
+| Select | <kbd>V</kbd> | Click to select, drag to move. Drag from an empty spot to select what you enclose. <kbd>Shift</kbd> adds to the selection. <kbd>Delete</kbd> removes. Drag the handles of a selection to resize |
+| Pen | <kbd>P</kbd> | Drag for a line. A click alone is a dot |
+| Rectangle / ellipse | <kbd>R</kbd> / <kbd>O</kbd> | Drag to draw. <kbd>Shift</kbd> gives a square / a circle. With the fill button on, the inside is filled lightly in the same colour |
+| Line / arrow | <kbd>L</kbd> / <kbd>A</kbd> | Drag to draw. <kbd>Shift</kbd> keeps to steps of 45 degrees. Selected, each end has a handle |
+| Text | <kbd>T</kbd> | Click where it should go and type. <kbd>Enter</kbd> is a new line; <kbd>Esc</kbd> or a click outside finishes |
+| Eraser | <kbd>E</kbd> | Drag: whatever it touches is removed whole |
 
-| すること | 操作 |
+| To | Do |
 |---|---|
-| 取り消し / やり直し | <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd>（200 段まで） |
-| 複製 / コピー / 貼り付け | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> / <kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>Ctrl</kbd>+<kbd>V</kbd>（ほかの板にも貼れる） |
-| 選んだものを少しずらす | 矢印キー（1 px）、<kbd>Shift</kbd>+矢印キー（10 px） |
-| 上下に動かす / 左右に動かす | ホイール / <kbd>Shift</kbd>+ホイール |
-| 拡大・縮小 | <kbd>Ctrl</kbd>+ホイール（10 %〜400 %） |
-| つかんで動かす | <kbd>Space</kbd> を押しながらドラッグ、または中ボタンのドラッグ |
-| 100 % に戻す / 全体を収める | 左下の拡大率のボタン / その隣のボタン |
+| Undo / redo | <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> (up to 200 steps) |
+| Duplicate / copy / paste | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> / <kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>Ctrl</kbd>+<kbd>V</kbd> (pasting works on another board too) |
+| Nudge the selection | Arrow keys (1 px), <kbd>Shift</kbd>+arrow keys (10 px) |
+| Scroll up and down / left and right | Wheel / <kbd>Shift</kbd>+wheel |
+| Zoom | <kbd>Ctrl</kbd>+wheel (10 % to 400 %) |
+| Grab and move the board | Drag while holding <kbd>Space</kbd>, or drag with the middle button |
+| Back to 100 % / fit everything | The zoom button at the bottom left / the button next to it |
 
-- 色は 5 つ、太さは 3 つ（文字の大きさも兼ねます）。最初の色はテーマの文字の色で描くので、暗いテーマで描いた板が、明るいテーマでも読めます。
-- **画像**: 画像のボタンで、フォルダの画像の一覧が板の上に開きます（名前で探せます）。選ぶと、見えている所の真ん中に置きます。ファイルは写さず、フォルダの中のパスで指します。ファイルが無いときや読めないときは、パスを書いた枠が出ます。
-- **付箋**: 付箋のボタンで、メモを選んでカードとして置きます。題と最初の数行（クリップなら元のサイトも）が出て、ダブルクリックでそのメモが開きます。調べてクリップしたページは、こうして板に載せます。
-- **いくつもの板**: タブの右隣の板の名前を押すと、板の一覧が開きます。ほかの板に切り替える、`New board...` で新しい板を作る、`Rename...` で名前を変える（同じ名前の板があれば変えません）。
-- 板は `boards/<名前>.json`、テキスト欄は `boards/<名前>.md` に、変更から約 0.5 秒で保存されます。最初に出るのは `storyboard` の板です。
-- 何か描くか書くまで、フォルダもファイルも作りません。
+- Five colours, three widths (which are also the text sizes). The first colour draws in the theme's text colour, so a board drawn in the dark theme still reads in the light one.
+- **Images**: the image button opens a list of the folder's images over the board (search it by name). Choose one and it is placed in the middle of what you see. The file is not copied: the board points to it by its path in the folder. If the file is missing or cannot be read, a frame with the path is shown.
+- **Note cards**: the note-card button lets you choose a note and place it as a card. It shows the title and the first few lines (and the site, for a clip); a double click opens the note. This is how a page you looked up and clipped gets onto the board.
+- **Several boards**: press the board's name, right of the tab, and the list of boards opens. Switch to another board, make one with `New board...`, or rename with `Rename...` (not if a board of that name exists).
+- The board is saved to `boards/<name>.json` and the text area to `boards/<name>.md`, about half a second after a change. The board you see first is `storyboard`.
+- No folder and no file is made until you draw or write something.
 
-## 素材（Asset Library と Preview）
+## Asset Library and Preview
 
-**Asset Library** は、開いたフォルダの画像・動画・音声・PDF を、サムネイルの格子で並べます。ファイルは読むだけで、書き込みません。
+**Asset Library** lays out the folder's images, videos, audio and PDFs as a grid of thumbnails. It only reads files; it writes nothing.
 
-- 上の段: 名前とフォルダでの検索、並べ替え（Newest / Name）、サムネイルの大きさ、種類の絞り込み（All、Images、Video、Audio、PDF）。
-- クリックで選ぶと、下の行にパス・大きさ・更新日時。ダブルクリックか <kbd>Enter</kbd> で Preview に開きます。矢印キーで選択が動きます。
-- 右クリック: Open、Reveal in File Explorer、Copy Relative Path、Copy as Markdown（画像は `![](パス)` の形）。
+- The top row: search by name and folder, sort (Newest / Name), thumbnail size, and a filter by kind (All, Images, Video, Audio, PDF).
+- Click to select; the bottom line shows the path, size and date. A double click or <kbd>Enter</kbd> opens the file in Preview. The arrow keys move the selection.
+- Right-click: Open, Reveal in File Explorer, Copy Relative Path, Copy as Markdown (an image becomes `![](path)`).
 
-**Preview** は、ファイルをペインの中で表示します。動画（mp4、m4v、webm、mkv）、音声（mp3、wav、m4a、flac、ogg、opus）、PDF、画像。開いた時点では止まっていて、音は出ません。この画面はネットワークにつながらず、開いているフォルダのファイルしか出せません。
+**Preview** shows a file inside a pane: video (mp4, m4v, webm, mkv), audio (mp3, wav, m4a, flac, ogg, opus), PDF and images. It starts stopped and silent. This view is not connected to the network and can only show files of the open folder.
 
-## 投稿の下書きと計画（Post Draft と Content Calendar）
+## Post Draft and Content Calendar
 
-投稿は、開いたフォルダの `posts/` にある Markdown のファイルです。1 度書いて、媒体ごとに合わせ、出す日を決めます。
+A post is a Markdown file in `posts/` in your folder. You write it once, fit it to each platform and choose the day it goes out.
 
-**アプリは、投稿も予約も通知もしません。** Copy で文をクリップボードに入れ、各サービスに自分で貼って投稿します。
+**The app does not post, schedule or notify.** Copy puts the text on the clipboard; you paste it into each service and post it yourself.
 
 ### Post Draft
 
-左に投稿の一覧と検索、右に選んだ投稿が出ます（狭いペインでは、どちらか片方）。
+The list of posts and a search on the left, the chosen post on the right (a narrow pane shows one or the other).
 
-| すること | 操作 |
+| To | Do |
 |---|---|
-| 新しい下書き | New draft。題か本文を打つまで、ファイルは作られない |
-| 状態を変える | idea / draft / ready / posted の 4 つのボタン |
-| 出す日を決める | 日付の欄（`×` で日付を外す） |
-| 媒体を選ぶ | Instagram、X、TikTok、Threads、YouTube の切り替え。オンにした媒体ごとにタブが出る |
-| 媒体ごとの版を書く | その媒体のタブで「Write a version for …」。版の無い媒体は、元の文をそのまま使う |
-| 元の文に戻す | 「Use the base text」 |
-| 文を持ち出す | Copy（いま見ているタブの文が、クリップボードに入る） |
-| 出したことにする | Mark as posted（状態が posted になり、日付が無ければ今日になる） |
+| Start a draft | New draft. No file is made until you type a title or some text |
+| Change the status | The four buttons: idea / draft / ready / posted |
+| Choose the day | The date field (`×` removes the date) |
+| Choose platforms | The switches for Instagram, X, TikTok, Threads and YouTube. A tab appears for each platform you turn on |
+| Write a version for one platform | "Write a version for …" on that platform's tab. A platform without a version uses the base text as it is |
+| Go back to the base text | "Use the base text" |
+| Take the text out | Copy (the text of the tab you are looking at goes to the clipboard) |
+| Mark it as done | Mark as posted (the status becomes posted, and the date becomes today if there was none) |
 
-文の下に、文字数と上限（`397 / 280` の形）とハッシュタグの数が出ます。超えると色が変わり、タブに点が付きます。文を切ったり、止めたりはしません。
+Under the text you see the count against the limit (as `397 / 280`) and the number of hashtags. Past the limit the colour changes and the tab gets a dot. Nothing is cut and nothing stops you.
 
-| 媒体 | 上限 | 数え方 |
+| Platform | Limit | How it is counted |
 |---|---|---|
-| X | 280 | 漢字・かな・全角は 2、URL は長さによらず 23、絵文字は 2 |
-| Instagram | 2,200 字、ハッシュタグ 30 | 見た目の 1 文字を 1 と数える |
-| TikTok | 2,200 字 | 同じ |
-| Threads | 500 字 | 同じ |
-| YouTube | 題 100 字、説明 5,000 字 | 1 行目が題、残りが説明 |
+| X | 280 | Kanji, kana and full-width characters count 2; a URL counts 23 whatever its length; an emoji counts 2 |
+| Instagram | 2,200 characters, 30 hashtags | One visible character counts 1 |
+| TikTok | 2,200 characters | The same |
+| Threads | 500 characters | The same |
+| YouTube | Title 100, description 5,000 | The first line is the title, the rest the description |
 
-変更は 0.5 秒で自動保存されます。ファイルは、変わった行だけが書き換わります。
+Changes are saved by themselves after half a second. Only the lines that changed are rewritten in the file.
 
 ### Content Calendar
 
-月の表です（月曜始まり）。Previous / Today / Next で月を動かします。
+A month (weeks start on Monday). Previous / Today / Next move through the months.
 
-- 日ごとの投稿が、チップで出ます（題、状態の色、媒体のマーク）。色は、idea が灰、draft が黄、ready が青、posted が緑。
-- チップをクリックすると、その投稿が Post Draft で開きます。
-- 日の空いた所をクリックすると、その日付の新しい下書きができます。
-- チップを別の日へドラッグすると、出す日が変わります（ファイルの `date` の行だけが書き換わる）。
-- 日付の無い投稿は、表の横の「No date」に並びます。そこから日へ、日からそこへ、ドラッグできます。
+- Each day shows its posts as chips (title, the colour of the status, marks of the platforms). The colours: idea grey, draft yellow, ready blue, posted green.
+- Click a chip and the post opens in Post Draft.
+- Click an empty part of a day and a new draft for that date is started.
+- Drag a chip to another day and the day changes (only the `date` line of the file is rewritten).
+- Posts without a date are listed under "No date" beside the month. You can drag from there to a day and from a day to there.
 
-## コマンドパレット
+## The command palette
 
-<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd>。メニューにあるものも無いものも、できることが全部ここにあります。
+<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd>. Everything the app can do is here, whether or not it is in a menu.
 
-- 文字を打つと、あいまい一致で絞り込みます（打った文字を、順番どおりに含むコマンドが残ります。大文字と小文字は区別しません）。
-- <kbd>↑</kbd> <kbd>↓</kbd> で選び、<kbd>Enter</kbd> で実行、<kbd>Esc</kbd> で閉じます。
-- 各行の右に、そのコマンドのキーが出ます。キーを覚える場所でもあります。
+- Typing narrows the list by fuzzy match (commands that contain your characters in order remain; case does not matter).
+- <kbd>↑</kbd> <kbd>↓</kbd> to choose, <kbd>Enter</kbd> to run, <kbd>Esc</kbd> to close.
+- The key of each command is shown at the right of its row, which also makes this the place to learn keys.
 
-## 設定とテーマ
+## Settings and themes
 
-タイトルバーの歯車、または <kbd>Ctrl</kbd>+<kbd>,</kbd>。
+The gear in the title bar, or <kbd>Ctrl</kbd>+<kbd>,</kbd>.
 
-![設定（オレンジの黒）](../../site/assets/shots/settings.png)
+![Settings (the dark theme)](../../site/assets/shots/settings.png)
 
-| 項目 | 中身 |
+| Item | What it does |
 |---|---|
-| Theme | オレンジの黒（Dark）と、オレンジの白（Light）。View → Toggle Light or Dark Theme でも切り替わる |
-| Stretch section tabs | セクションのチップを、帯いっぱいに伸ばす |
-| Names in the navigation rail | ナビゲーションに、アイコンと一緒に名前を出す |
-| View buttons in the navigation rail | ナビゲーションに、ビューごとのボタンを出す（消すと Files と New Tab だけ） |
-| Developer mode | 玄人向けの機能。既定は OFF で、ON にする前に、起きうることの説明が出る |
+| Theme | Orange black (Dark) and orange white (Light). View → Toggle Light or Dark Theme switches too |
+| Stretch section tabs | The section chips share the whole row |
+| Names in the navigation rail | The rail shows names next to the icons |
+| View buttons in the navigation rail | The rail has a button for each view (without them, only Files and New Tab) |
+| Developer mode | Features for experts. Off by default; turning it on first explains what can happen |
 
-どれも保存され、次の起動でも同じです。
+All of them are saved and stay the same the next time you start.
 
-## 下と右のパネル
+## The bottom and right panels
 
-| パネル | 出し方 | 中身 |
+| Panel | How to show it | What is in it |
 |---|---|---|
-| 下 | <kbd>Ctrl</kbd>+<kbd>J</kbd>、ステータスバーの右端のボタン | **Log**: アプリがしたことと問題が、新しい順に出る。Terminal と Convert Queue は、まだ枠だけ |
-| 右 | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>B</kbd>、ステータスバーの右端のボタン | AI と Collab は、まだ枠だけ。Developer mode が ON のときは Developer |
+| Bottom | <kbd>Ctrl</kbd>+<kbd>J</kbd>, or the button at the right end of the status bar | **Log**: what the app did and what went wrong, newest first. Terminal and Convert Queue are still empty frames |
+| Right | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>B</kbd>, or the button at the right end of the status bar | AI and Collab are still empty frames. Developer, while Developer mode is on |
 
-何が起きたか分からないときは、まず Log を見ます。
+When you cannot tell what happened, look at the Log first.
 
-## まだ無いもの
+## Not there yet
 
-主なもの:
+The main things:
 
-- ボードへのクリップ、構造化した脚本（シーン、ショット）。
-- 「Coming later」の段にあるビューの中身。
-- AI のパネルの中身、ブラウザの拡張機能、画面の日本語化。
-- Mac 対応。
+- Structured scripts (scenes, shots), and exporting a board.
+- The content of the views in the "Coming later" row.
+- The content of the AI panel, browser extensions, a Japanese interface.
+- macOS.
 
-いまの正確な一覧と、人の手でまだ確かめていない操作は、[README](../../README.md) の「今の状態」と「まだ無いもの」にあります。これからの方向は [地図](../map/README.md) にあります。
+The exact list, and the operations nobody has yet checked by hand, are in the [README](../../README.md) under 「今の状態」 and 「まだ無いもの」 (in Japanese). Where the product is going is in [the map](../map/README.md) (in Japanese).

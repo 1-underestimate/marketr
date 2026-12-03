@@ -1,33 +1,35 @@
-# キーの一覧
+# Keys
 
-キーボードの操作を 1 ページに。アプリの中では、[コマンドパレット](usage.md#コマンドパレット)（<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd>）の各行の右に、同じキーが出ます。
+**English** | [日本語](shortcuts.ja.md)
 
-[ドキュメントの目次](../README.md) ・ [使い方](usage.md)
+Every keyboard shortcut on one page. Inside the app, [the command palette](usage.md#the-command-palette) (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd>) shows the same keys at the right of each row.
 
-## どこでも効くもの
+[Documentation home](../README.md) · [Usage](usage.md)
 
-| キー | すること |
+## Anywhere
+
+| Key | What it does |
 |---|---|
-| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> | コマンドパレット |
-| <kbd>Ctrl</kbd>+<kbd>,</kbd> | 設定 |
-| <kbd>Ctrl</kbd>+<kbd>O</kbd> | フォルダを開く |
-| <kbd>Ctrl</kbd>+<kbd>B</kbd> | ファイルツリーを出す / 隠す |
-| <kbd>Ctrl</kbd>+<kbd>J</kbd> | 下のパネルを出す / 隠す |
-| <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>B</kbd> | 右のパネルを出す / 隠す |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> | The command palette |
+| <kbd>Ctrl</kbd>+<kbd>,</kbd> | Settings |
+| <kbd>Ctrl</kbd>+<kbd>O</kbd> | Open a folder |
+| <kbd>Ctrl</kbd>+<kbd>B</kbd> | Show or hide the file tree |
+| <kbd>Ctrl</kbd>+<kbd>J</kbd> | Show or hide the bottom panel |
+| <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>B</kbd> | Show or hide the right panel |
 
-## セクションとペイン
+## Sections and panes
 
-| キー | すること |
+| Key | What it does |
 |---|---|
-| <kbd>Alt</kbd>+<kbd>1</kbd>〜<kbd>9</kbd> | その番号のセクションへ |
-| <kbd>Ctrl</kbd>+<kbd>Tab</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Tab</kbd> | 次 / 前のセクション |
-| <kbd>Ctrl</kbd>+<kbd>T</kbd> | 新しいタブ（開くビューを選ぶ画面） |
-| <kbd>Ctrl</kbd>+<kbd>W</kbd> | ペインを閉じる（Browser でページが複数あれば、表示中のページを閉じる） |
-| <kbd>Ctrl</kbd>+<kbd>PageDown</kbd> / <kbd>Ctrl</kbd>+<kbd>PageUp</kbd> | ペインの中の次 / 前のタブ（ページ、メモ、SNS の列） |
+| <kbd>Alt</kbd>+<kbd>1</kbd>–<kbd>9</kbd> | Go to the section with that number |
+| <kbd>Ctrl</kbd>+<kbd>Tab</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Tab</kbd> | The next / previous section |
+| <kbd>Ctrl</kbd>+<kbd>T</kbd> | A new tab (the screen where you choose a view) |
+| <kbd>Ctrl</kbd>+<kbd>W</kbd> | Close the pane (in Browser with several pages, close the page showing) |
+| <kbd>Ctrl</kbd>+<kbd>PageDown</kbd> / <kbd>Ctrl</kbd>+<kbd>PageUp</kbd> | The next / previous tab inside the pane (pages, notes, social columns) |
 
-## ビューを開く
+## Opening a view
 
-| キー | ビュー |
+| Key | View |
 |---|---|
 | <kbd>Ctrl</kbd>+<kbd>1</kbd> | Notes |
 | <kbd>Ctrl</kbd>+<kbd>2</kbd> | Storyboard |
@@ -39,71 +41,71 @@
 | <kbd>Ctrl</kbd>+<kbd>8</kbd> | Analytics |
 | <kbd>Ctrl</kbd>+<kbd>9</kbd> | Convert / Compress |
 
-Clips にはキーがありません。新しいタブのタイルか、コマンドパレットから開きます。
+Clips has no key. Open it from a tile of a new tab or from the command palette.
 
-## メモ
+## Notes
 
-| キー | すること |
+| Key | What it does |
 |---|---|
-| <kbd>Ctrl</kbd>+<kbd>N</kbd> | 新しいメモ |
-| <kbd>Ctrl</kbd>+<kbd>E</kbd> | 編集とプレビューを切り替える |
-| <kbd>Ctrl</kbd>+<kbd>S</kbd> | すぐ保存する |
-| <kbd>Ctrl</kbd>+<kbd>P</kbd> | 名前から開く |
-| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> | 全部のメモを検索する |
-| <kbd>Ctrl</kbd>+<kbd>G</kbd> | グラフを出す / 隠す |
+| <kbd>Ctrl</kbd>+<kbd>N</kbd> | A new note |
+| <kbd>Ctrl</kbd>+<kbd>E</kbd> | Switch between editing and the preview |
+| <kbd>Ctrl</kbd>+<kbd>S</kbd> | Save now |
+| <kbd>Ctrl</kbd>+<kbd>P</kbd> | Open a note by name |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> | Search every note |
+| <kbd>Ctrl</kbd>+<kbd>G</kbd> | Show or hide the graph |
 
-## ブラウザと SNS の列
+## Browser and SNS Columns
 
-| キー | すること |
+| Key | What it does |
 |---|---|
-| <kbd>Ctrl</kbd>+<kbd>D</kbd> | 表示中のページ（または列）をクリップする |
+| <kbd>Ctrl</kbd>+<kbd>D</kbd> | Clip the page (or the column) that is showing |
 
-## ファイルツリー（ツリーにフォーカスがある間）
+## The file tree (while the tree has the focus)
 
-| キー | すること |
+| Key | What it does |
 |---|---|
-| <kbd>↑</kbd> / <kbd>↓</kbd> | 上 / 下の行へ |
-| <kbd>→</kbd> | フォルダを開く、開いていれば最初の子へ |
-| <kbd>←</kbd> | フォルダを閉じる、閉じていれば親へ |
-| <kbd>Enter</kbd> | フォルダを開閉する、ファイルを開く |
-| <kbd>F2</kbd> | 名前を変える |
-| <kbd>Delete</kbd> | ごみ箱へ送る |
+| <kbd>↑</kbd> / <kbd>↓</kbd> | The row above / below |
+| <kbd>→</kbd> | Open the folder; if it is open, go to its first child |
+| <kbd>←</kbd> | Close the folder; if it is closed, go to its parent |
+| <kbd>Enter</kbd> | Open or close a folder, open a file |
+| <kbd>F2</kbd> | Rename |
+| <kbd>Delete</kbd> | Send to the Recycle Bin |
 
-## 絵コンテの板（板にフォーカスがある間）
+## The storyboard's board (while the board has the focus)
 
-| キー | すること |
+| Key | What it does |
 |---|---|
-| <kbd>V</kbd> / <kbd>P</kbd> / <kbd>T</kbd> / <kbd>E</kbd> | 選択 / ペン / 文字 / 消しゴム |
-| <kbd>R</kbd> / <kbd>O</kbd> / <kbd>L</kbd> / <kbd>A</kbd> | 四角 / 楕円 / 直線 / 矢印 |
-| <kbd>Ctrl</kbd>+<kbd>Z</kbd> | 取り消し |
-| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd>、<kbd>Ctrl</kbd>+<kbd>Y</kbd> | やり直し |
-| <kbd>Ctrl</kbd>+<kbd>A</kbd> | 全部選ぶ |
-| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> | 選んだものを複製する |
-| <kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>Ctrl</kbd>+<kbd>V</kbd> | 選んだものをコピーする / 貼り付ける（ほかの板にも） |
-| 矢印キー、<kbd>Shift</kbd>+矢印キー | 選んだものを 1 px、10 px ずらす |
-| <kbd>Delete</kbd>、<kbd>Backspace</kbd> | 選んだものを消す |
-| <kbd>Shift</kbd>+クリック | 選択に足す |
-| <kbd>Shift</kbd>+ドラッグ | 正方形・円・45 度刻みで描く。取っ手では縦横の比を保つ |
-| ホイール / <kbd>Shift</kbd>+ホイール | 上下 / 左右に動かす |
-| <kbd>Ctrl</kbd>+ホイール | 拡大・縮小 |
-| <kbd>Space</kbd>+ドラッグ、中ボタンのドラッグ | つかんで動かす |
+| <kbd>V</kbd> / <kbd>P</kbd> / <kbd>T</kbd> / <kbd>E</kbd> | Select / pen / text / eraser |
+| <kbd>R</kbd> / <kbd>O</kbd> / <kbd>L</kbd> / <kbd>A</kbd> | Rectangle / ellipse / line / arrow |
+| <kbd>Ctrl</kbd>+<kbd>Z</kbd> | Undo |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd>, <kbd>Ctrl</kbd>+<kbd>Y</kbd> | Redo |
+| <kbd>Ctrl</kbd>+<kbd>A</kbd> | Select everything |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> | Duplicate the selection |
+| <kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>Ctrl</kbd>+<kbd>V</kbd> | Copy the selection / paste (on another board too) |
+| Arrow keys, <kbd>Shift</kbd>+arrow keys | Nudge the selection by 1 px, by 10 px |
+| <kbd>Delete</kbd>, <kbd>Backspace</kbd> | Remove the selection |
+| <kbd>Shift</kbd>+click | Add to the selection |
+| <kbd>Shift</kbd>+drag | Draw a square, a circle, or in steps of 45 degrees. On a handle, keep the proportions |
+| Wheel / <kbd>Shift</kbd>+wheel | Scroll up and down / left and right |
+| <kbd>Ctrl</kbd>+wheel | Zoom |
+| <kbd>Space</kbd>+drag, drag with the middle button | Grab and move the board |
 
-文字を打っている間は、1 文字のキー（<kbd>V</kbd> など）は道具の切り替えになりません。
+While you are typing text, single-letter keys (<kbd>V</kbd> and the others) do not switch tools.
 
-## Asset Library（格子にフォーカスがある間）
+## Asset Library (while the grid has the focus)
 
-| キー | すること |
+| Key | What it does |
 |---|---|
-| 矢印キー | 選択を動かす |
-| <kbd>Enter</kbd> | 選んだファイルを Preview で開く |
+| Arrow keys | Move the selection |
+| <kbd>Enter</kbd> | Open the selected file in Preview |
 
-## 一覧やダイアログ
+## Lists and dialogs
 
-| キー | すること |
+| Key | What it does |
 |---|---|
-| <kbd>↑</kbd> / <kbd>↓</kbd>、<kbd>Enter</kbd> | 選んで実行する（コマンドパレット、名前から開く） |
-| <kbd>Esc</kbd> | 閉じる、取り消す |
+| <kbd>↑</kbd> / <kbd>↓</kbd>, <kbd>Enter</kbd> | Choose and run (the command palette, open by name) |
+| <kbd>Esc</kbd> | Close, cancel |
 
 ---
 
-キーは [`crates/app/src/commands.rs`](../../crates/app/src/commands.rs) の 1 か所で決まっています。この表とずれていたら、コードが正です。
+The keys are set in one place, [`crates/app/src/commands.rs`](../../crates/app/src/commands.rs). Where this table and the code disagree, the code is right.
