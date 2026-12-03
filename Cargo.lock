@@ -191,13 +191,14 @@ checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 
 [[package]]
 name = "app"
-version = "0.3.32-beta"
+version = "0.3.34-beta"
 dependencies = [
  "app-core",
  "chrono",
  "dirs 6.0.0",
  "futures",
  "gpui-kit",
+ "image",
  "serde",
  "serde_json",
  "tempfile",
@@ -206,7 +207,7 @@ dependencies = [
 
 [[package]]
 name = "app-core"
-version = "0.3.32-beta"
+version = "0.3.34-beta"
 dependencies = [
  "ignore",
  "notify 9.0.0",
@@ -8440,7 +8441,7 @@ dependencies = [
 
 [[package]]
 name = "web-pane"
-version = "0.3.32-beta"
+version = "0.3.34-beta"
 dependencies = [
  "futures",
  "gpui-kit",

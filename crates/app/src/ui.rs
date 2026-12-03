@@ -443,6 +443,47 @@ pub const STORYBOARD_BOARD_SHARE: f32 = 2. / 3.;
 /// What a drag on the gap leaves the board and the text.
 pub const STORYBOARD_PART_MIN: f32 = 120.;
 
+// The Asset Library: a bar with the search, the sort and the thumbnail
+// sizes, a row of kind filters, a grid of square thumbnails with each
+// file's name under it, and a line at the bottom for the selected file.
+/// Narrowest a tile gets at each thumbnail size; tiles grow to fill a row.
+pub const ASSET_TILE_SMALL: f32 = 96.;
+pub const ASSET_TILE_MEDIUM: f32 = 140.;
+pub const ASSET_TILE_LARGE: f32 = 208.;
+/// Thumbnails are decoded this much bigger than the narrowest tile, so a
+/// tile that grew to fill its row stays sharp.
+pub const ASSET_THUMB_OVERSAMPLE: f32 = 1.4;
+/// Between tiles, across and down.
+pub const ASSET_TILE_GAP: f32 = 6.;
+/// Inside a tile, around its thumbnail and name; the selection fills it.
+pub const ASSET_TILE_PADDING: f32 = 5.;
+pub const ASSET_TILE_RADIUS: f32 = 10.;
+pub const ASSET_THUMB_RADIUS: f32 = 6.;
+/// The quiet fill behind a thumbnail, over the theme's muted colour.
+pub const ASSET_THUMB_FILL_ALPHA: f32 = 0.45;
+/// Between a thumbnail and the name under it.
+pub const ASSET_NAME_GAP: f32 = 4.;
+/// The name's line under a thumbnail.
+pub const ASSET_NAME_HEIGHT: f32 = 16.;
+pub const ASSET_NAME_TEXT_SIZE: f32 = 12.;
+/// The kind's icon on a tile without a picture, and the gap to the
+/// extension under it.
+pub const ASSET_KIND_ICON_SIZE: f32 = 26.;
+pub const ASSET_KIND_GAP: f32 = 6.;
+/// Around the bars and the grid.
+pub const ASSET_PADDING: f32 = 12.;
+/// Between the bar's controls, and between its two rows.
+pub const ASSET_BAR_GAP: f32 = 8.;
+/// Narrowest the search field gets before the bar wraps.
+pub const ASSET_SEARCH_MIN_WIDTH: f32 = 160.;
+/// The line at the bottom.
+pub const ASSET_STATUS_HEIGHT: f32 = 30.;
+/// The empty states: their icon, and the gap between their parts.
+pub const ASSET_EMPTY_ICON_SIZE: f32 = 28.;
+pub const ASSET_EMPTY_GAP: f32 = 10.;
+/// Width of the grid until it is first measured.
+pub const ASSET_GRID_FIRST_WIDTH: f32 = 600.;
+
 // The mark on a view that is still a sketch: a pill right of its title.
 /// Between the title and the mark.
 pub const SKETCH_MARK_GAP: f32 = 8.;

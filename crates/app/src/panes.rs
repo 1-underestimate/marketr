@@ -117,7 +117,7 @@ impl PaneKind {
             PaneKind::Browser => "Browse the web and clip what you find",
             PaneKind::Social => "Your feeds side by side, one per account",
             PaneKind::Analytics => "Results from every platform in one place",
-            PaneKind::Assets => "Images and videos with their tags",
+            PaneKind::Assets => "Find the folder's images, videos and PDFs",
             PaneKind::Calendar => "Plan posts on a month view",
             PaneKind::PostEditor => "One draft with a variant per platform",
             PaneKind::Converter => "Shrink or convert files for each site",
@@ -136,10 +136,10 @@ impl PaneKind {
             | PaneKind::Storyboard
             | PaneKind::Browser
             | PaneKind::Social
+            | PaneKind::Assets
             | PaneKind::Preview
             | PaneKind::Clips => true,
             PaneKind::Analytics
-            | PaneKind::Assets
             | PaneKind::Calendar
             | PaneKind::PostEditor
             | PaneKind::Converter => false,
@@ -713,6 +713,12 @@ impl PaneTree {
         Some(kind)
     }
 
+    /// The pane that takes the focus when `id` closes: the first pane of
+    /// its sibling. `None` for the only pane, or one that is not there.
+    pub fn heir(&self, id: u32) -> Option<u32> {
+        self.root.sibling_of(id)
+    }
+
     /// Swaps what two panes show, as when a tab is dropped on another pane.
     ///
     /// Focus follows the content of `a` to its new place, pane `b`. Returns
@@ -1012,6 +1018,24 @@ mod tests {
         let (mut tree, notes, _, storyboard) = three_panes();
         assert!(tree.close(notes));
         assert_eq!(tree.focused(), storyboard);
+    }
+
+    #[test]
+    fn the_heir_is_the_pane_that_closing_focuses() {
+        let (mut tree, notes, browser, storyboard) = three_panes();
+        assert_eq!(tree.heir(notes), Some(browser));
+        assert_eq!(tree.heir(storyboard), Some(browser));
+        assert_eq!(tree.heir(999), None);
+        for pane in [notes, browser, storyboard] {
+            let (mut closed, ..) = three_panes();
+            assert!(closed.focus(pane));
+            let heir = closed.heir(pane);
+            assert!(closed.close(pane));
+            assert_eq!(heir, Some(closed.focused()));
+        }
+        // The only pane has none.
+        assert!(tree.close(notes) && tree.close(browser));
+        assert_eq!(tree.heir(storyboard), None);
     }
 
     #[test]
@@ -1332,6 +1356,7 @@ mod tests {
                 PaneKind::Storyboard,
                 PaneKind::Browser,
                 PaneKind::Social,
+                PaneKind::Assets,
                 PaneKind::Preview,
                 PaneKind::Clips,
             ]
@@ -1340,7 +1365,6 @@ mod tests {
             sketches,
             [
                 PaneKind::Analytics,
-                PaneKind::Assets,
                 PaneKind::Calendar,
                 PaneKind::PostEditor,
                 PaneKind::Converter,

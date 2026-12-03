@@ -521,6 +521,19 @@ impl Shell {
         self.clips.shelf.update(cx, |shelf, cx| shelf.set_wanted(wanted, cx));
     }
 
+    /// Two panes swapped what they show: a Clips view goes with its pane,
+    /// so its search and place in the list stay.
+    pub(super) fn swap_clips(&mut self, section: u32, a: u32, b: u32) {
+        let first = self.clips.panes.remove(&(section, a));
+        let second = self.clips.panes.remove(&(section, b));
+        if let Some(pane) = first {
+            self.clips.panes.insert((section, b), pane);
+        }
+        if let Some(pane) = second {
+            self.clips.panes.insert((section, a), pane);
+        }
+    }
+
     /// The body of a Clips pane; `None` before its view exists.
     pub(super) fn clips_view(&self, section: u32, pane: u32) -> Option<AnyElement> {
         let open = self.clips.panes.get(&(section, pane))?;

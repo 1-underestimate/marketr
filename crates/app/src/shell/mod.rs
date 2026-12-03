@@ -15,6 +15,7 @@
 //! layout in step.
 
 mod actions;
+mod asset_library;
 mod board;
 mod browser;
 mod chrome;
@@ -30,6 +31,7 @@ mod new_tab;
 mod notes;
 mod overlays;
 mod saving;
+mod section_close;
 mod section_row;
 mod settings;
 mod sidebar;
@@ -107,6 +109,8 @@ pub struct Shell {
     notes: notes::Notes,
     /// The boards and texts of Storyboard panes.
     storyboards: storyboard::Storyboards,
+    /// The Asset Library panes and the folder's media they list.
+    assets: asset_library::AssetPanes,
     /// The embedded browsers of Browser and SNS Columns panes.
     web: browser::Web,
     /// The SNS columns: which sites, in what order; saved.
@@ -208,6 +212,7 @@ impl Shell {
                     }
                     FileTreeEvent::DiskChanged => {
                         shell.index.update(cx, |index, cx| index.reload_soon(cx));
+                        shell.assets_disk_changed(cx);
                     }
                     FileTreeEvent::FolderChanged => {
                         let now = shell.file_tree.read(cx).folder().map(str::to_string);
@@ -265,6 +270,7 @@ impl Shell {
             graph: None,
             notes: notes::Notes::new(open_notes),
             storyboards: storyboard::Storyboards::default(),
+            assets: asset_library::AssetPanes::new(cx),
             web,
             social,
             social_selected: None,
@@ -574,14 +580,12 @@ impl Shell {
         }
     }
 
-    pub fn close_section(&mut self, cx: &mut Context<Self>) {
-        if self.sections.remove(self.sections.active_index()) {
-            cx.notify();
-        }
-    }
-
     /// Panes only render for the active section, so pane events act there.
     fn focus_pane(&mut self, section: u32, pane: u32, cx: &mut Context<Self>) {
+        // A closing pane has handed its focus on.
+        if self.closing.contains(&(section, pane)) {
+            return;
+        }
         let active = self.sections.active_mut();
         if active.id == section && active.panes.focused() != pane && active.panes.focus(pane) {
             cx.notify();
@@ -610,6 +614,20 @@ impl Shell {
         // Already on its way out.
         if !self.closing.insert((section, pane)) {
             return;
+        }
+        // The pane that takes its place has the focus at once, so a second
+        // Ctrl+W closes that one.
+        let closing = &self.closing;
+        let panes = &mut self.sections.active_mut().panes;
+        if panes.focused() == pane {
+            let staying = |leaf: &u32| !closing.contains(&(section, *leaf));
+            let heir = panes
+                .heir(pane)
+                .filter(staying)
+                .or_else(|| panes.leaf_ids().into_iter().find(staying));
+            if let Some(heir) = heir {
+                panes.focus(heir);
+            }
         }
         cx.notify();
         cx.spawn(async move |this, cx| {
@@ -667,6 +685,10 @@ impl Shell {
     /// A pane tab dropped on a section tab moves its pane there, unless that
     /// section is full.
     fn drop_on_section(&mut self, drag: &DraggedTab, target: u32, cx: &mut Context<Self>) {
+        // A pane that began to close during the drag stays to close.
+        if self.closing.contains(&(drag.section, drag.pane)) {
+            return;
+        }
         let (Some(from), Some(to)) = (
             self.sections.index_of(drag.section),
             self.sections.index_of(target),
@@ -686,11 +708,18 @@ impl Shell {
             self.drop_on_section(drag, section, cx);
             return;
         }
+        // Neither a closing pane nor one dragged as it began to close.
+        if self.closing.contains(&(section, pane)) || self.closing.contains(&(section, drag.pane)) {
+            return;
+        }
         let active = self.sections.active_mut();
         if active.id == section && active.panes.swap(drag.pane, pane) {
             self.swap_browsers(section, drag.pane, pane);
             self.swap_notes(section, drag.pane, pane);
             self.swap_storyboards(section, drag.pane, pane);
+            self.swap_clips(section, drag.pane, pane);
+            self.swap_asset_views(section, drag.pane, pane);
+            self.strips.swap(section, drag.pane, pane);
             cx.notify();
         }
     }
@@ -711,7 +740,8 @@ impl Shell {
     }
 
     /// Creates split states for the active section and drops the states of
-    /// splits that no longer exist in any section.
+    /// splits that no longer exist in any section, and what was measured in
+    /// panes that are gone.
     fn sync_split_states(&mut self, cx: &mut Context<Self>) {
         let live: HashSet<(u32, u32)> = self
             .sections
@@ -723,6 +753,11 @@ impl Shell {
             })
             .collect();
         self.split_states.retain(|key, _| live.contains(key));
+        // What was measured in panes that are gone. `known_panes` is this
+        // frame's set (`note_new_panes` ran first): no new set per frame.
+        let panes = &self.known_panes;
+        self.social_room.retain(|key, _| panes.contains(key));
+        self.chooser_columns.retain(|key, _| panes.contains(key));
 
         let active = self.sections.active();
         for split in active.panes.split_ids() {
@@ -753,6 +788,7 @@ impl Render for Shell {
         self.sync_notes(window, cx);
         self.sync_storyboards(window, cx);
         self.sync_clips(window, cx);
+        self.sync_assets(window, cx);
         self.sync_graph(cx);
         self.sync_browsers(window, cx);
         self.sync_strips(cx);

@@ -15,6 +15,7 @@ pub enum FileKind {
     Image,
     Video,
     Audio,
+    Pdf,
     Other,
 }
 
@@ -39,13 +40,23 @@ impl FileKind {
             FileKind::Image => "Image",
             FileKind::Video => "Video",
             FileKind::Audio => "Audio",
+            FileKind::Pdf => "PDF",
             FileKind::Other => "File",
+        }
+    }
+
+    /// What a Preview pane says of a file of this kind it does not show.
+    pub fn not_shown(self) -> String {
+        match self {
+            // "File" names no kind: "File file." would say nothing.
+            FileKind::Other => "This kind of file is not shown here yet.".to_string(),
+            kind => format!("{} file. It is not played or shown here yet.", kind.label()),
         }
     }
 
     pub fn icon_path(self) -> &'static str {
         match self {
-            FileKind::Markdown | FileKind::Text => "icons/file-text.svg",
+            FileKind::Markdown | FileKind::Text | FileKind::Pdf => "icons/file-text.svg",
             FileKind::Image => "icons/file-image.svg",
             FileKind::Video => "icons/file-video-camera.svg",
             FileKind::Audio => "icons/file-music.svg",
@@ -71,6 +82,7 @@ pub fn classify(name: &str) -> FileKind {
         }
         "mp4" | "mov" | "mkv" | "webm" | "avi" | "m4v" => FileKind::Video,
         "mp3" | "wav" | "m4a" | "aac" | "flac" | "ogg" | "opus" => FileKind::Audio,
+        "pdf" => FileKind::Pdf,
         _ => FileKind::Other,
     }
 }
@@ -225,6 +237,7 @@ mod tests {
         assert_eq!(classify("photo.PNG"), FileKind::Image);
         assert_eq!(classify("central cee edit.mp4"), FileKind::Video);
         assert_eq!(classify("voice.m4a"), FileKind::Audio);
+        assert_eq!(classify("Report.PDF"), FileKind::Pdf);
         assert_eq!(classify("board.excalidraw"), FileKind::Other);
     }
 
@@ -237,6 +250,19 @@ mod tests {
     }
 
     #[test]
+    fn a_file_that_is_not_shown_is_named_by_its_kind() {
+        assert_eq!(
+            classify("data.xyz").not_shown(),
+            "This kind of file is not shown here yet."
+        );
+        assert_eq!(
+            FileKind::Video.not_shown(),
+            "Video file. It is not played or shown here yet."
+        );
+        assert!(!FileKind::Other.not_shown().contains("File file"));
+    }
+
+    #[test]
     fn text_opens_in_notes_and_the_rest_in_preview() {
         assert_eq!(FileKind::Markdown.pane(), PaneKind::Notes);
         assert_eq!(FileKind::Text.pane(), PaneKind::Notes);
@@ -244,6 +270,7 @@ mod tests {
             FileKind::Image,
             FileKind::Video,
             FileKind::Audio,
+            FileKind::Pdf,
             FileKind::Other,
         ] {
             assert_eq!(kind.pane(), PaneKind::Preview);

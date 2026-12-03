@@ -8,9 +8,9 @@
 
 | 枝 | 中身 | 作り手 | 状態 |
 |---|---|---|---|
-| `fix1` | 小さい直し 11 件（`briefs/fix-1-small.md`） | Claude Opus（`main` の枠） | 作業中 |
+| `fix1` | 小さい直し 11 件（`briefs/fix-1-small.md`） | Claude Opus（`main` の枠） | 取り込み済み（2026-12-03、v0.3.33-beta。複製は消してよい） |
 | `clips` | どこからでも Clip、URL の掃除、Clips の一覧 | Claude Opus | 取り込み済み（2026-12-03、v0.3.32-beta。複製は消してよい） |
-| `assets` | Asset Library | Claude Opus | 作業中 |
+| `assets` | Asset Library | Claude Opus | 取り込み済み（2026-12-03、v0.3.34-beta。複製は消してよい） |
 | `posts` | Post Draft と Content Calendar | Claude Opus | 作業中 |
 | `board2` | 板の図形、大きさ変更、画像とメモのカード、複数の板 | Claude Opus | 作業中 |
 | `convert` | Convert / Compress（ffmpeg） | Claude Opus | 作業中 |
@@ -21,11 +21,13 @@
 
 1 度に 1 本。前の枝を取り込んで本線のテストが通ってから、次へ。
 
-実際には `clips` が先に終わったので、`fix1` より先に取り込んだ（2026-12-03）。`fix1` を取り込むときは、`shell/browser.rs` で `clips` の変更（`on_clipped`、`clip_saved`、列の見出し、新しいウィンドウ）と会う。
+実際には `clips` が先に終わったので、`fix1` より先に取り込んだ（2026-12-03）。`fix1` は v0.3.33-beta で取り込んだ。ぶつかったのは `open_browser` の SNS の列の腕の 1 か所だけ（両方の行を残した）。本線はいま v0.3.33-beta で、残りの枝（`assets`、`posts`、`board2`、`convert`）は v0.3.30 から切ったまま。取り込むときは、`fix1` と `clips` の変更に会う: `drop_on_pane` の入れ替え（`swap_clips`、`strips.swap`）、`overlays::confirm` の題と説明が文字列を受けるようになったこと、`close_section` が `shell/section_close.rs` に移ったこと。
 
-1. `fix1`: 小さく、ほかの枝の土台になる。
-2. `clips`: ビューの種類を 1 つ足す（`panes.rs` の一覧が変わる）ので早めに。
-3. `assets`
+`assets` は v0.3.34-beta で取り込んだ。ぶつかったのは `panes.rs` の `is_built`、`shell/mod.rs` の `drop_on_pane` と `render` の同期の列、`views.rs` の「殻が描くビュー」の腕の 3 か所で、どれも両方を残した。本線はいま v0.3.34-beta。残りの枝（`posts`、`board2`、`convert`）は、`assets` の変更にも会う: `drop_on_pane` の入れ替えに `swap_asset_views`、`render` に `sync_assets`、`viewer.rs` の `FileKind` に `Pdf` が増えた（PDF を `Other` として扱っていたコードは `Pdf` を見る）、`crates/app/Cargo.toml` に `image`（自前で画像を展開するなら、`thumbnail.rs` の `decode` と同じく、展開する前に `total_bytes()` で大きさを確かめる。BMP や WebP などはヘッダーの寸法のまま確保するので、小さな壊れたファイルで何 GB も取りにいく）。
+
+1. `fix1`: 小さく、ほかの枝の土台になる。（取り込み済み）
+2. `clips`: ビューの種類を 1 つ足す（`panes.rs` の一覧が変わる）ので早めに。（取り込み済み）
+3. `assets`（取り込み済み）
 4. `posts`
 5. `convert`
 6. `board2`: 自分のファイルが中心なので、最後でもぶつかりにくい。
