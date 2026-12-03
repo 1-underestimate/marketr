@@ -11,7 +11,7 @@
 | `fix1` | 小さい直し 11 件（`briefs/fix-1-small.md`） | Claude Opus（`main` の枠） | 取り込み済み（2026-12-03、v0.3.33-beta。複製は消してよい） |
 | `clips` | どこからでも Clip、URL の掃除、Clips の一覧 | Claude Opus | 取り込み済み（2026-12-03、v0.3.32-beta。複製は消してよい） |
 | `assets` | Asset Library | Claude Opus | 取り込み済み（2026-12-03、v0.3.34-beta。複製は消してよい） |
-| `posts` | Post Draft と Content Calendar | Claude Opus | 作業中 |
+| `posts` | Post Draft と Content Calendar | Claude Opus | 取り込み済み（2026-12-03、v0.3.36-beta。複製は消してよい） |
 | `board2` | 板の図形、大きさ変更、画像とメモのカード、複数の板 | Claude Opus | 作業中 |
 | `convert` | Convert / Compress（ffmpeg） | Claude Opus | 作業中 |
 | `site` | ウェブサイトのランディング（写真）、裂け目、めくれる板。`site/` だけを触る（指示書は無い。持ち主がその場で頼んだ） | Claude Fable | 取り込み済み（2026-12-03、v0.3.35-beta。動きは持ち主にまだ見てもらっていない。直しが続くので複製は残す） |
@@ -26,10 +26,12 @@
 
 `assets` は v0.3.34-beta で取り込んだ。ぶつかったのは `panes.rs` の `is_built`、`shell/mod.rs` の `drop_on_pane` と `render` の同期の列、`views.rs` の「殻が描くビュー」の腕の 3 か所で、どれも両方を残した。本線はいま v0.3.34-beta。残りの枝（`posts`、`board2`、`convert`）は、`assets` の変更にも会う: `drop_on_pane` の入れ替えに `swap_asset_views`、`render` に `sync_assets`、`viewer.rs` の `FileKind` に `Pdf` が増えた（PDF を `Other` として扱っていたコードは `Pdf` を見る）、`crates/app/Cargo.toml` に `image`（自前で画像を展開するなら、`thumbnail.rs` の `decode` と同じく、展開する前に `total_bytes()` で大きさを確かめる。BMP や WebP などはヘッダーの寸法のまま確保するので、小さな壊れたファイルで何 GB も取りにいく）。
 
+`posts` は v0.3.36-beta で取り込んだ（その前に、別のセッションが `site` を v0.3.35-beta で入れていた）。ぶつかったのは `panes.rs` の `is_built` とテストの 2 つの一覧、`ui.rs` の定数のかたまり、`views.rs` の「殻が描くビュー」の腕と下絵の削除、`shell/tiles.rs` の `render_pane`、`shell/mod.rs` の欄・同期・ディスクの変化・入れ替え、`shell/chrome.rs` のステータスバー、`app-core/src/lib.rs` の説明、`crates/app/Cargo.toml`、`Cargo.lock`。どれも両方を残した。ステータスバーの知らせだけは作りの重なりで、`posts` の自前の知らせを消して `clips` の `status_note`（`show_status`）に寄せた。本線はいま v0.3.36-beta。残りの枝（`convert`、`board2`）は、`posts` の変更にも会う: `drop_on_pane` の入れ替えの最後に `swap_posts`、`render` の同期の `sync_assets` のあとに `sync_posts`、`FileTreeEvent` の `Renamed` / `Trashed` / `DiskChanged` に `posts_*` の行、`on_app_quit` に `save_posts`、`crates/app/Cargo.toml` に `jiff`、`ui.rs` に `POST_` と `CALENDAR_` のかたまり、`panes.rs` の `PostEditor` と `Calendar` が動くビューに移ったこと。うまくいった知らせは `show_status` で出す（Log は呼ぶ側が書く）。
+
 1. `fix1`: 小さく、ほかの枝の土台になる。（取り込み済み）
 2. `clips`: ビューの種類を 1 つ足す（`panes.rs` の一覧が変わる）ので早めに。（取り込み済み）
 3. `assets`（取り込み済み）
-4. `posts`
+4. `posts`（取り込み済み）
 5. `convert`
 6. `board2`: 自分のファイルが中心なので、最後でもぶつかりにくい。
 
