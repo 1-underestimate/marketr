@@ -230,15 +230,22 @@ impl ClipsView {
                 .icon(Icon::default().path(icon))
                 .tooltip(tip)
         };
+        // A row's buttons keep their click: the row under them would open
+        // the note as well.
         let open_page = {
             let url = row.url.clone();
-            button("page", "icons/external-link.svg", "Open the page in the browser")
-                .on_click(cx.listener(move |_, _, _, cx| cx.emit(ClipsEvent::OpenPage(url.clone()))))
+            button("page", "icons/external-link.svg", "Open the page in the browser").on_click(cx.listener(
+                move |_, _, _, cx| {
+                    cx.stop_propagation();
+                    cx.emit(ClipsEvent::OpenPage(url.clone()));
+                },
+            ))
         };
         let copy_link = {
             let link = row.link.clone();
             button("link", "icons/link.svg", "Copy the link as Markdown").on_click(cx.listener(
                 move |_, _, _, cx| {
+                    cx.stop_propagation();
                     cx.write_to_clipboard(ClipboardItem::new_string(link.clone()));
                     cx.emit(ClipsEvent::Copied);
                 },
@@ -344,11 +351,9 @@ impl ClipsView {
     fn render_list(&self, all: usize, cx: &mut Context<Self>) -> AnyElement {
         let muted = cx.theme().muted_foreground;
         let shown = self.shown.len();
+        // The number stands apart from the word (design.md, section 9).
         let count = if shown == all {
-            match all {
-                1 => "1 clip".to_string(),
-                n => format!("{n} clips"),
-            }
+            format!("Clips: {all}")
         } else {
             format!("{shown} of {all}")
         };
