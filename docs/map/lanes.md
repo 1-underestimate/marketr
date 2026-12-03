@@ -8,7 +8,7 @@
 
 | 枝 | 中身 | 作り手 | 状態 |
 |---|---|---|---|
-| `fix1` | 小さい直し 11 件（`briefs/fix-1-small.md`） | Claude Opus（`main` の枠） | 作業中 |
+| `fix1` | 小さい直し 11 件（`briefs/fix-1-small.md`） | Claude Opus（`main` の枠） | 取り込み済み（2026-12-03、v0.3.33-beta。複製は消してよい） |
 | `clips` | どこからでも Clip、URL の掃除、Clips の一覧 | Claude Opus | 取り込み済み（2026-12-03、v0.3.32-beta。複製は消してよい） |
 | `assets` | Asset Library | Claude Opus | 作業中 |
 | `posts` | Post Draft と Content Calendar | Claude Opus | 作業中 |
@@ -21,10 +21,10 @@
 
 1 度に 1 本。前の枝を取り込んで本線のテストが通ってから、次へ。
 
-実際には `clips` が先に終わったので、`fix1` より先に取り込んだ（2026-12-03）。`fix1` を取り込むときは、`shell/browser.rs` で `clips` の変更（`on_clipped`、`clip_saved`、列の見出し、新しいウィンドウ）と会う。
+実際には `clips` が先に終わったので、`fix1` より先に取り込んだ（2026-12-03）。`fix1` は v0.3.33-beta で取り込んだ。ぶつかったのは `open_browser` の SNS の列の腕の 1 か所だけ（両方の行を残した）。本線はいま v0.3.33-beta で、残りの枝（`assets`、`posts`、`board2`、`convert`）は v0.3.30 から切ったまま。取り込むときは、`fix1` と `clips` の変更に会う: `drop_on_pane` の入れ替え（`swap_clips`、`strips.swap`）、`overlays::confirm` の題と説明が文字列を受けるようになったこと、`close_section` が `shell/section_close.rs` に移ったこと。
 
-1. `fix1`: 小さく、ほかの枝の土台になる。
-2. `clips`: ビューの種類を 1 つ足す（`panes.rs` の一覧が変わる）ので早めに。
+1. `fix1`: 小さく、ほかの枝の土台になる。（取り込み済み）
+2. `clips`: ビューの種類を 1 つ足す（`panes.rs` の一覧が変わる）ので早めに。（取り込み済み）
 3. `assets`
 4. `posts`
 5. `convert`

@@ -8,28 +8,28 @@ Opus のワーカー 8 本が、領域ごとにコードを読んで出した指
 
 | # | 何が起きるか | 場所 | 直し方 | 大きさ |
 |---|---|---|---|---|
-| A1 ★×3 | 再起動のあと、一度も表示しなかった Browser のタブが、次の保存で消える。タブの名前も「New Tab」になる | `shell/browser.rs:736` `open_browser` が `start_urls.remove`。`saved_pages`（:290）は URL が空のタブを飛ばす | `remove` を `get().cloned()` にする。片付けは既存の `retain` と `close_browser_tab` がする | S |
-| A2 ×2 | ペインを別のセクションへドラッグすると、Browser のページが全部消えて 1 枚に戻り、Notes のタブも閉じる。SNS の列は読み込み直し | `shell/mod.rs` `drop_on_section`、`sections.rs` `move_pane`（新しいペインの id を捨てて bool を返す） | `move_pane` が新しい id を返し、`drop_on_section` で Web とメモの状態の鍵を付け替える（`swap_browsers` と同じ書き方） | M |
+| A1 ★×3 **直した（v0.3.33-beta）** | 再起動のあと、一度も表示しなかった Browser のタブが、次の保存で消える。タブの名前も「New Tab」になる | `shell/browser.rs:736` `open_browser` が `start_urls.remove`。`saved_pages`（:290）は URL が空のタブを飛ばす | `remove` を `get().cloned()` にする。片付けは既存の `retain` と `close_browser_tab` がする | S |
+| A2 ×2 | ペインを別のセクションへドラッグすると、Browser のページが全部消えて 1 枚に戻り、Notes のタブも閉じる。SNS の列は読み込み直し | `shell/mod.rs` `drop_on_section`、`sections.rs` `move_pane`（新しいペインの id を捨てて bool を返す） | `move_pane` が新しい id を返し、`drop_on_section` で Web とメモの状態の鍵を付け替える（`swap_browsers` と同じ書き方）。v0.3.33 から `start_urls` はタブがある間ずっと残る（A1）ので、これも、Clips のビュー（`clips.panes`）も一緒に付け替える | M |
 | A3 ★ | 外部の書き換えで「競合」の帯が出ているメモ、または保存に失敗したメモを、閉じる・終了する・フォルダを替えると、打った文字が確認なしに消える | `shell/notes.rs:434` `close` → `save(false)` は `trouble` があると何もしない → `forget` | 閉じるときに保存できなければ、同じフォルダに `名前 (conflict 日時).md` を新規作成で書き出し、ログに残す | M |
 | A4 ★ | 編集して 0.8 秒以内、または競合中のメモを、ツリーからごみ箱に送ると、未保存の文字が捨てられる（フォルダごと送っても同じ） | `shell/file_tree/mod.rs:603` `run` → `notes.rs:893` `notes_trashed` → `discard` | 送る前に、その下で開いているメモの保存を済ませる。保存できないメモがあれば確認を出す | M |
-| A5 ★ | 競合の帯が出ているメモをツリーから改名すると、帯が消え、0.8 秒後に外部の変更を上書きする | `notes.rs:411` `relocate`（`trouble = None` と `save_later`） | 消すのは `Missing` だけにして、`ChangedOnDisk` は残す | S |
+| A5 ★ **直した（v0.3.33-beta）** | 競合の帯が出ているメモをツリーから改名すると、帯が消え、0.8 秒後に外部の変更を上書きする | `notes.rs:411` `relocate`（`trouble = None` と `save_later`） | 消すのは `Missing` だけにして、`ChangedOnDisk` は残す | S |
 | A6 | 外部の変更を読み直している間に打った文字が、読み込みの結果で上書きされ、保存済み扱いになる | `notes.rs:388` `on_disk`、:281 `loaded` | 読み直しを頼んだときの `revision` を覚え、変わっていたら読み込まずに競合にする | S |
-| A7 ★ | レイアウトの保存に失敗すると、やり直さずにその状態を失う（そのあと変更が無いまま終了した場合）。リリース版ではエラーがどこにも出ない | `store.rs:211` `write_pending`、`shell/saving.rs:146` | 失敗したら `pending` に戻して間隔を空けて再試行。`Flush` でも数回試す。ログに出す | S |
+| A7 ★ **直した（v0.3.33-beta）** | レイアウトの保存に失敗すると、やり直さずにその状態を失う（そのあと変更が無いまま終了した場合）。リリース版ではエラーがどこにも出ない | `store.rs:211` `write_pending`、`shell/saving.rs:146` | 失敗したら `pending` に戻して間隔を空けて再試行。`Flush` でも数回試す。ログに出す | S |
 | A8 | 保存ファイルが一時的に読めないだけで既定の配置で起動し、最初の変更で本物を上書きする。控えは 1 回しか作られない | `store.rs:67` `load`、:86 `back_up` | NotFound 以外の読み込みエラーでは、その回は保存しない。控えは時刻つきで毎回作り、数個残す | S |
 | A9 | USB やネットワークドライブがつながる前に起動すると、開いていたメモの記録が消える。切断中のドライブでは起動が固まる | `notes.rs:822` `sync_notes` / `restore_notes`（UI スレッドで `is_file()`） | 復元はフォルダが開けたあとまで待ち、待つ間は未復元の分をそのまま保存に返す。確認はバックグラウンドで | M |
 | A10 | `--developer` などの「この回だけ」の起動フラグが保存される。次の通常起動で、説明を出さずに Developer mode が ON になる | `main.rs:178`、`shell/mod.rs` の `mark_saved`（復元より前に呼ばれる） | A9 の直しで一緒に直る。または `mark_saved` を最初のフレームの後に移す | S |
 | A11 | 二重起動を防いでいない。2 つ目も同じ保存ファイルとブラウザのプロファイルを使い、後から書いた側が勝つ | `main.rs:54-76` | 名前つきの mutex で確かめ、動いていれば既存の窓を前に出して終了する | M |
-| A12 | 閉じかけ（約 0.18 秒）のペインにタブを落とすと、落とした側の中身が消える。`Ctrl+W` を素早く 2 回押すと 2 回目が効かない | `shell/mod.rs` `close_pane` / `finish_close` / `drop_on_pane` | 閉じ始めたらすぐフォーカスを隣へ移す。閉じかけのペインは、落とす先からもドラッグ元からも外す | S |
+| A12 **直した（v0.3.33-beta）** | 閉じかけ（約 0.18 秒）のペインにタブを落とすと、落とした側の中身が消える。`Ctrl+W` を素早く 2 回押すと 2 回目が効かない | `shell/mod.rs` `close_pane` / `finish_close` / `drop_on_pane` | 閉じ始めたらすぐフォーカスを隣へ移す。閉じかけのペインは、落とす先からもドラッグ元からも外す | S |
 | A13 | 右クリックのメニューを開いている間にディスクが変わると、選択が隣の行に移り、その行に Trash / Rename が当たる | `tree_model.rs:600` `place_selection`、`file_tree/mod.rs:595` `run` | メニューは右クリックした時点のパスに対して実行する。外から選択が替わったら、選び直すまで破壊的な操作を受け付けない | S〜M |
-| A14 | セクションを閉じると、確認も取り消しもなく、中のブラウザのページごと消える | `shell/mod.rs` `close_section` | 空でないセクションは `overlays::confirm` を挟む | S |
+| A14 **直した（v0.3.33-beta）** | セクションを閉じると、確認も取り消しもなく、中のブラウザのページごと消える | `shell/mod.rs` `close_section` | 空でないセクションは `overlays::confirm` を挟む | S |
 
 ## B. 手で操作したときの引っかかり
 
 | # | 何が起きるか | 場所 | 直し方 | 大きさ |
 |---|---|---|---|---|
 | B1 | キーボードのフォーカスが、オレンジの枠（ペインのフォーカス）についてこない。別のペインをクリックしても文字は元のメモに入り、`Ctrl+S` は何も保存しない。ペインを閉じたあとは、もう一度クリックしないと打てない | `shell/mod.rs` `focus_pane` / `finish_close` / `switch_section` | ペインのフォーカスが変わる所から、中身にフォーカスを渡す関数を 1 つ呼ぶ | M |
-| B2 | `Ctrl+N` の新しいメモにカーソルが入らない（リンクから作ったときも） | `notes.rs:1232` `new_note` | 読み込みが済んだら編集欄にフォーカスする印を持たせる | S |
-| B3 | New File で作ったファイルが開かない（もう一度クリックが要る） | `file_tree/mod.rs:652` `applied` | ファイルを作ったら `OpenFile` を出す | S |
+| B2 **直した（v0.3.33-beta）** | `Ctrl+N` の新しいメモにカーソルが入らない（リンクから作ったときも） | `notes.rs:1232` `new_note` | 読み込みが済んだら編集欄にフォーカスする印を持たせる | S |
+| B3 **直した（v0.3.33-beta）** | New File で作ったファイルが開かない（もう一度クリックが要る） | `file_tree/mod.rs:652` `applied` | ファイルを作ったら `OpenFile` を出す | S |
 | B4 | 名前の入力中に欄の外をクリックすると、打った名前が捨てられる。欄が残ると矢印キーが効かない | `file_tree/mod.rs:530,553,542,751,517` | フォーカスが外れたら確定する（空か変更なしのときだけ破棄） | S |
 | B5 ×2 | SNS の列からクリップする手段が無い（Clip は Browser のツールバーにしかなく、キーも無い） | `browser.rs:1019` `render_column_header`、web-pane `view.rs:58` | 列の見出しに Clip を足し、Clip にキーを付ける | S |
 | B6 | クリップするたびに、保存の通知が消えるまで全ペインのページが静止画になる | `browser.rs:224` `overlay_showing`（通知も対象） | 通知は保護の対象から外す（または通知の矩形だけ） | M |
@@ -42,7 +42,7 @@ Opus のワーカー 8 本が、領域ごとにコードを読んで出した指
 | B13 | 足りない操作: キーボードでペインを移る（S）、セクションの名前変更とチップからの閉じる（S〜M）、閉じたタブを開き直す（S）、ペインの最大化（S） | `commands.rs`、`section_row.rs`、`shell/mod.rs` | 各レビューに掛け所の案あり | — |
 | B14 | パレットを開いたまま設定を開くと重なり、閉じる対象がずれる | `overlays.rs:60,330`、`settings.rs:204` | 別のオーバーレイを開く前にパレットを閉じる | S |
 | B15 | モニターを外したあと、タイトルバーが画面の外に出ることがある。最大化した窓を最小化したまま終了すると、次は最大化されない | `main.rs:214`、`shell/saving.rs:50` | モニターの範囲に収める。最小化中は窓の位置を更新しない | S ずつ |
-| B16 | ペインを入れ替えると、Preview の動画が頭に戻る。タブの帯に、相手のタブの残像が出る | `browser.rs:446` `swap_browsers`、`strip_motion.rs:93` | `media` と `strips.seen` の鍵も入れ替える | S ずつ |
+| B16 **直した（v0.3.33-beta）** | ペインを入れ替えると、Preview の動画が頭に戻る。タブの帯に、相手のタブの残像が出る | `browser.rs:446` `swap_browsers`、`strip_motion.rs:93` | `media` と `strips.seen` の鍵も入れ替える | S ずつ |
 | B17 | 名前に「.」のあるリンク先（`[[2026.12.02 打ち合わせ]]`）のメモを作れない。長い選択のクリップが 10,000 字で黙って切られる | `notes.rs:1175`、`browser.rs:840` | 既知の別の種類の拡張子だけ拒否する。切れたら通知とメモに一言 | S ずつ |
 
 ## C. 見た目の決まり（「もっときれいに」に直接効く）
@@ -61,7 +61,7 @@ Opus のワーカー 8 本が、領域ごとにコードを読んで出した指
 2. **フォルダが無いときの行き止まり**: 「Open a folder first.」と言うだけの所が 3 か所（`notes.rs:1234`、`file_tree/mod.rs:571`、`browser.rs:848`）。その場でフォルダを選ぶダイアログを開く。Notes の空の画面と Storyboard にボタンを付ける。
 3. **下絵が手前に出ている**: `Ctrl+3`〜`Ctrl+5` が下絵に当たる。ドックの AI / Collab / Terminal / Convert Queue も下絵なのに印が無く、AI には入力欄に見える文言がある（`views.rs:540`）。`Ctrl+J` と `Ctrl+Alt+B` で最初に出るのが動かない画面。
 4. **用語**: 「New Tab」で作って「Close Pane」で閉じる。ごみ箱が「Trash」と「Recycle Bin」。「Toggle …」は「Show / Hide …」に。「New tab」に 3 つの意味。社内向けの言葉が出ている（「The name is tentative.」「(not decided yet)」「No feature calls these tools yet.」）。
-5. **★ 表示の誤り**: 種類の分からないファイルで「File file. It is not played or shown here yet.」と出る（`views.rs:293`、`viewer.rs:42`）。
+5. **★ 表示の誤り**: 種類の分からないファイルで「File file. It is not played or shown here yet.」と出る（`views.rs:293`、`viewer.rs:42`）。**直した（v0.3.33-beta）**: 種類の分からないファイルは「This kind of file is not shown here yet.」（`FileKind::not_shown`）。
 6. **メニュー**: 重複（Open Notes が File と View）、置き場所違い（Analytics が Browser、Convert が File、Developer mode が Help）、Post と Board は下絵しか開かない、Edit メニューが無い。案: File / Edit / View / Browser / Window / Help。
 7. **日本語**: 画面に出る文字列は 250〜300 個。`strings.rs`（言語の enum と、キーから `&'static str` を返す関数）を作り、まず `commands.rs`、`panes.rs`、`docks.rs`、`nav.rs` の約 110 個を移す。語順を英語で組み立てている所（`format!("Open {}")` など）、複数形の分岐、既定のセクション名と「Untitled N.md」（保存されるデータになる）は扱いを決める。テストは言語を英語に固定する。
 
@@ -70,9 +70,9 @@ Opus のワーカー 8 本が、領域ごとにコードを読んで出した指
 1. 起動: 最初の画面の前に待たせている処理はほぼ無い（A9 の `is_file()` だけ）。
 2. 毎フレーム、保存用のレイアウトを丸ごと作り直して比べている（`shell/saving.rs:138` `save_if_changed`）。アニメーション中は毎秒 60〜120 回。変更の印が立ったときだけ作る。S〜M。
 3. タブの帯の中身を毎フレーム 2 回作っている（`strip_motion.rs:78` と `tiles.rs:378`）。作った結果を読む。S。
-4. SNS の 3 サイト: ビューは最初に描かれたときに作られる。3 列とも画面に入るので起動時に 3 つ載る。隠れた列を止めるまでの時間を 300 秒から 30 秒に（`web-pane/settings.rs:116` の `suspend_after_secs` を `open_browser` で上書き）。効果は実測が要る。S。
+4. SNS の 3 サイト: ビューは最初に描かれたときに作られる。3 列とも画面に入るので起動時に 3 つ載る。隠れた列を止めるまでの時間を 300 秒から 30 秒に（`web-pane/settings.rs:116` の `suspend_after_secs` を `open_browser` で上書き）。効果は実測が要る。S。**直した（v0.3.33-beta）**: SNS の列だけ 30 秒（`COLUMN_SUSPEND_SECS`）。web-pane の既定は 300 秒のまま。実測は 3 列で 419 MB → 別のセクションへ移って 1 分後に 14 MB（300 秒の対照は 454 MB → 446 MB）。
 5. 大きな `.log` や `.csv` のプレビューが、1 行ごとに要素を作り、描くたびにやり直す（`notes.rs:612`）。S。
-6. 減らないマップ: `social_room`、`chooser_columns`。`retain` を 1 行ずつ。S。
+6. 減らないマップ: `social_room`、`chooser_columns`。`retain` を 1 行ずつ。S。**直した（v0.3.33-beta）**: `sync_split_states` で、消えたペインの分を捨てる。
 
 ## F. 埋め込みブラウザの安全性（`crates/web-pane`）
 
@@ -98,7 +98,7 @@ Opus のワーカー 8 本が、領域ごとにコードを読んで出した指
 
 ## 直す順番の案
 
-1. **すぐ直せる小さいもの**: A1、A5、A7、A12、A14、B2、B3、B16、D5、E3、E6。
+1. **すぐ直せる小さいもの**: A1、A5、A7、A12、A14、B2、B3、B16、D5、E3、E6。→ v0.3.33-beta で 11 件とも直した（枝 `fix1`）。
 2. **文字や状態が消えるもの**: A2、A3、A4、A6、A8、A9（A10 も直る）、A13。
 3. **手触り**: B1、B4、B5、B6、B7、B8、F1、F2。
 4. **見た目の決まり**: C の 1〜6。
