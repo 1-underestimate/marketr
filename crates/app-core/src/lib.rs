@@ -23,6 +23,9 @@
 //!   and its JSON file.
 //! - [`walk_files`]: a capped walk of a folder for the files a caller picks
 //!   by name (the Asset Library's media).
+//! - [`posts`]: a post as a Markdown file in `posts/` (base text, a version
+//!   per platform, status and day), read and written back keeping what the
+//!   user wrote, and how long a text is on each platform.
 //!
 //! No GPUI or other UI dependency: the shell calls this from a background
 //! thread and renders the results.
@@ -34,6 +37,7 @@ mod name;
 pub mod notes;
 mod path;
 mod platform;
+pub mod posts;
 mod rules;
 mod text_file;
 mod walk;

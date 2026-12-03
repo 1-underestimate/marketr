@@ -118,8 +118,8 @@ impl PaneKind {
             PaneKind::Social => "Your feeds side by side, one per account",
             PaneKind::Analytics => "Results from every platform in one place",
             PaneKind::Assets => "Find the folder's images, videos and PDFs",
-            PaneKind::Calendar => "Plan posts on a month view",
-            PaneKind::PostEditor => "One draft with a variant per platform",
+            PaneKind::Calendar => "Plan the day each post goes out",
+            PaneKind::PostEditor => "Write a post once, fit it to each platform",
             PaneKind::Converter => "Shrink or convert files for each site",
             PaneKind::Preview => "The file opened in the file tree",
             PaneKind::Clips => "Everything you clipped, newest first",
@@ -137,12 +137,11 @@ impl PaneKind {
             | PaneKind::Browser
             | PaneKind::Social
             | PaneKind::Assets
-            | PaneKind::Preview
-            | PaneKind::Clips => true,
-            PaneKind::Analytics
             | PaneKind::Calendar
             | PaneKind::PostEditor
-            | PaneKind::Converter => false,
+            | PaneKind::Preview
+            | PaneKind::Clips => true,
+            PaneKind::Analytics | PaneKind::Converter => false,
         }
     }
 
@@ -1357,19 +1356,13 @@ mod tests {
                 PaneKind::Browser,
                 PaneKind::Social,
                 PaneKind::Assets,
+                PaneKind::Calendar,
+                PaneKind::PostEditor,
                 PaneKind::Preview,
                 PaneKind::Clips,
             ]
         );
-        assert_eq!(
-            sketches,
-            [
-                PaneKind::Analytics,
-                PaneKind::Calendar,
-                PaneKind::PostEditor,
-                PaneKind::Converter,
-            ]
-        );
+        assert_eq!(sketches, [PaneKind::Analytics, PaneKind::Converter]);
     }
 
     #[test]
