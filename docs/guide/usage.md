@@ -17,6 +17,7 @@
 - [クリップの一覧（Clips）](#クリップの一覧clips)
 - [絵コンテ（Storyboard）](#絵コンテstoryboard)
 - [素材（Asset Library と Preview）](#素材asset-library-と-preview)
+- [投稿の下書きと計画（Post Draft と Content Calendar）](#投稿の下書きと計画post-draft-と-content-calendar)
 - [コマンドパレット](#コマンドパレット)
 - [設定とテーマ](#設定とテーマ)
 - [下と右のパネル](#下と右のパネル)
@@ -82,6 +83,8 @@
 | Notes | <kbd>Ctrl</kbd>+<kbd>1</kbd> | Markdown のメモを書いて、つなぐ | フォルダの中の `.md` |
 | Storyboard | <kbd>Ctrl</kbd>+<kbd>2</kbd> | 板に描いて、横に台本を書く | `boards/storyboard.json`、`boards/storyboard.md` |
 | Asset Library | <kbd>Ctrl</kbd>+<kbd>3</kbd> | フォルダの画像・動画・音声・PDF を探す | 読むだけ |
+| Content Calendar | <kbd>Ctrl</kbd>+<kbd>4</kbd> | 投稿を月の表で計画する | `posts/` を読み、日付だけ書く |
+| Post Draft | <kbd>Ctrl</kbd>+<kbd>5</kbd> | 投稿を 1 度書いて、媒体ごとに合わせる | `posts/` の `.md` |
 | Browser | <kbd>Ctrl</kbd>+<kbd>6</kbd> | ページを見て、クリップする | クリップは `clips/` |
 | SNS Columns | <kbd>Ctrl</kbd>+<kbd>7</kbd> | 自分のフィードを横に並べて見る | 列の並びはアプリの設定 |
 | Clips | （キーなし） | 取ったページの一覧 | `clips/` を読む |
@@ -215,6 +218,49 @@ Instagram、X、TikTok などの本物のサイトを、横に並べて同時に
 - 右クリック: Open、Reveal in File Explorer、Copy Relative Path、Copy as Markdown（画像は `![](パス)` の形）。
 
 **Preview** は、ファイルをペインの中で表示します。動画（mp4、m4v、webm、mkv）、音声（mp3、wav、m4a、flac、ogg、opus）、PDF、画像。開いた時点では止まっていて、音は出ません。この画面はネットワークにつながらず、開いているフォルダのファイルしか出せません。
+
+## 投稿の下書きと計画（Post Draft と Content Calendar）
+
+投稿は、開いたフォルダの `posts/` にある Markdown のファイルです。1 度書いて、媒体ごとに合わせ、出す日を決めます。
+
+**アプリは、投稿も予約も通知もしません。** Copy で文をクリップボードに入れ、各サービスに自分で貼って投稿します。
+
+### Post Draft
+
+左に投稿の一覧と検索、右に選んだ投稿が出ます（狭いペインでは、どちらか片方）。
+
+| すること | 操作 |
+|---|---|
+| 新しい下書き | New draft。題か本文を打つまで、ファイルは作られない |
+| 状態を変える | idea / draft / ready / posted の 4 つのボタン |
+| 出す日を決める | 日付の欄（`×` で日付を外す） |
+| 媒体を選ぶ | Instagram、X、TikTok、Threads、YouTube の切り替え。オンにした媒体ごとにタブが出る |
+| 媒体ごとの版を書く | その媒体のタブで「Write a version for …」。版の無い媒体は、元の文をそのまま使う |
+| 元の文に戻す | 「Use the base text」 |
+| 文を持ち出す | Copy（いま見ているタブの文が、クリップボードに入る） |
+| 出したことにする | Mark as posted（状態が posted になり、日付が無ければ今日になる） |
+
+文の下に、文字数と上限（`397 / 280` の形）とハッシュタグの数が出ます。超えると色が変わり、タブに点が付きます。文を切ったり、止めたりはしません。
+
+| 媒体 | 上限 | 数え方 |
+|---|---|---|
+| X | 280 | 漢字・かな・全角は 2、URL は長さによらず 23、絵文字は 2 |
+| Instagram | 2,200 字、ハッシュタグ 30 | 見た目の 1 文字を 1 と数える |
+| TikTok | 2,200 字 | 同じ |
+| Threads | 500 字 | 同じ |
+| YouTube | 題 100 字、説明 5,000 字 | 1 行目が題、残りが説明 |
+
+変更は 0.5 秒で自動保存されます。ファイルは、変わった行だけが書き換わります。
+
+### Content Calendar
+
+月の表です（月曜始まり）。Previous / Today / Next で月を動かします。
+
+- 日ごとの投稿が、チップで出ます（題、状態の色、媒体のマーク）。色は、idea が灰、draft が黄、ready が青、posted が緑。
+- チップをクリックすると、その投稿が Post Draft で開きます。
+- 日の空いた所をクリックすると、その日付の新しい下書きができます。
+- チップを別の日へドラッグすると、出す日が変わります（ファイルの `date` の行だけが書き換わる）。
+- 日付の無い投稿は、表の横の「No date」に並びます。そこから日へ、日からそこへ、ドラッグできます。
 
 ## コマンドパレット
 
