@@ -14,6 +14,7 @@
 | `posts` | Post Draft と Content Calendar | Claude Opus | 作業中 |
 | `board2` | 板の図形、大きさ変更、画像とメモのカード、複数の板 | Claude Opus | 作業中 |
 | `convert` | Convert / Compress（ffmpeg） | Claude Opus | 作業中 |
+| `site` | ウェブサイトのランディング（写真）、裂け目、めくれる板。`site/` だけを触る（指示書は無い。持ち主がその場で頼んだ） | Claude Fable | 取り込み済み（2026-12-03、v0.3.35-beta。動きは持ち主にまだ見てもらっていない。直しが続くので複製は残す） |
 
 作業者は commit しない。終わった枝の成果は、複製の中に未コミットで残っている。**取り込む前に、まず枝に保存して push する**（`git -C .worktrees/<名前> add -A && git -C .worktrees/<名前> commit` → `git push origin lane/<名前>`）。これで、複製が消えても成果は残る。
 
