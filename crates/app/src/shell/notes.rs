@@ -119,6 +119,9 @@ pub(super) struct NoteDoc {
     save_error: Option<String>,
     /// The pause before a save; a new edit replaces it.
     save_timer: Option<Task<()>>,
+    /// The editor takes the keyboard once the text is in (a note just made
+    /// to be written in).
+    focus_when_loaded: bool,
     _watch: Task<()>,
     _subscriptions: Vec<Subscription>,
 }
@@ -189,6 +192,7 @@ impl NoteDoc {
             trouble: None,
             save_error: None,
             save_timer: None,
+            focus_when_loaded: false,
             _watch: watch,
             _subscriptions: subscriptions,
         };
@@ -237,6 +241,23 @@ impl NoteDoc {
         cx.notify();
     }
 
+    /// Shows the source with the keyboard in it.
+    fn focus_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.mode = NoteMode::Edit;
+        self.editor.update(cx, |editor, cx| editor.focus(window, cx));
+        cx.notify();
+    }
+
+    /// The editor takes the keyboard as soon as the note has loaded, or at
+    /// once if it has: for a note just created to be written in.
+    pub(super) fn focus_once_loaded(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.load == LoadState::Ready {
+            self.focus_editor(window, cx);
+        } else {
+            self.focus_when_loaded = true;
+        }
+    }
+
     /// Reads the file again and shows it, dropping unsaved text.
     fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let answer = self.writer.load(self.id, self.place());
@@ -250,6 +271,7 @@ impl NoteDoc {
     }
 
     fn loaded(&mut self, loaded: Result<Loaded, LoadError>, window: &mut Window, cx: &mut Context<Self>) {
+        let focus = std::mem::take(&mut self.focus_when_loaded);
         let loaded = match loaded {
             // Nothing there yet: an empty note, which the first save creates.
             Err(_) if self.optional && !self.abs.exists() => {
@@ -286,6 +308,9 @@ impl NoteDoc {
                 self.trouble = None;
                 self.save_error = None;
                 self.save_timer = None;
+                if focus {
+                    self.focus_editor(window, cx);
+                }
             }
             Err(LoadError::TooLarge(bytes)) => {
                 self.load = LoadState::Failed(format!(
@@ -415,7 +440,10 @@ impl NoteDoc {
         self.abs = std::path::Path::new(folder).join(rel);
         self.markdown = viewer::classify(&self.name) == FileKind::Markdown;
         self.writer.adopt(self.id, self.place());
-        self.trouble = None;
+        // Found again; a change made from outside still waits for the user.
+        if self.trouble == Some(Trouble::Missing) {
+            self.trouble = None;
+        }
         if self.is_dirty() {
             self.save_later(cx);
         }
@@ -1190,6 +1218,7 @@ impl Shell {
             Ok(_) => {
                 self.index.update(cx, |index, cx| index.note_saved(&rel, "", cx));
                 self.open_note(rel, window, cx);
+                self.focus_new_note(window, cx);
             }
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => self.open_note(rel, window, cx),
             Err(error) => {
@@ -1265,11 +1294,20 @@ impl Shell {
                     None => name,
                 };
                 self.open_note(rel, window, cx);
+                self.focus_new_note(window, cx);
             }
             Some(Err(error)) => {
                 overlays::notify_error(format!("Could not create a note: {}", error.kind()), window, cx);
             }
             None => {}
+        }
+    }
+
+    /// The note just created opens in the focused pane (`open_note` puts
+    /// it there): its editor takes the keyboard once it has loaded.
+    fn focus_new_note(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(doc) = self.focused_note() {
+            doc.update(cx, |doc, cx| doc.focus_once_loaded(window, cx));
         }
     }
 

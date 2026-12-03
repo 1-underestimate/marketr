@@ -11,6 +11,9 @@
 //!   replaces the old file, so a crash never leaves half a file.
 //! - `Saver` writes on its own thread about `SAVE_DEBOUNCE` after the last
 //!   change, and at once when flushed (on quit).
+//! - A write that fails keeps its state pending and is tried again after
+//!   the pauses of `RETRY_PAUSES`; a flush tries a few times. Each failure
+//!   is reported (`SaveReport`) for the app's log.
 //!
 //! No GPUI; tested against temporary folders, never the real file.
 
@@ -19,7 +22,9 @@ use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 
 use crate::branding::APP_ID;
 use crate::persist::{self, Issue, Restored, SavedState};
@@ -31,6 +36,29 @@ pub const SAVE_DEBOUNCE: Duration = Duration::from_millis(200);
 
 /// How long a flush waits for the writer before giving up.
 const FLUSH_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// Pauses before the next try, one per failed write in a row. After the
+/// last, the state stays pending for the next change, a flush or quitting.
+const RETRY_PAUSES: [Duration; 3] = [
+    Duration::from_secs(2),
+    Duration::from_secs(10),
+    Duration::from_secs(60),
+];
+
+/// How many times a flush (on quit) tries to write, and the pause between
+/// tries: together well inside `FLUSH_TIMEOUT`.
+const FLUSH_TRIES: usize = 3;
+const FLUSH_RETRY_PAUSE: Duration = Duration::from_millis(150);
+
+/// What the writer tells the app about writes that went wrong.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SaveReport {
+    /// A write failed and its state is still pending. `retry_in`: when it
+    /// is tried again; `None` when only the next change or a flush will.
+    Failed { error: String, retry_in: Option<Duration> },
+    /// A write went through after failing.
+    Recovered,
+}
 
 /// The file the layout is kept in.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -128,8 +156,32 @@ fn unreadable() -> Restored {
 
 enum Message {
     Save(SavedState),
-    /// Write what is pending now, then answer.
-    Flush(Sender<()>),
+    /// Write what is pending now, then answer whether nothing is left.
+    Flush(Sender<bool>),
+}
+
+/// How long the writer waits: after the last change, between tries after a
+/// failure, and between the tries of a flush.
+#[derive(Clone, Debug)]
+struct Timing {
+    debounce: Duration,
+    retry: Vec<Duration>,
+    flush_pause: Duration,
+}
+
+impl Timing {
+    /// How long to wait for a message before writing what is pending.
+    /// `failures`: failed writes in a row of what is pending. `None`: wait
+    /// for a message only (nothing pending, or no try left).
+    fn wait(&self, pending: bool, failures: usize) -> Option<Duration> {
+        if !pending {
+            return None;
+        }
+        match failures {
+            0 => Some(self.debounce),
+            failures => self.retry.get(failures - 1).copied(),
+        }
+    }
 }
 
 /// Writes saved states on a thread of its own: each one replaces the one
@@ -138,6 +190,8 @@ enum Message {
 pub struct Saver {
     sender: Option<Sender<Message>>,
     thread: Option<JoinHandle<()>>,
+    /// Failed writes, for the app's log; taken once by `reports`.
+    reports: Option<UnboundedReceiver<SaveReport>>,
 }
 
 impl Saver {
@@ -146,15 +200,33 @@ impl Saver {
     }
 
     fn with_debounce(file: StateFile, debounce: Duration) -> Self {
+        Self::with_timing(
+            file,
+            Timing {
+                debounce,
+                retry: RETRY_PAUSES.to_vec(),
+                flush_pause: FLUSH_RETRY_PAUSE,
+            },
+        )
+    }
+
+    fn with_timing(file: StateFile, timing: Timing) -> Self {
         let (sender, receiver) = mpsc::channel();
+        let (report, reports) = unbounded();
         let thread = thread::Builder::new()
             .name("state-saver".into())
-            .spawn(move || write_loop(&file, debounce, &receiver))
+            .spawn(move || write_loop(&file, &timing, &receiver, &report))
             .ok();
         Self {
             sender: thread.is_some().then_some(sender),
             thread,
+            reports: Some(reports),
         }
+    }
+
+    /// What the writer reports from now on; `None` once taken.
+    pub fn reports(&mut self) -> Option<UnboundedReceiver<SaveReport>> {
+        self.reports.take()
     }
 
     /// Queues `state` to be written after the debounce time.
@@ -165,13 +237,13 @@ impl Saver {
     }
 
     /// Writes what is queued now and waits for it. False when the writer
-    /// did not answer in time.
+    /// did not answer in time, or could not write.
     pub fn flush(&self) -> bool {
         let Some(sender) = &self.sender else {
             return false;
         };
         let (done, answer) = mpsc::channel();
-        sender.send(Message::Flush(done)).is_ok() && answer.recv_timeout(FLUSH_TIMEOUT).is_ok()
+        sender.send(Message::Flush(done)).is_ok() && answer.recv_timeout(FLUSH_TIMEOUT) == Ok(true)
     }
 }
 
@@ -185,34 +257,104 @@ impl Drop for Saver {
     }
 }
 
-fn write_loop(file: &StateFile, debounce: Duration, receiver: &Receiver<Message>) {
+fn write_loop(
+    file: &StateFile,
+    timing: &Timing,
+    receiver: &Receiver<Message>,
+    reports: &UnboundedSender<SaveReport>,
+) {
     let mut pending: Option<SavedState> = None;
+    // Failed writes in a row of what is pending.
+    let mut failures = 0;
+    // When what is pending is written; `None`: when a message asks.
+    let mut due: Option<Instant> = None;
     loop {
-        let message = if pending.is_some() {
-            receiver.recv_timeout(debounce)
-        } else {
-            receiver.recv().map_err(|_| RecvTimeoutError::Disconnected)
+        let message = match due {
+            Some(due) => receiver.recv_timeout(due.saturating_duration_since(Instant::now())),
+            None => receiver.recv().map_err(|_| RecvTimeoutError::Disconnected),
         };
         match message {
-            Ok(Message::Save(state)) => pending = Some(state),
-            Ok(Message::Flush(done)) => {
-                write_pending(file, &mut pending);
-                let _ = done.send(());
+            Ok(Message::Save(state)) => {
+                pending = Some(state);
+                // After a failure the next try keeps its time. Otherwise,
+                // and once the tries have run out, the write waits for
+                // changes to pause.
+                if failures == 0 || due.is_none() {
+                    failures = 0;
+                    due = timing.wait(true, 0).map(|wait| Instant::now() + wait);
+                }
+                continue;
             }
-            Err(RecvTimeoutError::Timeout) => write_pending(file, &mut pending),
+            Ok(Message::Flush(done)) => {
+                write_reported(file, &mut pending, &mut failures, FLUSH_TRIES, timing, reports);
+                let _ = done.send(pending.is_none());
+            }
+            Err(RecvTimeoutError::Timeout) => {
+                write_reported(file, &mut pending, &mut failures, 1, timing, reports);
+            }
             Err(RecvTimeoutError::Disconnected) => {
-                write_pending(file, &mut pending);
+                write_reported(file, &mut pending, &mut failures, FLUSH_TRIES, timing, reports);
                 return;
             }
+        }
+        due = timing
+            .wait(pending.is_some(), failures)
+            .map(|wait| Instant::now() + wait);
+    }
+}
+
+/// Writes what is pending (see `write_pending`), keeps count of failures
+/// in a row and reports them, and a write that works again.
+fn write_reported(
+    file: &StateFile,
+    pending: &mut Option<SavedState>,
+    failures: &mut usize,
+    tries: usize,
+    timing: &Timing,
+    reports: &UnboundedSender<SaveReport>,
+) {
+    match write_pending(file, pending, tries, timing.flush_pause) {
+        Ok(written) => {
+            if written && *failures > 0 {
+                let _ = reports.unbounded_send(SaveReport::Recovered);
+            }
+            *failures = 0;
+        }
+        Err(error) => {
+            *failures += 1;
+            // The console of a development run, and the app's log.
+            eprintln!("could not save the layout: {error}");
+            let _ = reports.unbounded_send(SaveReport::Failed {
+                error: error.to_string(),
+                retry_in: timing.wait(true, *failures),
+            });
         }
     }
 }
 
-fn write_pending(file: &StateFile, pending: &mut Option<SavedState>) {
-    if let Some(state) = pending.take() {
-        if let Err(error) = file.write(&persist::to_json(&state)) {
-            // The next change tries again; there is nowhere else to report.
-            eprintln!("could not save the layout: {error}");
+/// Writes what is pending, trying up to `tries` times with `pause` between.
+/// What could not be written stays pending. `Ok(true)` when something was
+/// written, `Ok(false)` when nothing was pending.
+fn write_pending(
+    file: &StateFile,
+    pending: &mut Option<SavedState>,
+    tries: usize,
+    pause: Duration,
+) -> io::Result<bool> {
+    let Some(state) = pending.as_ref() else {
+        return Ok(false);
+    };
+    let text = persist::to_json(state);
+    let mut tried = 0;
+    loop {
+        tried += 1;
+        match file.write(&text) {
+            Ok(()) => {
+                *pending = None;
+                return Ok(true);
+            }
+            Err(error) if tried >= tries => return Err(error),
+            Err(_) => thread::sleep(pause),
         }
     }
 }
@@ -404,6 +546,100 @@ mod tests {
         saver.save(layout.capture());
         drop(saver);
         assert!(file.load().layout.nav_expanded);
+    }
+
+    #[test]
+    fn a_pending_state_waits_for_a_pause_then_for_each_retry() {
+        let timing = Timing {
+            debounce: Duration::from_millis(200),
+            retry: vec![Duration::from_secs(2), Duration::from_secs(10)],
+            flush_pause: Duration::from_millis(10),
+        };
+        assert_eq!(timing.wait(false, 0), None);
+        assert_eq!(timing.wait(false, 1), None);
+        assert_eq!(timing.wait(true, 0), Some(Duration::from_millis(200)));
+        assert_eq!(timing.wait(true, 1), Some(Duration::from_secs(2)));
+        assert_eq!(timing.wait(true, 2), Some(Duration::from_secs(10)));
+        // The tries have run out: only a message writes it now.
+        assert_eq!(timing.wait(true, 3), None);
+        // The app's own pauses grow, and a flush's tries fit its wait.
+        assert!(RETRY_PAUSES.windows(2).all(|pair| pair[0] < pair[1]));
+        assert!(FLUSH_RETRY_PAUSE * FLUSH_TRIES as u32 * 2 < FLUSH_TIMEOUT);
+    }
+
+    /// The reports the writer has sent so far, added to `seen`.
+    fn drain(reports: &mut UnboundedReceiver<SaveReport>, seen: &mut Vec<SaveReport>) {
+        while let Ok(report) = reports.try_recv() {
+            seen.push(report);
+        }
+    }
+
+    #[test]
+    fn a_failed_write_stays_pending_and_is_tried_again() {
+        let folder = TempFolder::new();
+        let file = folder.file();
+        // A folder where the file goes: every write fails until it is gone.
+        fs::create_dir(file.path()).unwrap();
+        let pause = Duration::from_millis(50);
+        let mut saver = Saver::with_timing(
+            file.clone(),
+            Timing {
+                debounce: Duration::from_millis(20),
+                retry: vec![pause; 100],
+                flush_pause: Duration::from_millis(10),
+            },
+        );
+        let mut reports = saver.reports().unwrap();
+        // Taken once.
+        assert!(saver.reports().is_none());
+        let mut layout = Layout::default();
+        layout.nav_expanded = true;
+        saver.save(layout.capture());
+
+        let mut seen = Vec::new();
+        assert!(wait_for(|| {
+            drain(&mut reports, &mut seen);
+            !seen.is_empty()
+        }));
+        assert!(
+            matches!(&seen[0], SaveReport::Failed { retry_in, .. } if *retry_in == Some(pause)),
+            "{seen:?}"
+        );
+        assert!(file.path().is_dir());
+
+        // The disk works again: the next try writes it, and says so.
+        fs::remove_dir(file.path()).unwrap();
+        assert!(wait_for(|| file.path().is_file()));
+        assert!(file.load().layout.nav_expanded);
+        assert!(wait_for(|| {
+            drain(&mut reports, &mut seen);
+            seen.contains(&SaveReport::Recovered)
+        }));
+        assert_eq!(folder.names(), [STATE_FILE_NAME]);
+    }
+
+    #[test]
+    fn a_failed_flush_says_so_and_keeps_the_state() {
+        let folder = TempFolder::new();
+        let file = folder.file();
+        fs::create_dir(file.path()).unwrap();
+        // No retry on its own: only flushes write.
+        let saver = Saver::with_timing(
+            file.clone(),
+            Timing {
+                debounce: Duration::from_secs(600),
+                retry: Vec::new(),
+                flush_pause: Duration::from_millis(10),
+            },
+        );
+        let mut layout = Layout::default();
+        layout.file_tree_visible = false;
+        saver.save(layout.capture());
+        assert!(!saver.flush());
+        // Still pending: the next flush writes it once it can.
+        fs::remove_dir(file.path()).unwrap();
+        assert!(saver.flush());
+        assert!(!file.load().layout.file_tree_visible);
     }
 
     /// The app's path end to end, without a window: the live model is

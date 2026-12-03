@@ -224,6 +224,30 @@ impl Sections {
     }
 }
 
+/// The question before a section closes: its title, and what goes with it.
+/// `panes`: the section's views in order, each with the pages it holds (a
+/// Browser pane's tabs; 0 for the others). The empty tab is left out.
+pub fn close_question(name: &str, panes: &[(PaneKind, usize)]) -> (String, String) {
+    let names: Vec<String> = panes
+        .iter()
+        .filter(|(kind, _)| *kind != PaneKind::Welcome)
+        .map(|(kind, pages)| match pages {
+            0 => kind.title().to_string(),
+            1 => format!("{} (1 page)", kind.title()),
+            pages => format!("{} ({pages} pages)", kind.title()),
+        })
+        .collect();
+    let list = match names.as_slice() {
+        [] => String::new(),
+        [one] => format!("{one} closes"),
+        [rest @ .., last] => format!("{} and {last} close", rest.join(", ")),
+    };
+    (
+        format!("Close the section {name}?"),
+        format!("{list} with it. Files in the folder stay as they are."),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::{HashMap, HashSet};
@@ -261,6 +285,24 @@ mod tests {
 
     fn names(sections: &Sections) -> Vec<&str> {
         sections.items().iter().map(|s| s.name.as_str()).collect()
+    }
+
+    #[test]
+    fn the_close_question_names_what_goes_with_the_section() {
+        let (title, text) = close_question(
+            "Research",
+            &[(PaneKind::Browser, 3), (PaneKind::Notes, 0), (PaneKind::Storyboard, 0)],
+        );
+        assert_eq!(title, "Close the section Research?");
+        assert_eq!(
+            text,
+            "Browser (3 pages), Notes and Storyboard close with it. Files in the folder stay as they are."
+        );
+        let (_, text) = close_question("Social", &[(PaneKind::Browser, 1), (PaneKind::Welcome, 0)]);
+        assert_eq!(
+            text,
+            "Browser (1 page) closes with it. Files in the folder stay as they are."
+        );
     }
 
     #[test]

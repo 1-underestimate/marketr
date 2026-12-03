@@ -290,10 +290,7 @@ fn preview(opened: Option<&OpenedFile>, cx: &App) -> AnyElement {
                 div()
                     .text_sm()
                     .text_color(cx.theme().muted_foreground)
-                    .child(format!(
-                        "{} file. It is not played or shown here yet.",
-                        file.kind.label()
-                    )),
+                    .child(file.kind.not_shown()),
             )
             .child(
                 Button::new(SharedString::from(format!("open-system-{}", file.rel)))

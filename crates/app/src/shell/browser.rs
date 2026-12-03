@@ -115,6 +115,10 @@ mod on_windows {
     const MEDIA_HOST: &str = "workspace-files.invalid";
     /// Key context of gpui-kit's popup menus (menu bar, context menus).
     const POPUP_MENU_CONTEXT: &str = "PopupMenu";
+    /// How long an SNS column stays awake while hidden (another section is
+    /// shown) before WebView2 may suspend it, in seconds. Three busy sites
+    /// add up, so sooner than a Browser tab (web-pane's default, 300).
+    const COLUMN_SUSPEND_SECS: u64 = 30;
 
     /// A view's place: section id, pane id, and the tab id (Browser pane)
     /// or column id (SNS Columns pane).
@@ -141,7 +145,8 @@ mod on_windows {
         panes: HashMap<Key, BrowserPane>,
         /// The tabs of each Browser pane, by (section id, pane id).
         tabs: HashMap<(u32, u32), TabSet>,
-        /// The address a page starts at, until its browser opens.
+        /// The address a page starts at, kept while its tab lives: it
+        /// stands in until the page has an address of its own.
         start_urls: HashMap<Key, String>,
         /// The media views, by (section id, pane id) of their Preview pane.
         media: HashMap<(u32, u32), MediaPane>,
@@ -473,6 +478,16 @@ mod on_windows {
             if let Some(tabs) = second {
                 self.web.tabs.insert((section, a), tabs);
             }
+
+            // A Preview's player goes along, so what plays goes on playing.
+            let first = self.web.media.remove(&(section, a));
+            let second = self.web.media.remove(&(section, b));
+            if let Some(media) = first {
+                self.web.media.insert((section, b), media);
+            }
+            if let Some(media) = second {
+                self.web.media.insert((section, a), media);
+            }
         }
 
         /// Keeps the browsers in step with the panes: one per tab of a
@@ -731,9 +746,12 @@ mod on_windows {
                     options.settings.home_page = site.into();
                     options.start_url = Some(site.to_string());
                     options.show_toolbar = false;
+                    options.settings.suspend_after_secs = COLUMN_SUSPEND_SECS;
                 }
                 None => {
-                    let asked = self.web.start_urls.remove(&key);
+                    // Kept until the page has an address of its own: a tab
+                    // that is never shown still saves and names its page.
+                    let asked = self.web.start_urls.get(&key).cloned();
                     // The address a pane was opened for is its first tab's.
                     options.start_url = asked.or_else(|| self.web.next_url.take());
                     // A link to a new window opens a tab beside this one.
