@@ -48,7 +48,8 @@ $samples = @(
 
 if (-not $SkipCapture) {
     if (-not $Exe) { throw 'give -Exe (a copy of app.exe), or -SkipCapture' }
-    node (Join-Path $PSScriptRoot 'shots\make-ws.mjs') $folder
+    # The sample folder is this script's own (under -Work), so it is made again from nothing.
+    node (Join-Path $PSScriptRoot 'shots\make-ws.mjs') $folder --force
     $env:TEMP = Join-Path $Work 'tmp'; $env:TMP = $env:TEMP
     foreach ($s in $shots) {
         & $post -Exe $Exe -OutPrefix (Join-Path $raw 'shot') -Steps @('wait:2600', "shot:$($s.key)") -AppArgs ($common + $s.args)

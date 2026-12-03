@@ -6,6 +6,21 @@
 
 Zed のように軽く、Obsidian 互換の Markdown メモ、ホワイトボード、内蔵ブラウザ（OS の WebView を埋め込んだペイン）を一画面にまとめる。SNS 予約投稿や本格的な画像・動画編集、AI エージェントは最初から作らない。必要になったら既存ツール（Typefully / Postiz / Buffer、Remotion / ffmpeg、Claude Code）と連携する。
 
+![Story セクション: 左に絵コンテの板、右にメモ](site/assets/shots/story.png)
+
+## ドキュメント
+
+| 読みたいこと | 文書 |
+| --- | --- |
+| 入れ方と、最初の 5 分 | [はじめる](docs/guide/getting-started.md) |
+| 画面の見方と、ビューごとの操作 | [使い方](docs/guide/usage.md) |
+| キーボードの操作 | [キーの一覧](docs/guide/shortcuts.md) |
+| 何がどこに保存されるか | [フォルダとファイル](docs/guide/files.md) |
+| コードの分かれ方と、データの流れ | [構造](docs/architecture.md) |
+| 開発に加わる | [CONTRIBUTING](CONTRIBUTING.md) |
+
+目次は [docs/README.md](docs/README.md)。この README の「今の状態」は、何が動いて何がまだ無いかの、いちばん細かい一覧です。
+
 ## ここが作業場所
 
 `C:\Users\Spla2\minecraft_geek_hacking\GeekEd\AgentFarm\projects\Market-Editor`
