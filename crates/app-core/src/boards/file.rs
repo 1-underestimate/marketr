@@ -9,14 +9,16 @@ use std::sync::Arc;
 
 use serde_json::value::RawValue;
 
+use super::shapes::{clean_path, fits};
 use super::{
-    BOARDS_DIR, Board, Color, Extra, Item, MAX_COORD, MAX_EXTENT, MAX_ID, MIN_EXTENT, Pos,
-    STORYBOARD_FILE, Shape, Slot, Stroke, Text,
+    BOARDS_DIR, Board, Card, Color, DEFAULT_BOARD, Extra, Figure, Item, Line, MAX_COORD, MAX_EXTENT,
+    MAX_ID, MIN_EXTENT, Picture, Pos, Shape, Slot, Stroke, Text,
 };
 use crate::error::{FsError, Result};
+use crate::name::{natural_cmp, validate_name};
 use crate::path::RelPath;
 use crate::text_file::{FileStamp, TextFile};
-use crate::workspace::Workspace;
+use crate::workspace::{EntryKind, Workspace};
 
 /// The shape of the file this version writes.
 pub const BOARD_VERSION: u32 = 1;
@@ -143,26 +145,75 @@ fn understood(raw: &RawValue) -> Option<Draft> {
         false => None,
     };
     let kind: String = take(&mut fields, "type")?;
-    let color = Color::parse(&take::<String>(&mut fields, "color")?)?;
+    let fields = &mut fields;
+    let color = |fields: &mut Fields| Color::parse(&take::<String>(fields, "color")?);
     let shape = match kind.as_str() {
         "stroke" => {
-            let points: Vec<[f64; 2]> = take(&mut fields, "points")?;
+            let color = color(fields)?;
+            let points: Vec<[f64; 2]> = take(fields, "points")?;
             let points = points.into_iter().map(pos).collect::<Option<Vec<Pos>>>()?;
-            Shape::Stroke(Stroke::new(points, color, extent(take(&mut fields, "width")?)?)?)
+            Shape::Stroke(Stroke::new(points, color, extent(take(fields, "width")?)?)?)
         }
         "text" => Shape::Text(Text {
-            size: extent(take(&mut fields, "size")?)?,
-            at: pos(take(&mut fields, "at")?)?,
-            text: take(&mut fields, "text")?,
-            color,
+            color: color(fields)?,
+            size: extent(take(fields, "size")?)?,
+            at: pos(take(fields, "at")?)?,
+            text: take(fields, "text")?,
+        }),
+        "rect" | "ellipse" => {
+            let color = color(fields)?;
+            let width = extent(take(fields, "width")?)?;
+            let (at, size) = placed(fields)?;
+            let fill = match fields.contains_key("fill") {
+                true => take(fields, "fill")?,
+                false => false,
+            };
+            let figure = Figure {
+                at,
+                size,
+                color,
+                width,
+                fill,
+            };
+            if kind == "rect" { Shape::Rect(figure) } else { Shape::Ellipse(figure) }
+        }
+        "line" | "arrow" => {
+            let line = Line {
+                color: color(fields)?,
+                width: extent(take(fields, "width")?)?,
+                from: pos(take(fields, "from")?)?,
+                to: pos(take(fields, "to")?)?,
+            };
+            if kind == "line" { Shape::Line(line) } else { Shape::Arrow(line) }
+        }
+        "image" => {
+            let path = clean_path(&take::<String>(fields, "path")?)?;
+            let (at, size) = placed(fields)?;
+            // An image without room would never show.
+            if !(size.0 > 0. && size.1 > 0.) {
+                return None;
+            }
+            Shape::Image(Picture { path, at, size })
+        }
+        "card" => Shape::Card(Card {
+            path: clean_path(&take::<String>(fields, "path")?)?,
+            at: pos(take(fields, "at")?)?,
         }),
         _ => return None,
     };
     Some(Draft {
         id,
         shape,
-        extra: extra(fields),
+        extra: extra(std::mem::take(fields)),
     })
+}
+
+/// Reads `at` and `size`: a box on the board.
+fn placed(fields: &mut Fields) -> Option<(Pos, (f32, f32))> {
+    let at = pos(take(fields, "at")?)?;
+    let [width, height]: [f64; 2] = take(fields, "size")?;
+    let size = (round(width as f32), round(height as f32));
+    fits(at, size).then_some((at, size))
 }
 
 /// Removes a field and reads it; `None` when it is missing or is not a `T`.
@@ -242,6 +293,41 @@ fn write_item(item: &Item, out: &mut String) {
             point(&text.at),
             quoted(&text.text)
         )),
+        Shape::Rect(figure) | Shape::Ellipse(figure) => {
+            let kind = if matches!(item.shape, Shape::Rect(_)) { "rect" } else { "ellipse" };
+            out.push_str(&format!(
+                ", \"type\": \"{kind}\", \"color\": {}, \"width\": {}, \"at\": {}, \"size\": {}",
+                quoted(&figure.color.name()),
+                number(figure.width),
+                point(&figure.at),
+                point(&Pos::new(figure.size.0, figure.size.1))
+            ));
+            // Only said when it is so.
+            if figure.fill {
+                out.push_str(", \"fill\": true");
+            }
+        }
+        Shape::Line(line) | Shape::Arrow(line) => {
+            let kind = if matches!(item.shape, Shape::Line(_)) { "line" } else { "arrow" };
+            out.push_str(&format!(
+                ", \"type\": \"{kind}\", \"color\": {}, \"width\": {}, \"from\": {}, \"to\": {}",
+                quoted(&line.color.name()),
+                number(line.width),
+                point(&line.from),
+                point(&line.to)
+            ));
+        }
+        Shape::Image(picture) => out.push_str(&format!(
+            ", \"type\": \"image\", \"path\": {}, \"at\": {}, \"size\": {}",
+            quoted(&picture.path),
+            point(&picture.at),
+            point(&Pos::new(picture.size.0, picture.size.1))
+        )),
+        Shape::Card(card) => out.push_str(&format!(
+            ", \"type\": \"card\", \"path\": {}, \"at\": {}",
+            quoted(&card.path),
+            point(&card.at)
+        )),
     }
     for (key, value) in &item.extra {
         out.push_str(&format!(", {}: {value}", quoted(key)));
@@ -250,10 +336,25 @@ fn write_item(item: &Item, out: &mut String) {
 }
 
 impl Workspace {
-    /// Reads the board in [`STORYBOARD_FILE`], with the stamp of its file.
-    /// `None` when there is no file yet; an error when it is not a board.
+    /// Reads the board in [`STORYBOARD_FILE`] (see [`Workspace::read_board`]).
     pub fn read_storyboard(&self) -> Result<Option<(Board, FileStamp)>> {
-        let path = RelPath::new(STORYBOARD_FILE)?;
+        self.read_board(DEFAULT_BOARD)
+    }
+
+    /// Saves `board` in [`STORYBOARD_FILE`] (see [`Workspace::save_board`]).
+    pub fn save_storyboard(
+        &self,
+        board: &Board,
+        known: Option<&FileStamp>,
+    ) -> Result<Option<FileStamp>> {
+        self.save_board(DEFAULT_BOARD, board, known)
+    }
+
+    /// Reads the board called `name` ([`board_file`]), with the stamp of
+    /// its file. `None` when there is no file yet; an error when it is not
+    /// a board, or the name cannot be a file's.
+    pub fn read_board(&self, name: &str) -> Result<Option<(Board, FileStamp)>> {
+        let path = board_file(name)?;
         let file = match self.read_text(&path) {
             Ok(file) => file,
             Err(FsError::NotFound(_)) => return Ok(None),
@@ -265,20 +366,21 @@ impl Workspace {
         }
     }
 
-    /// Saves `board` in [`STORYBOARD_FILE`] and returns the new stamp. The
-    /// folder and the file appear with the first item: an empty board
+    /// Saves `board` as the board called `name` and returns the new stamp.
+    /// The folder and the file appear with the first item: an empty board
     /// without a file writes nothing (`None`).
     ///
     /// `known` is the stamp the board was read or last saved with. A file
     /// that changed since is written over (the board on screen wins), but
     /// never one that this version could not have opened for writing: a
     /// file from a newer version, or one that is not a board.
-    pub fn save_storyboard(
+    pub fn save_board(
         &self,
+        name: &str,
         board: &Board,
         known: Option<&FileStamp>,
     ) -> Result<Option<FileStamp>> {
-        let path = RelPath::new(STORYBOARD_FILE)?;
+        let path = board_file(name)?;
         if board.is_read_only() {
             return Err(FsError::invalid(path.label(), NEWER));
         }
@@ -288,7 +390,7 @@ impl Workspace {
             None => self.create_dir_all(&RelPath::new(BOARDS_DIR)?)?,
             Some(now) if known.is_some_and(|known| known.same_content(now)) => {}
             Some(_) => {
-                if let Some((theirs, _)) = self.read_storyboard()?
+                if let Some((theirs, _)) = self.read_board(name)?
                     && theirs.is_read_only()
                 {
                     return Err(FsError::invalid(path.label(), NEWER));
@@ -299,4 +401,72 @@ impl Workspace {
         self.write_text(&path, &TextFile::new(board.to_json()), now.as_ref())
             .map(Some)
     }
+
+    /// The folder's boards: every `boards/*.json` file, by name, in the
+    /// natural order of names. None while there is no such folder.
+    pub fn board_names(&self) -> Result<Vec<String>> {
+        let entries = match self.list_dir(BOARDS_DIR) {
+            Ok(entries) => entries,
+            Err(FsError::NotFound(_)) => return Ok(Vec::new()),
+            Err(e) => return Err(e),
+        };
+        let mut names: Vec<String> = entries
+            .iter()
+            .filter(|entry| entry.kind == EntryKind::File)
+            .filter_map(|entry| entry.name.strip_suffix(BOARD_EXTENSION))
+            .filter(|name| board_file(name).is_ok())
+            .map(str::to_owned)
+            .collect();
+        names.sort_by(|a, b| natural_cmp(a, b));
+        Ok(names)
+    }
+
+    /// Renames the board `from` to `to`: its file and the text beside it,
+    /// those of them that exist. Nothing is written over: when either new
+    /// file exists already, nothing is renamed.
+    pub fn rename_board(&self, from: &str, to: &str) -> Result<()> {
+        let pairs = [
+            (board_file(from)?, board_file(to)?),
+            (board_text_file(from)?, board_text_file(to)?),
+        ];
+        // Only the case of a letter changes: the same file on most disks.
+        let same = from.to_lowercase() == to.to_lowercase();
+        let mut moving = Vec::new();
+        for (old, new) in pairs {
+            if self.stamp(&old)?.is_none() {
+                continue;
+            }
+            if !same && self.stamp(&new)?.is_some() {
+                return Err(FsError::AlreadyExists(new.label()));
+            }
+            moving.push((old, new));
+        }
+        for (old, new) in moving {
+            let name = new.name().unwrap_or_default().to_owned();
+            self.rename(old.as_str(), &name)?;
+        }
+        Ok(())
+    }
+}
+
+/// What a board's file is called after its name.
+const BOARD_EXTENSION: &str = ".json";
+
+/// The file of the board called `name`: `boards/<name>.json`. An error
+/// when the name cannot be one of a file in that folder.
+pub fn board_file(name: &str) -> Result<RelPath> {
+    in_boards(name, BOARD_EXTENSION)
+}
+
+/// The text beside the board called `name`: `boards/<name>.md`.
+pub fn board_text_file(name: &str) -> Result<RelPath> {
+    in_boards(name, ".md")
+}
+
+fn in_boards(name: &str, extension: &str) -> Result<RelPath> {
+    let file = format!("{name}{extension}");
+    if let Err(reason) = validate_name(name).and_then(|()| validate_name(&file)) {
+        return Err(FsError::InvalidName { name: file, reason });
+    }
+    RelPath::new(BOARDS_DIR)?.join(&file)
 }

@@ -4,27 +4,34 @@
 //! knows nothing of a screen: the size of a text is the caller's to give
 //! (`Measure`), since only a view can measure text. [`History`] is a board
 //! with undo and redo. The file is JSON in the workspace
-//! ([`Workspace::read_storyboard`](crate::Workspace::read_storyboard)).
+//! ([`Workspace::read_board`](crate::Workspace::read_board)).
 
 mod file;
 mod geometry;
 mod history;
+mod resize;
+mod shapes;
 
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
-pub use file::BOARD_VERSION;
+pub use file::{BOARD_VERSION, board_file, board_text_file};
 pub use geometry::{Area, Pos};
 pub use history::{History, MAX_UNDO_STEPS};
+pub use shapes::{CARD_SIZE, Card, Figure, Line, Picture};
 
 use file::{id_of, round};
 use geometry::{distance_to_segment, segment_distance};
+use shapes::in_oval;
 
-/// The folder boards are saved in, relative to the workspace root.
+/// The folder boards are saved in, relative to the workspace root. Every
+/// `*.json` file in it is a board, named by its file name, with the text
+/// beside it in the `*.md` file of the same name.
 pub const BOARDS_DIR: &str = "boards";
-/// The board of a folder.
+/// The board a folder opens with first, when it has it.
+pub const DEFAULT_BOARD: &str = "storyboard";
+/// Its file, and the text beside it.
 pub const STORYBOARD_FILE: &str = "boards/storyboard.json";
-/// The text beside it.
 pub const STORYBOARD_TEXT_FILE: &str = "boards/storyboard.md";
 
 /// Items stay within this distance of the board's origin on both axes, so
@@ -171,6 +178,38 @@ fn settled(p: Pos) -> Pos {
 pub enum Shape {
     Stroke(Stroke),
     Text(Text),
+    Rect(Figure),
+    Ellipse(Figure),
+    Line(Line),
+    /// A line with a head at its `to` end.
+    Arrow(Line),
+    Image(Picture),
+    Card(Card),
+}
+
+/// How an item is found: the lines it is drawn with, how far either side
+/// of them it reaches, and an inside that counts as well.
+struct Body {
+    lines: Vec<(Pos, Pos)>,
+    reach: f32,
+    inside: Inside,
+}
+
+enum Inside {
+    Nothing,
+    Box(Area),
+    /// The ellipse that fills this area.
+    Oval(Area),
+}
+
+impl Body {
+    fn solid(area: Area) -> Body {
+        Body {
+            lines: Vec::new(),
+            reach: 0.,
+            inside: Inside::Box(area),
+        }
+    }
 }
 
 /// One thing on a board. Items do not change: a change makes a new one, so
@@ -189,59 +228,133 @@ impl Item {
         match &self.shape {
             Shape::Stroke(stroke) => stroke.area,
             Shape::Text(text) => Area::at(text.at, measure(self, text)),
+            Shape::Rect(figure) | Shape::Ellipse(figure) => figure.frame().grown(figure.width / 2.),
+            Shape::Line(line) => Area::between(line.from, line.to).grown(line.width / 2.),
+            Shape::Arrow(line) => line
+                .head()
+                .into_iter()
+                .flatten()
+                .fold(Area::between(line.from, line.to), |area, p| area.union(&Area::between(p, p)))
+                .grown(line.width / 2.),
+            Shape::Image(picture) => picture.frame(),
+            Shape::Card(card) => card.frame(),
         }
     }
 
-    /// Whether the item is at `at`, or within `tolerance` of it: a stroke
-    /// near its line, a text inside its box.
+    /// How the item is found (see [`Body`]).
+    fn body(&self, measure: Measure) -> Body {
+        let lined = |lines: Vec<(Pos, Pos)>, width: f32, inside| Body {
+            lines,
+            reach: width / 2.,
+            inside,
+        };
+        match &self.shape {
+            Shape::Stroke(stroke) => lined(stroke.segments().collect(), stroke.width, Inside::Nothing),
+            Shape::Rect(figure) => {
+                let inside = if figure.fill { Inside::Box(figure.frame()) } else { Inside::Nothing };
+                lined(figure.edges().to_vec(), figure.width, inside)
+            }
+            Shape::Ellipse(figure) => {
+                let inside = if figure.fill { Inside::Oval(figure.frame()) } else { Inside::Nothing };
+                lined(figure.oval(), figure.width, inside)
+            }
+            Shape::Line(line) => lined(vec![(line.from, line.to)], line.width, Inside::Nothing),
+            Shape::Arrow(line) => {
+                let mut lines = vec![(line.from, line.to)];
+                if let Some([left, right]) = line.head() {
+                    lines.extend([(left, line.to), (line.to, right)]);
+                }
+                lined(lines, line.width, Inside::Nothing)
+            }
+            Shape::Text(_) | Shape::Image(_) | Shape::Card(_) => Body::solid(self.area(measure)),
+        }
+    }
+
+    /// Whether the item is at `at`, or within `tolerance` of it: a line
+    /// near where it is drawn, a text, an image or a card inside its box,
+    /// a filled rectangle or ellipse inside it too.
     pub fn is_at(&self, at: Pos, tolerance: f32, measure: Measure) -> bool {
         self.is_along(at, at, tolerance, measure)
     }
 
     /// Whether the item has a part in `area`.
     pub fn is_in(&self, area: &Area, measure: Measure) -> bool {
-        match &self.shape {
-            Shape::Stroke(stroke) => {
-                // The line's width as room around the area.
-                let wide = area.grown(stroke.width / 2.);
-                stroke.area.touches(area)
-                    && stroke.segments().any(|(a, b)| wide.touches_segment(a, b))
-            }
-            Shape::Text(_) => self.area(measure).touches(area),
+        if !self.area(measure).touches(area) {
+            return false;
         }
+        let body = self.body(measure);
+        // The line's width as room around the area.
+        let wide = area.grown(body.reach);
+        body.lines.iter().any(|(a, b)| wide.touches_segment(*a, *b))
+            || match body.inside {
+                Inside::Nothing => false,
+                Inside::Box(inside) => inside.touches(area),
+                // Crossing it is found by its outline: here, all of the area
+                // is inside it.
+                Inside::Oval(inside) => in_oval(&inside, area.min),
+            }
     }
 
     /// Whether the segment from `a` to `b` comes within `tolerance` of the
     /// item.
     pub fn is_along(&self, a: Pos, b: Pos, tolerance: f32, measure: Measure) -> bool {
-        match &self.shape {
-            Shape::Stroke(stroke) => {
-                let reach = stroke.width / 2. + tolerance;
-                // The cheap look first: most strokes are far away.
-                stroke.area.grown(tolerance).touches(&Area::between(a, b))
-                    && stroke.segments().any(|(from, to)| {
-                        let apart = if a == b {
-                            distance_to_segment(a, from, to)
-                        } else {
-                            segment_distance(a, b, from, to)
-                        };
-                        apart <= reach
-                    })
-            }
-            Shape::Text(_) => self.area(measure).grown(tolerance).touches_segment(a, b),
+        // The cheap look first: most items are far away.
+        if !self.area(measure).grown(tolerance).touches(&Area::between(a, b)) {
+            return false;
+        }
+        let body = self.body(measure);
+        let reach = body.reach + tolerance;
+        body.lines.iter().any(|(from, to)| {
+            let apart = if a == b {
+                distance_to_segment(a, *from, *to)
+            } else {
+                segment_distance(a, b, *from, *to)
+            };
+            apart <= reach
+        }) || match body.inside {
+            Inside::Nothing => false,
+            Inside::Box(inside) => inside.grown(tolerance).touches_segment(a, b),
+            Inside::Oval(inside) => in_oval(&inside, a),
         }
     }
 
     /// The item moved; its numbers stay the ones the file keeps.
     fn moved(&self, dx: f32, dy: f32) -> Item {
+        let at = |p: Pos| settled(p.moved(dx, dy));
         let shape = match &self.shape {
             Shape::Stroke(stroke) => {
                 let points = stroke.points.iter().map(|p| p.moved(dx, dy)).collect();
                 Stroke::new(points, stroke.color, stroke.width).map(Shape::Stroke)
             }
             Shape::Text(text) => Some(Shape::Text(Text {
-                at: settled(text.at.moved(dx, dy)),
+                at: at(text.at),
                 ..text.clone()
+            })),
+            Shape::Rect(figure) => Some(Shape::Rect(Figure {
+                at: at(figure.at),
+                ..figure.clone()
+            })),
+            Shape::Ellipse(figure) => Some(Shape::Ellipse(Figure {
+                at: at(figure.at),
+                ..figure.clone()
+            })),
+            Shape::Line(line) => Some(Shape::Line(Line {
+                from: at(line.from),
+                to: at(line.to),
+                ..line.clone()
+            })),
+            Shape::Arrow(line) => Some(Shape::Arrow(Line {
+                from: at(line.from),
+                to: at(line.to),
+                ..line.clone()
+            })),
+            Shape::Image(picture) => Some(Shape::Image(Picture {
+                at: at(picture.at),
+                ..picture.clone()
+            })),
+            Shape::Card(card) => Some(Shape::Card(Card {
+                at: at(card.at),
+                ..card.clone()
             })),
         };
         Item {
@@ -251,11 +364,24 @@ impl Item {
         }
     }
 
+    /// The box a resize takes the item by: the places it is drawn
+    /// through, without the width of its lines.
+    pub fn frame(&self, measure: Measure) -> Area {
+        match &self.shape {
+            Shape::Text(_) => self.area(measure),
+            Shape::Card(card) => card.frame(),
+            _ => self.corners(),
+        }
+    }
+
     /// The places that decide how far the item can move.
     fn corners(&self) -> Area {
         match &self.shape {
             Shape::Stroke(stroke) => stroke.area.grown(-stroke.width / 2.),
-            Shape::Text(text) => Area::between(text.at, text.at),
+            Shape::Text(Text { at, .. }) | Shape::Card(Card { at, .. }) => Area::between(*at, *at),
+            Shape::Rect(figure) | Shape::Ellipse(figure) => figure.frame(),
+            Shape::Line(line) | Shape::Arrow(line) => Area::between(line.from, line.to),
+            Shape::Image(picture) => picture.frame(),
         }
     }
 }
@@ -364,6 +490,14 @@ impl Board {
         id
     }
 
+    /// Puts copies of `shapes` on top, in their order, moved together by
+    /// `(dx, dy)` (no further than the board goes), and returns their ids.
+    pub fn paste(&mut self, shapes: &[Shape], dx: f32, dy: f32) -> Vec<u64> {
+        let ids: Vec<u64> = shapes.iter().map(|shape| self.add(shape.clone())).collect();
+        self.move_by(&ids.iter().copied().collect(), dx, dy);
+        ids
+    }
+
     /// Removes the items with these ids.
     pub fn remove(&mut self, ids: &HashSet<u64>) {
         self.slots
@@ -417,6 +551,41 @@ impl Board {
                     shape: Shape::Text(text),
                     extra: item.extra.clone(),
                 });
+            }
+            return true;
+        }
+        false
+    }
+
+    /// Resizes the items with these ids together: each place of them goes
+    /// where it is in `to` as it was in `from` (see [`Item::scaled`]).
+    pub fn scale(&mut self, ids: &HashSet<u64>, from: &Area, to: &Area) {
+        for slot in &mut self.slots {
+            if let Slot::Item(item) = slot
+                && ids.contains(&item.id)
+            {
+                let scaled = item.scaled(from, to);
+                // An item that stays the same stays the very one: no step.
+                if scaled != **item {
+                    *item = Arc::new(scaled);
+                }
+            }
+        }
+    }
+
+    /// Puts the ends of a line or an arrow elsewhere. False when there is
+    /// no line or arrow with this id.
+    pub fn set_ends(&mut self, id: u64, from: Pos, to: Pos) -> bool {
+        for slot in &mut self.slots {
+            let Slot::Item(item) = slot else { continue };
+            if item.id != id {
+                continue;
+            }
+            let Some(moved) = item.with_ends(from, to) else {
+                return false;
+            };
+            if moved != **item {
+                *item = Arc::new(moved);
             }
             return true;
         }

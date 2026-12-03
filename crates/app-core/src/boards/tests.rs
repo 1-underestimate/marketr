@@ -605,3 +605,415 @@ fn steps_are_capped_and_share_their_items() {
     assert_eq!(undone, MAX_UNDO_STEPS);
     assert_eq!(history.board().items().count(), 21);
 }
+
+// --- Shapes, images and cards ------------------------------------------------
+
+const SHAPES: &str = r##"{
+  "version": 1,
+  "items": [
+    {"id": 1, "type": "rect", "color": "ink", "width": 2, "at": [10, 20], "size": [100, 50]},
+    {"id": 2, "type": "ellipse", "color": "#3B82F6", "width": 4, "at": [-50, 0], "size": [40, 40], "fill": true},
+    {"id": 3, "type": "line", "color": "ink", "width": 2, "from": [0, 0], "to": [100, 0.5]},
+    {"id": 4, "type": "arrow", "color": "#E5484D", "width": 8, "from": [0, 100], "to": [0, 300]},
+    {"id": 5, "type": "image", "path": "assets/a b.png", "at": [200, 0], "size": [320, 180]},
+    {"id": 6, "type": "card", "path": "clips/2026-12-02 Title.md", "at": [600, 0]}
+  ]
+}
+"##;
+
+fn rect(a: (f32, f32), b: (f32, f32), fill: bool) -> Shape {
+    Shape::Rect(Figure::new(p(a.0, a.1), p(b.0, b.1), Color::Ink, 2., fill).unwrap())
+}
+
+fn ellipse(a: (f32, f32), b: (f32, f32), fill: bool) -> Shape {
+    Shape::Ellipse(Figure::new(p(a.0, a.1), p(b.0, b.1), Color::Ink, 2., fill).unwrap())
+}
+
+fn arrow(from: (f32, f32), to: (f32, f32), width: f32) -> Shape {
+    Shape::Arrow(Line::new(p(from.0, from.1), p(to.0, to.1), Color::Ink, width).unwrap())
+}
+
+#[test]
+fn shapes_images_and_cards_read_and_write_the_same_bytes() {
+    let board = read(SHAPES);
+    assert_eq!(board.to_json(), SHAPES);
+    let shapes: Vec<&Shape> = board.items().map(|item| &item.shape).collect();
+    assert_eq!(shapes[0], &rect((10., 20.), (110., 70.), false));
+    let Shape::Ellipse(ellipse) = shapes[1] else { panic!() };
+    assert!(ellipse.fill && ellipse.width == 4. && ellipse.color == Color::Fixed(0x3B82F6));
+    assert_eq!(shapes[2], &Shape::Line(Line::new(p(0., 0.), p(100., 0.5), Color::Ink, 2.).unwrap()));
+    let Shape::Arrow(arrow) = shapes[3] else { panic!() };
+    assert_eq!((arrow.from, arrow.to, arrow.width), (p(0., 100.), p(0., 300.), 8.));
+    assert_eq!(
+        shapes[4],
+        &Shape::Image(Picture::new("assets/a b.png", p(200., 0.), (320., 180.)).unwrap())
+    );
+    assert_eq!(
+        shapes[5],
+        &Shape::Card(Card::new("clips/2026-12-02 Title.md", p(600., 0.)).unwrap())
+    );
+    // An older build keeps them as items it does not know; this one writes
+    // them back unchanged, wherever they are.
+    let mut moved = read(SHAPES);
+    moved.move_by(&set(&[1, 2, 3, 4, 5, 6]), 10., -10.);
+    let again = read(&moved.to_json());
+    assert_eq!(again, moved);
+    assert!(moved.to_json().contains("\"at\": [20, 10], \"size\": [100, 50]"), "{}", moved.to_json());
+    assert!(moved.to_json().contains("\"from\": [10, 90], \"to\": [10, 290]"));
+}
+
+#[test]
+fn new_shapes_round_trip_with_odd_numbers() {
+    let mut board = board([
+        // Corners in any order; numbers to one decimal, within the board.
+        rect((10.04, 50.), (-3.33, -7.77), true),
+        ellipse((0., 0.), (0., 30.), false),
+        Shape::Line(Line::new(p(-1e9, 5.55), p(1e9, -5.55), RED, 1e9).unwrap()),
+        arrow((0., 0.), (0., 0.), 0.),
+        Shape::Image(Picture::new("日本語/写真.jpg", p(999_990., 999_990.), (1e9, 1e9)).unwrap()),
+        Shape::Card(Card::new("a.md", p(-0.04, 0.04)).unwrap()),
+    ]);
+    let json = board.to_json();
+    assert_eq!(read(&json), board, "{json}");
+    assert_eq!(read(&json).to_json(), json);
+    assert!(json.contains("\"at\": [-3.3, -7.8], \"size\": [13.3, 57.8], \"fill\": true"), "{json}");
+    assert!(json.contains("\"width\": 1000, \"from\": [-1000000, 5.6], \"to\": [1000000, -5.6]"), "{json}");
+    assert!(json.contains("\"width\": 0.1, \"from\": [0, 0], \"to\": [0, 0]"), "{json}");
+    assert!(json.contains("\"at\": [999990, 999990], \"size\": [10, 10]"), "{json}");
+    assert!(json.contains("\"type\": \"card\", \"path\": \"a.md\", \"at\": [0, 0]"), "{json}");
+    board.remove(&set(&[1, 2, 3, 4, 5, 6]));
+    assert!(board.is_empty());
+
+    // What cannot be one is none.
+    assert!(Figure::new(p(f32::NAN, 0.), p(0., 0.), Color::Ink, 2., false).is_none());
+    assert!(Line::new(p(0., 0.), p(0., 0.), Color::Ink, f32::NAN).is_none());
+    for (path, size) in [
+        ("../a.png", (10., 10.)),
+        ("/a.png", (10., 10.)),
+        ("a\\b.png", (10., 10.)),
+        ("./a.png", (10., 10.)),
+        ("", (10., 10.)),
+        ("a.png", (0., 10.)),
+        ("a.png", (10., f32::INFINITY)),
+    ] {
+        assert!(Picture::new(path, p(0., 0.), size).is_none(), "{path} {size:?}");
+    }
+    assert!(Card::new("../x.md", p(0., 0.)).is_none());
+    assert!(Card::new("x.md", p(f32::NAN, 0.)).is_none());
+}
+
+#[test]
+fn shapes_that_are_not_understood_are_kept() {
+    let strange = [
+        r#"{"id": 3, "type": "rect", "color": "ink", "width": 2, "at": [0, 0], "size": [-1, 5]}"#,
+        r#"{"id": 3, "type": "rect", "color": "ink", "width": 2, "at": [0, 0], "size": [5]}"#,
+        r#"{"id": 3, "type": "rect", "color": "ink", "width": 2, "at": [999999, 0], "size": [5, 5]}"#,
+        r#"{"id": 3, "type": "rect", "color": "ink", "width": 2, "at": [0, 0], "size": [5, 5], "fill": "yes"}"#,
+        r#"{"id": 3, "type": "ellipse", "color": "ink", "at": [0, 0], "size": [5, 5]}"#,
+        r#"{"id": 3, "type": "line", "color": "ink", "width": 2, "from": [0, 0]}"#,
+        r#"{"id": 3, "type": "arrow", "width": 2, "from": [0, 0], "to": [1, 1]}"#,
+        r#"{"id": 3, "type": "image", "path": "../secret.png", "at": [0, 0], "size": [5, 5]}"#,
+        r#"{"id": 3, "type": "image", "path": "C:/x.png", "at": [0, 0], "size": [5, 5]}"#,
+        r#"{"id": 3, "type": "image", "path": "a//b.png", "at": [0, 0], "size": [5, 5]}"#,
+        r#"{"id": 3, "type": "image", "path": "a.png", "at": [0, 0], "size": [0, 5]}"#,
+        r#"{"id": 3, "type": "image", "path": 7, "at": [0, 0], "size": [5, 5]}"#,
+        r#"{"id": 3, "type": "card", "path": "", "at": [0, 0]}"#,
+        r#"{"id": 3, "type": "card", "path": "a.md"}"#,
+    ];
+    for raw in strange {
+        let json = format!("{{\n  \"version\": 1,\n  \"items\": [\n    {raw}\n  ]\n}}\n");
+        let board = read(&json);
+        assert!(board.is_empty(), "{raw}");
+        assert_eq!(board.to_json(), json, "{raw}");
+    }
+    // Fields of their own stay with them.
+    let json = SHAPES.replace("\"fill\": true", "\"fill\": true, \"rounded\": 4");
+    let mut board = read(&json);
+    board.move_by(&set(&[2]), 1., 0.);
+    assert!(board.to_json().contains("\"at\": [-49, 0], \"size\": [40, 40], \"fill\": true, \"rounded\": 4}"));
+}
+
+#[test]
+fn a_rectangle_is_hit_by_its_outline_and_when_filled_inside() {
+    let board = board([rect((0., 0.), (100., 50.), false), rect((200., 0.), (300., 50.), true)]);
+    let hit = |x, y, tolerance| board.hit(p(x, y), tolerance, &measure).map(|item| item.id);
+    // On each edge, with its width.
+    assert_eq!(hit(50., 0., 0.), Some(1));
+    assert_eq!(hit(100.9, 25., 0.), Some(1));
+    assert_eq!(hit(50., 51., 0.), Some(1));
+    assert_eq!(hit(50., 52.1, 0.), None);
+    assert_eq!(hit(50., 54., 3.), Some(1));
+    // Not inside an empty one; inside a filled one.
+    assert_eq!(hit(50., 25., 3.), None);
+    assert_eq!(hit(250., 25., 0.), Some(2));
+    assert_eq!(hit(305., 25., 0.), None);
+    assert_eq!(hit(305., 25., 5.), Some(2));
+}
+
+#[test]
+fn an_ellipse_is_hit_by_its_outline_and_when_filled_inside() {
+    let board = board([ellipse((0., 0.), (100., 50.), false), ellipse((200., 0.), (300., 50.), true)]);
+    let hit = |x, y| board.hit(p(x, y), 1., &measure).map(|item| item.id);
+    assert_eq!(hit(50., 0.), Some(1));
+    assert_eq!(hit(0., 25.), Some(1));
+    assert_eq!(hit(100., 25.), Some(1));
+    // Inside, and in the corner of its box outside it.
+    assert_eq!(hit(50., 25.), None);
+    assert_eq!(hit(4., 4.), None);
+    assert_eq!(hit(250., 25.), Some(2));
+    assert_eq!(hit(204., 4.), None);
+    assert_eq!(hit(250., -1.5), Some(2));
+}
+
+#[test]
+fn lines_and_arrows_are_hit_along_them_and_by_the_head() {
+    let line = Line::new(p(0., 0.), p(100., 0.), Color::Ink, 2.).unwrap();
+    let head = line.head().unwrap();
+    // Either side of the tip, back along the line.
+    assert!(head[0].x < 100. && head[1].x < 100.);
+    assert!((head[0].y + head[1].y).abs() < 0.001 && head[0].y.abs() > 3.);
+    // A short arrow keeps its head within half of it.
+    let short = Line::new(p(0., 0.), p(10., 0.), Color::Ink, 8.).unwrap();
+    assert!(short.head().unwrap().iter().all(|end| end.distance(short.to) <= 5.001));
+    assert!(Line::new(p(1., 1.), p(1., 1.), Color::Ink, 2.).unwrap().head().is_none());
+
+    let board = board([Shape::Line(line.clone()), arrow((0., 100.), (100., 100.), 2.)]);
+    let hit = |x, y| board.hit(p(x, y), 0., &measure).map(|item| item.id);
+    assert_eq!(hit(50., 1.), Some(1));
+    assert_eq!(hit(50., 2.), None);
+    assert_eq!(hit(50., 100.), Some(2));
+    // The head of the arrow, off its line.
+    let [left, _] = Line::new(p(0., 100.), p(100., 100.), Color::Ink, 2.).unwrap().head().unwrap();
+    assert_eq!(hit(left.x, left.y), Some(2));
+    assert_eq!(hit(left.x - 10., left.y), None);
+    // Its area holds the head.
+    let area = board.item(2).unwrap().area(&measure);
+    assert!(area.contains(left) && area.min.y < 100. - 3.);
+}
+
+#[test]
+fn images_and_cards_are_hit_inside_their_box() {
+    let board = board([
+        Shape::Image(Picture::new("a.png", p(0., 0.), (100., 50.)).unwrap()),
+        Shape::Card(Card::new("n.md", p(200., 0.)).unwrap()),
+    ]);
+    let hit = |x, y| board.hit(p(x, y), 0., &measure).map(|item| item.id);
+    assert_eq!(hit(50., 25.), Some(1));
+    assert_eq!(hit(101., 25.), None);
+    assert_eq!(hit(200. + CARD_SIZE.0 - 1., CARD_SIZE.1 - 1.), Some(2));
+    assert_eq!(hit(200. + CARD_SIZE.0 + 1., 1.), None);
+    assert_eq!(
+        board.item(2).unwrap().area(&measure),
+        Area::at(p(200., 0.), CARD_SIZE)
+    );
+}
+
+#[test]
+fn a_rectangle_and_an_eraser_find_shapes_by_what_is_drawn() {
+    let board = board([
+        rect((0., 0.), (100., 100.), false),
+        rect((200., 0.), (300., 100.), true),
+        ellipse((400., 0.), (500., 100.), false),
+        ellipse((600., 0.), (700., 100.), true),
+        arrow((0., 300.), (100., 300.), 2.),
+    ]);
+    let touching = |a: (f32, f32), b: (f32, f32)| {
+        board.touching(&Area::between(p(a.0, a.1), p(b.0, b.1)), &measure)
+    };
+    // Inside each one, away from its outline.
+    assert_eq!(touching((40., 40.), (60., 60.)), NONE);
+    assert_eq!(touching((240., 40.), (260., 60.)), [2]);
+    assert_eq!(touching((440., 40.), (460., 60.)), NONE);
+    assert_eq!(touching((640., 40.), (660., 60.)), [4]);
+    // Around all of them.
+    assert_eq!(touching((-10., -10.), (710., 310.)), [1, 2, 3, 4, 5]);
+    // Across an outline.
+    assert_eq!(touching((-10., 40.), (10., 60.)), [1]);
+    assert_eq!(touching((440., -10.), (460., 10.)), [3]);
+    assert_eq!(touching((40., 295.), (60., 305.)), [5]);
+
+    let along = |a: (f32, f32), b: (f32, f32)| board.along(p(a.0, a.1), p(b.0, b.1), 2., &measure);
+    // A drag inside an empty one takes nothing, inside a filled one takes it.
+    assert_eq!(along((30., 50.), (70., 50.)), NONE);
+    assert_eq!(along((230., 50.), (270., 50.)), [2]);
+    assert_eq!(along((430., 50.), (470., 50.)), NONE);
+    assert_eq!(along((630., 50.), (670., 50.)), [4]);
+    // A drag across them all.
+    assert_eq!(along((-50., 50.), (750., 50.)), [1, 2, 3, 4]);
+}
+
+// --- Resizing ----------------------------------------------------------------
+
+#[test]
+fn a_resize_takes_every_kind_of_item_from_one_box_to_another() {
+    let mut board = board([
+        stroke(&[(0., 0.), (100., 50.)], 4.),
+        text((0., 0.), "x"),
+        rect((0., 0.), (100., 100.), true),
+        arrow((0., 0.), (100., 100.), 2.),
+        Shape::Image(Picture::new("a.png", p(50., 50.), (50., 50.)).unwrap()),
+        Shape::Card(Card::new("n.md", p(100., 100.)).unwrap()),
+    ]);
+    let ids = set(&[1, 2, 3, 4, 5, 6]);
+    let from = Area::between(p(0., 0.), p(100., 100.));
+    let to = Area::between(p(10., 10.), p(210., 210.));
+    board.scale(&ids, &from, &to);
+    let shapes: Vec<Shape> = board.items().map(|item| item.shape.clone()).collect();
+    // Places go along; widths stay.
+    assert_eq!(shapes[0], stroke(&[(10., 10.), (210., 110.)], 4.));
+    let Shape::Text(written) = &shapes[1] else { panic!() };
+    assert_eq!((written.at, written.size, written.text.as_str()), (p(10., 10.), 32., "x"));
+    assert_eq!(shapes[2], Shape::Rect(Figure::new(p(10., 10.), p(210., 210.), Color::Ink, 2., true).unwrap()));
+    assert_eq!(shapes[3], arrow((10., 10.), (210., 210.), 2.));
+    let Shape::Image(image) = &shapes[4] else { panic!() };
+    assert_eq!((image.at, image.size), (p(110., 110.), (100., 100.)));
+    // A card only moves.
+    let Shape::Card(card) = &shapes[5] else { panic!() };
+    assert_eq!(card.at, p(210., 210.));
+    assert_eq!(read(&board.to_json()), board);
+
+    // Not the same in both directions: the text takes the mean.
+    let mut board = super::tests::board([text((0., 0.), "x"), rect((0., 0.), (100., 100.), false)]);
+    board.scale(&set(&[1, 2]), &from, &Area::between(p(0., 0.), p(400., 100.)));
+    let Shape::Text(written) = &board.item(1).unwrap().shape else { panic!() };
+    assert_eq!(written.size, 32.);
+    let Shape::Rect(rect) = &board.item(2).unwrap().shape else { panic!() };
+    assert_eq!(rect.size, (400., 100.));
+}
+
+#[test]
+fn a_flat_box_and_a_resize_to_nothing_stay_sound() {
+    // A horizontal line has no height: it only moves up and down.
+    let mut board = board([Shape::Line(Line::new(p(0., 0.), p(100., 0.), Color::Ink, 2.).unwrap())]);
+    let from = board.item(1).unwrap().frame(&measure);
+    assert_eq!(from, Area::between(p(0., 0.), p(100., 0.)));
+    board.scale(&set(&[1]), &from, &Area::between(p(0., 20.), p(50., 40.)));
+    let Shape::Line(line) = &board.item(1).unwrap().shape else { panic!() };
+    assert_eq!((line.from, line.to), (p(0., 20.), p(50., 20.)));
+    // A text never shrinks below the smallest size, nor grows past the largest.
+    let mut board = super::tests::board([text((0., 0.), "x")]);
+    let from = Area::between(p(0., 0.), p(100., 20.));
+    board.scale(&set(&[1]), &from, &Area::between(p(0., 0.), p(0., 0.)));
+    let Shape::Text(written) = &board.item(1).unwrap().shape else { panic!() };
+    assert_eq!(written.size, MIN_EXTENT);
+    board.scale(&set(&[1]), &from, &Area::between(p(0., 0.), p(1e9, 1e9)));
+    let Shape::Text(written) = &board.item(1).unwrap().shape else { panic!() };
+    assert_eq!(written.size, MAX_EXTENT);
+}
+
+#[test]
+fn a_resize_is_one_step_and_nothing_is_no_step() {
+    let mut history = History::new(board([rect((0., 0.), (10., 10.), false), text((50., 50.), "x")]));
+    let from = Area::between(p(0., 0.), p(10., 10.));
+    assert!(!history.change(|b| b.scale(&set(&[1]), &from, &from)));
+    assert!(history.change(|b| b.scale(&set(&[1, 2]), &from, &Area::between(p(0., 0.), p(20., 20.)))));
+    assert!(history.undo());
+    assert_eq!(history.board().item(1).unwrap().shape, rect((0., 0.), (10., 10.), false));
+}
+
+#[test]
+fn the_ends_of_a_line_move_and_only_those_of_a_line() {
+    let mut board = board([arrow((0., 0.), (10., 0.), 2.), text((0., 0.), "x")]);
+    assert!(board.set_ends(1, p(5., 5.), p(-20.04, 30.)));
+    assert_eq!(board.item(1).unwrap().shape, arrow((5., 5.), (-20., 30.), 2.));
+    assert!(!board.set_ends(2, p(0., 0.), p(1., 1.)));
+    assert!(!board.set_ends(9, p(0., 0.), p(1., 1.)));
+    let mut history = History::new(board);
+    assert!(!history.change(|b| _ = b.set_ends(1, p(5., 5.), p(-20., 30.))));
+    assert!(history.change(|b| _ = b.set_ends(1, p(5., 5.), p(-20., 31.))));
+}
+
+#[test]
+fn frames_are_what_is_drawn_through() {
+    let board = board([
+        stroke(&[(0., 0.), (100., 50.)], 10.),
+        text((0., 0.), "x"),
+        rect((0., 0.), (100., 100.), false),
+        Shape::Card(Card::new("n.md", p(0., 0.)).unwrap()),
+    ]);
+    let frame = |id| board.item(id).unwrap().frame(&measure);
+    assert_eq!(frame(1), Area::between(p(0., 0.), p(100., 50.)));
+    assert_eq!(frame(2), Area::between(p(0., 0.), p(100., 20.)));
+    assert_eq!(frame(3), Area::between(p(0., 0.), p(100., 100.)));
+    assert_eq!(frame(4), Area::at(p(0., 0.), CARD_SIZE));
+}
+
+// --- Several boards ------------------------------------------------------------
+
+#[test]
+fn every_json_file_in_the_folder_is_a_board_named_by_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let ws = Workspace::open(dir.path()).unwrap();
+    assert!(ws.board_names().unwrap().is_empty());
+    let one = board([text((0., 0.), "one")]);
+    for name in ["storyboard", "Plan 10", "plan 9", "日本語"] {
+        ws.save_board(name, &one, None).unwrap().unwrap();
+    }
+    // What is not a board file is not one.
+    fs::write(dir.path().join("boards/notes.md"), "x").unwrap();
+    fs::create_dir(dir.path().join("boards/old.json")).unwrap();
+    assert_eq!(ws.board_names().unwrap(), ["plan 9", "Plan 10", "storyboard", "日本語"]);
+    let (read, _) = ws.read_board("Plan 10").unwrap().unwrap();
+    assert_eq!(read, one);
+    assert!(ws.read_board("nothing").unwrap().is_none());
+    // The default board is the storyboard.
+    assert_eq!(ws.read_storyboard().unwrap().unwrap().0, one);
+
+    // A name that cannot be a file's is refused, and nothing is written.
+    for bad in ["", "a/b", "..", "con", "a:b", "x.", "\u{1}"] {
+        assert!(board_file(bad).is_err(), "{bad:?}");
+        assert!(ws.save_board(bad, &one, None).is_err(), "{bad:?}");
+        assert!(ws.read_board(bad).is_err(), "{bad:?}");
+    }
+    assert_eq!(board_file("Plan").unwrap().as_str(), "boards/Plan.json");
+    assert_eq!(board_text_file("Plan").unwrap().as_str(), "boards/Plan.md");
+}
+
+#[test]
+fn a_board_is_renamed_with_its_text_and_nothing_is_written_over() {
+    let dir = tempfile::tempdir().unwrap();
+    let ws = Workspace::open(dir.path()).unwrap();
+    let boards = dir.path().join(BOARDS_DIR);
+    let one = board([text((0., 0.), "one")]);
+    ws.save_board("a", &one, None).unwrap();
+    fs::write(boards.join("a.md"), "text").unwrap();
+    ws.rename_board("a", "b").unwrap();
+    assert_eq!(names(&boards), ["b.json", "b.md"]);
+    // Without a text, the board alone.
+    ws.save_board("c", &one, None).unwrap();
+    ws.rename_board("c", "d").unwrap();
+    assert_eq!(names(&boards), ["b.json", "b.md", "d.json"]);
+    // A board not saved yet has nothing to rename.
+    ws.rename_board("new", "newer").unwrap();
+    // Taken by the board or by the text: nothing moves.
+    assert!(matches!(ws.rename_board("b", "d"), Err(FsError::AlreadyExists(_))));
+    fs::write(boards.join("e.md"), "theirs").unwrap();
+    assert!(matches!(ws.rename_board("b", "e"), Err(FsError::AlreadyExists(_))));
+    assert_eq!(names(&boards), ["b.json", "b.md", "d.json", "e.md"]);
+    assert_eq!(fs::read_to_string(boards.join("e.md")).unwrap(), "theirs");
+    // Another case of the same name.
+    ws.rename_board("b", "B").unwrap();
+    assert_eq!(ws.board_names().unwrap(), ["B", "d"]);
+    assert!(ws.rename_board("B", "x/y").is_err());
+}
+
+#[test]
+fn pasted_copies_go_on_top_moved_together_as_one_step() {
+    let mut history = History::new(board([rect((0., 0.), (10., 10.), true), text((5., 5.), "x")]));
+    let shapes: Vec<Shape> = history.board().items().map(|item| item.shape.clone()).collect();
+    let mut pasted = Vec::new();
+    assert!(history.change(|b| pasted = b.paste(&shapes, 16., 16.)));
+    assert_eq!(pasted, [3, 4]);
+    assert_eq!(ids(history.board()), [1, 2, 3, 4]);
+    assert_eq!(history.board().item(3).unwrap().shape, rect((16., 16.), (26., 26.), true));
+    assert_eq!(history.board().item(4).unwrap().shape, text((21., 21.), "x"));
+    // The originals stay; one undo takes the copies away.
+    assert_eq!(history.board().item(1).unwrap().shape, shapes[0]);
+    assert!(history.undo());
+    assert_eq!(ids(history.board()), [1, 2]);
+    // Not past the edge of the board.
+    let mut board = Board::default();
+    let ids = board.paste(&[text((999_990., 0.), "edge")], 100., 0.);
+    let Shape::Text(edge) = &board.item(ids[0]).unwrap().shape else { panic!() };
+    assert_eq!(edge.at.x, MAX_COORD);
+}

@@ -432,6 +432,7 @@ impl Shell {
                 .children(self.render_note_mode_toggle(section, id, cx))
                 .child(self.render_graph_toggle(section, id, cx)),
             PaneKind::Storyboard => strip
+                .children(self.render_board_switcher(section, id, cx))
                 .child(div().flex_1())
                 .children(self.render_storyboard_toggle(section, id, cx)),
             _ => strip,
