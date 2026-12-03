@@ -1,12 +1,29 @@
 # Marktr（仮称）
 
-アプリ名は仮。作業フォルダ名は `Market-Editor`、GitHub リポジトリは `1-underestimate/marketr`（private）。
-
-ローカル優先の軽いデスクトップアプリ。調べたページをボードにクリップして、短い動画やブランドコンテンツの脚本・絵コンテに落とす。
-
-Zed のように軽く、Obsidian 互換の Markdown メモ、ホワイトボード、内蔵ブラウザ（OS の WebView を埋め込んだペイン）を一画面にまとめる。SNS 予約投稿や本格的な画像・動画編集、AI エージェントは最初から作らない。必要になったら既存ツール（Typefully / Postiz / Buffer、Remotion / ffmpeg、Claude Code）と連携する。
+調べたものを、手で、投稿できる形まで運ぶためのデスクトップアプリ。SNS のフィード、ブラウザ、Markdown のメモ、絵コンテの板が 1 つのウィンドウに並び、中身はすべて自分のフォルダの中のファイルになる。
 
 ![Story セクション: 左に絵コンテの板、右にメモ](site/assets/shots/story.png)
+
+| | できること |
+| --- | --- |
+| **見る** | Instagram、X、TikTok などの本物のサイトを横に並べて見る。内蔵のブラウザでページを開く。ログインも操作も自分の手でする |
+| **取る** | Clip を押すと、選んだ文章とページのリンクが `clips/` の Markdown になる。同じ名前のファイルは上書きしない |
+| **組む** | メモを `[[リンク]]` でつなぎ、逆リンクとグラフで見る。板に絵コンテを描いて、横に台本を書く |
+| **手元に残る** | 中身は、開いたフォルダの Markdown と JSON。同じフォルダを Obsidian でも Git でもそのまま使える。アプリ自身は通信しない |
+| **軽い** | Rust と GPUI のネイティブアプリ。Web の部品（WebView）は、ブラウザと SNS の列にしか使わない |
+
+作らないもの: 自動投稿と予約投稿、アカウントの自動操作、本格的な画像・動画編集、AI エージェント。必要になったら既存の道具（Typefully / Postiz / Buffer、Remotion / ffmpeg、Claude Code）と一緒に使う。
+
+**状態**: ベータ版。Windows でだけ動かしている。配布物はまだ無く、ソースからビルドする。名前は仮のもので、作業フォルダ名は `Market-Editor`、リポジトリ（`1-underestimate/marketr`）は非公開、ライセンスは未定。
+
+## すぐ試す
+
+```powershell
+cargo run -p app                 # 起動（初回のビルドは数分かかる）
+cargo run -p app -- --fresh      # 既定の並びで起動し、何も保存しない
+```
+
+要るもの（Windows、Rust、WebView2 ランタイム）と、最初の 5 分は [はじめる](docs/guide/getting-started.md) に。
 
 ## ドキュメント
 
