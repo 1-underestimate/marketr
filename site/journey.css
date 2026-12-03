@@ -11,7 +11,8 @@ body {
   font: 15px/1.6 "Segoe UI Variable Text", "Segoe UI", "Yu Gothic UI", "Hiragino Sans", system-ui, sans-serif;
 }
 
-.journey { position: relative; height: 1280vh; }
+/* The first share of the height is the rift (journey.js: RIFT); the rest is the walk-through as it was. */
+.journey { position: relative; height: 1333vh; }
 .stage { position: sticky; top: 0; height: 100vh; overflow: hidden; perspective: 4200px; perspective-origin: 50% 46%; }
 .rig { position: absolute; left: 0; top: 0; width: 1440px; height: 900px; transform-style: preserve-3d; will-change: transform; }
 .rig > .win { position: absolute; left: 0; top: 0; }
@@ -20,7 +21,7 @@ body {
    leans back. It runs far to the right, where the copies stand in a row; the
    veil over the stage lets it fade toward the edges of the screen. */
 .board {
-  position: absolute; left: -4800px; top: -4200px; width: 17000px; height: 9600px; transform: translateZ(-6px); opacity: 0;
+  position: absolute; left: -4800px; top: -4224px; width: 17000px; height: 9600px; transform: translateZ(-6px); opacity: 0;
   background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px);
   background-size: 48px 48px;
 }
@@ -38,6 +39,40 @@ body {
   position: absolute; inset: 0; pointer-events: none; opacity: .5; mix-blend-mode: soft-light;
   background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .5  0 0 0 0 .5  0 0 0 0 .5  0 0 0 .55 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
 }
+
+/* Squares of the board that turn over under the pointer (journey.js: turnSquares).
+   A square is two cells of the grid wide. Its face is the board; its back is orange. */
+.flips { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-style: preserve-3d; pointer-events: none; }
+.ft { position: absolute; left: 0; top: 0; width: 96px; height: 96px; transform-style: preserve-3d; }
+.ft-in { position: absolute; inset: 0; transform-style: preserve-3d; transition: transform .66s cubic-bezier(.3, 1.4, .45, 1); }
+.ft i {
+  position: absolute; inset: 0; opacity: var(--alive, 1); backface-visibility: hidden; -webkit-backface-visibility: hidden;
+  background-color: color-mix(in srgb, var(--page) 88%, transparent);
+  background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-size: 48px 48px;
+}
+.ft .bk { transform: rotateY(180deg); background-color: color-mix(in srgb, var(--primary) 20%, var(--page)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary) 34%, transparent); }
+.ft.hot .bk { background-color: color-mix(in srgb, var(--primary) 82%, var(--page)); }
+.ft.on .ft-in { transform: rotateY(180deg); }
+.ft.neg.on .ft-in { transform: rotateY(-180deg); }
+.ft.x .bk { transform: rotateX(180deg); }
+.ft.x.on .ft-in { transform: rotateX(180deg); }
+.ft.x.neg.on .ft-in { transform: rotateX(-180deg); }
+
+/* The way in (journey.js: cutRift, drawRift). Two sides of one photograph of
+   the app, cut along a crack; the photograph lies where the working copy
+   lies behind it, in the other theme. */
+.rift { position: absolute; inset: 0; z-index: 6; overflow: hidden; pointer-events: none; }
+.rift-side { position: absolute; inset: 0; will-change: transform; }
+.rift-side:first-child { transform-origin: 0 100%; }
+.rift-side:last-child { transform-origin: 100% 100%; }
+.rift-half { position: absolute; inset: 0; }
+.rift-half i { position: absolute; inset: 0; background: #FFFDFA no-repeat; }
+.rift.dark .rift-half i { background-color: #0A0502; }
+.rift-edge { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.rift-edge polyline { fill: none; stroke: var(--primary); stroke-width: 2; stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: 1; }
+.rift-edge polyline.glow { stroke-width: 18; stroke-opacity: .6; filter: blur(10px); }
+.still .rift, .still .flips { display: none; }
 
 /* What is under the app: the folder, laid on the board as plain files. */
 .under {

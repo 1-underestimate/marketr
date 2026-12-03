@@ -5,6 +5,21 @@ window.I18N = {
     title: '{name} — SNS の仕事をするためのデスクトップアプリ',
     descriptor: 'SNS の仕事をするためのデスクトップアプリ。Windows 版のベータを準備しています。',
     cue: 'スクロール',
+    /* The landing: what each photograph of the app shows. */
+    hero: {
+      title: 'フィード、ブラウザ、メモ、絵コンテを、1 つのウィンドウに並べる。',
+      note: '下にあるのは見本の絵ではなく、動いているアプリを撮った写真です。'
+    },
+    photo: '写真',
+    shots: [
+      { title: '絵コンテとメモ', body: 'Story セクション。左は手で描く板で、6 コマの下に台本を書く。右はメモ notes/Hooks.md。' },
+      { title: '同じメモを、グラフで', body: 'Ctrl+G。メモとクリップが 17 個、[[リンク]] が 16 本。点を押すと、そのメモが開く。' },
+      { title: '取ったページの一覧', body: '右下が Clips。ページから取った 6 件が、取った日の新しい順に並ぶ。1 件は clips/ の中の 1 ファイル。' },
+      { title: 'オレンジの黒', body: '同じ画面を、暗いテーマで。View → Toggle Light or Dark Theme。' }
+    ],
+    parts: { num: '部品', title: '1 枚の写真を、部品に分ける', body: '板、コマンドパレット、フォルダ、グラフ、メモ、クリップ、設定。どれも同じ 1 つのウィンドウの中にある。' },
+    wall: { title: '{count} 枚とも、{version} をそのまま撮った', body: '描いた絵は 1 枚もない。ここから下は写真ではなく、押せる写し。' },
+    live: 'ここから下は写真ではなく、アプリの写し。タブもメニューも押せます。',
     problem: '調べたものが、タブと、スクショと、どこかのメモに散らばる。',
     end: {
       words: ['並べる', 'クリップする', 'つなぐ', '手元に残す'],
@@ -55,6 +70,20 @@ window.I18N = {
     title: '{name} — a desktop app for doing social media work',
     descriptor: 'A desktop app for doing social media work. The Windows beta is being prepared.',
     cue: 'Scroll',
+    hero: {
+      title: 'Feeds, a browser, notes and a storyboard, side by side in one window.',
+      note: 'What follows is not a mock-up. It is a photograph of the app, running.'
+    },
+    photo: 'Photo',
+    shots: [
+      { title: 'A storyboard and a note', body: 'The Story section. On the left a board you draw on by hand, six panels with the script under them. On the right the note notes/Hooks.md.' },
+      { title: 'The same notes, as a graph', body: 'Ctrl+G. 17 notes and clips, 16 [[links]]. Press a dot and that note opens.' },
+      { title: 'The pages you kept', body: 'Bottom right is Clips: six pages you clipped, newest first. Each one is a file in clips/.' },
+      { title: 'Orange black', body: 'The same screen in the dark theme. View → Toggle Light or Dark Theme.' }
+    ],
+    parts: { num: 'Parts', title: 'One photograph, cut into its parts', body: 'The board, the command palette, the folder, the graph, a note, the clips, the settings. All of it is inside the one window.' },
+    wall: { title: 'All {count} are {version}, photographed as it is', body: 'Not one of them is drawn. From here down it is no longer a photograph but a copy you can press.' },
+    live: 'From here down it is not a photograph but a copy of the app. The tabs and the menu respond.',
     problem: 'What you looked up ends up scattered across tabs, screenshots and a note somewhere.',
     end: {
       words: ['Line up', 'Clip', 'Link', 'Keep'],
