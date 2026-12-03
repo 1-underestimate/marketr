@@ -5,6 +5,11 @@
 //! and a link to the page. So it shows in the notes index, takes `[[...]]`
 //! links and opens in Obsidian. [`Clip::to_markdown`] and
 //! [`Clip::from_markdown`] are pure; [`Workspace::save_clip`] writes one.
+//!
+//! A clip is safe to keep in Git and to open anywhere: its address loses
+//! the parts that carry sign-ins and tracking ([`clean_url`]), and the
+//! page's text is written as text ([`quote_markdown`]), so it can not add
+//! an image, a link, HTML, a tag or a table to the note.
 
 use std::fs;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -32,6 +37,47 @@ const MAX_SECS: i64 = 253_402_300_799;
 /// The largest UTC offset RFC 3339 can write (`+23:59`), in minutes.
 const MAX_OFFSET_MINUTES: i32 = 23 * 60 + 59;
 
+/// The last line of the quote when the selection was cut short. The page's
+/// own lines can not look like it: their `[` is always escaped.
+const CUT_LINE: &str = "[The selection was cut here.]";
+
+/// Characters escaped in each quoted line of the page's text: with them,
+/// a line could start an image or a link (`[`, `]`), a wikilink or an
+/// embed, raw HTML (`<`), a tag (`#`) or a table (`|`). The backslash
+/// itself, so the page can not undo an escape.
+const QUOTE_ESCAPES: [char; 6] = ['\\', '[', ']', '<', '#', '|'];
+/// Characters escaped in the heading and in a link's text.
+const TITLE_ESCAPES: [char; 5] = ['\\', '[', ']', '<', '#'];
+
+/// Query parameters dropped from a clipped address, by name, ignoring case:
+/// the ones that carry sign-ins, keys and signatures.
+const SECRET_PARAMS: [&str; 14] = [
+    "token",
+    "access_token",
+    "id_token",
+    "code",
+    "auth",
+    "key",
+    "apikey",
+    "api_key",
+    "sig",
+    "signature",
+    "session",
+    "sessionid",
+    "password",
+    "pwd",
+];
+/// Every parameter whose name starts with one of these goes too: cloud
+/// storage signatures (`X-Amz-Signature`, `X-Goog-Credential`) and
+/// campaign tracking (`utm_source`).
+const SECRET_PARAM_PREFIXES: [&str; 3] = ["x-amz-", "x-goog-", "utm_"];
+/// Tracking parameters dropped by name.
+const TRACKING_PARAMS: [&str; 3] = ["fbclid", "gclid", "igshid"];
+/// Longest fragment kept as an anchor.
+const MAX_ANCHOR_CHARS: usize = 64;
+/// A run of this many letters and digits in a fragment looks like a key.
+const KEY_RUN_CHARS: usize = 32;
+
 /// One clipped web page.
 ///
 /// Build it with [`Clip::new`], which normalises the text the way it is
@@ -50,15 +96,19 @@ pub struct Clip {
     /// UTC is positive, 0 is UTC). The file shows local time and is named
     /// with the local date, so a morning clip is not filed under yesterday.
     pub offset_minutes: i32,
+    /// The selection was cut short when the page was clipped: the quote
+    /// ends with a line that says so.
+    pub truncated: bool,
 }
 
 impl Clip {
-    /// A clip with normalised text: line breaks become `\n`, control
-    /// characters other than `\n` and tab go, the title is trimmed, blank
-    /// lines around the selection go (a blank selection is empty), the
-    /// offset is clamped to what RFC 3339 can write (`-23:59` to `+23:59`),
-    /// and the time is cut to whole seconds (clamped so the local time is
-    /// in the years 0000 to 9999).
+    /// A clip with normalised text: the address cleaned ([`clean_url`]),
+    /// line breaks become `\n`, control characters other than `\n` and tab
+    /// go, the title is trimmed, blank lines around the selection go (a
+    /// blank selection is empty), the offset is clamped to what RFC 3339
+    /// can write (`-23:59` to `+23:59`), and the time is cut to whole
+    /// seconds (clamped so the local time is in the years 0000 to 9999).
+    /// Not cut short; see [`Clip::with_truncated`].
     ///
     /// The time and the offset come from the caller, so this stays pure.
     pub fn new(
@@ -72,17 +122,37 @@ impl Clip {
         let shift = i64::from(offset_minutes) * 60;
         let secs = to_secs(clipped).clamp(MIN_SECS - shift, MAX_SECS - shift);
         Clip {
-            url: url.into().trim().to_owned(),
+            url: clean_url(url.into().trim()).0,
             title: clean_text(&title.into()).trim().to_owned(),
             selection: clean_selection(&selection.into()),
             clipped: from_secs(secs).unwrap_or(clipped),
             offset_minutes,
+            truncated: false,
         }
+    }
+
+    /// This clip, marked as cut short (or not).
+    pub fn with_truncated(mut self, truncated: bool) -> Self {
+        self.truncated = truncated;
+        self
+    }
+
+    /// The page's host without `www.`, a user name or a port; `None` when
+    /// the address is not a web page.
+    pub fn host(&self) -> Option<&str> {
+        host(&self.url)
+    }
+
+    /// The day the user's clock showed when the page was clipped,
+    /// `YYYY-MM-DD`: the day in the file's name.
+    pub fn local_date(&self) -> String {
+        format_rfc3339(self.clipped, self.offset_minutes)[..10].to_owned()
     }
 
     /// The note text: frontmatter, `# title`, the selection as a quote
     /// (none when it is empty) and a link to the page. `\n` line endings,
-    /// one trailing newline.
+    /// one trailing newline. A clip cut short ends its quote with a line
+    /// that says so.
     ///
     /// Frontmatter strings are always double-quoted, since titles hold `:`,
     /// `#`, quotes and leading dashes that would change plain YAML.
@@ -104,23 +174,21 @@ impl Clip {
             heading
         };
         if !heading.is_empty() {
-            // Escaped so a title can not add `#tags` or `[[links]]` to the note.
-            out.push_str(&format!(
-                "# {}\n\n",
-                escape(&heading, &['\\', '[', ']', '#'])
-            ));
+            // Escaped so a title can not add `#tags`, `[[links]]` or HTML
+            // to the note.
+            out.push_str(&format!("# {}\n\n", escape(&heading, &TITLE_ESCAPES)));
         }
         if !c.selection.is_empty() {
-            for line in c.selection.split('\n') {
-                if line.is_empty() {
-                    out.push_str(">\n");
-                } else {
-                    out.push_str(&format!("> {line}\n"));
-                }
-            }
+            out.push_str(&quote_markdown(&c.selection));
             out.push('\n');
         }
-        out.push_str(&link(&c.title, &c.url));
+        if c.truncated {
+            out.push_str(&format!("> {CUT_LINE}\n"));
+        }
+        if !c.selection.is_empty() || c.truncated {
+            out.push('\n');
+        }
+        out.push_str(&markdown_link(&c.title, &c.url));
         out.push('\n');
         out
     }
@@ -175,12 +243,19 @@ impl Clip {
             quote.push(line.strip_prefix(' ').unwrap_or(line));
             i += 1;
         }
+        // The cut line is written unescaped, which no line of the page's
+        // text can be.
+        let truncated = quote.last() == Some(&CUT_LINE);
+        if truncated {
+            quote.pop();
+        }
+        let selection: Vec<String> = quote.iter().map(|line| unescape(line)).collect();
         // An empty `title` stays empty: the heading then shows the host.
         let title = match field("title") {
             Some(t) => t.to_owned(),
             None => heading.unwrap_or_default(),
         };
-        Some(Clip::new(url, title, quote.join("\n"), clipped, offset))
+        Some(Clip::new(url, title, selection.join("\n"), clipped, offset).with_truncated(truncated))
     }
 
     /// The file name for this clip: `YYYY-MM-DD <title>.md`, the date the
@@ -214,6 +289,7 @@ impl Clip {
             self.clipped,
             self.offset_minutes,
         )
+        .with_truncated(self.truncated)
     }
 }
 
@@ -363,19 +439,169 @@ fn yaml_quote(s: &str) -> String {
     out
 }
 
-/// `[title](url)` as the clipboard form writes it, brackets escaped; the
-/// URL stands in for an empty title. Parentheses and angle brackets in the
-/// URL are percent-encoded so they can not end the link early.
-fn link(title: &str, url: &str) -> String {
+/// `[title](url)`, as the note and the clipboard form write it: the title
+/// on one line with brackets, `<` and `#` escaped; the URL stands in for an
+/// empty title. Parentheses, angle brackets and spaces in the URL are
+/// percent-encoded so they can not end the link early.
+pub fn markdown_link(title: &str, url: &str) -> String {
     let title = one_line(title);
     let label = if title.is_empty() { url } else { &title };
-    let text = escape(label, &['\\', '[', ']']);
+    let text = escape(label, &TITLE_ESCAPES);
     let dest = url
         .replace('(', "%28")
         .replace(')', "%29")
         .replace('<', "%3C")
-        .replace('>', "%3E");
+        .replace('>', "%3E")
+        .replace(' ', "%20");
     format!("[{text}]({dest})")
+}
+
+/// `text` as a Markdown quote, one `> ` line per line (an empty line is a
+/// bare `>`), no trailing newline. The text is data: each line has the
+/// characters escaped that could start an image, a link, a wikilink, raw
+/// HTML, a tag or a table. Obsidian and other readers show the escaped
+/// characters as they were.
+pub fn quote_markdown(text: &str) -> String {
+    text.split('\n').map(quote_line).collect::<Vec<_>>().join("\n")
+}
+
+fn quote_line(line: &str) -> String {
+    if line.is_empty() {
+        ">".to_owned()
+    } else {
+        format!("> {}", escape(line, &QUOTE_ESCAPES))
+    }
+}
+
+/// A web address without what should not be kept in a note: the user name
+/// and password, the fragment unless it is a plain anchor (`#usage`) or a
+/// media time (`#t=1m30s`), and the query parameters that carry sign-ins,
+/// keys or signatures (`token`, `code`, `X-Amz-Signature`, ...) or
+/// tracking (`utm_*`, `fbclid`, `gclid`, `igshid`), by name, ignoring case.
+/// The rest is kept as it was. The second value says whether anything was
+/// removed.
+///
+/// Anything that is not an `http` or `https` address comes back as it is.
+pub fn clean_url(url: &str) -> (String, bool) {
+    let Some(scheme_end) = url.find("://") else {
+        return (url.to_owned(), false);
+    };
+    let scheme = &url[..scheme_end];
+    if !scheme.eq_ignore_ascii_case("http") && !scheme.eq_ignore_ascii_case("https") {
+        return (url.to_owned(), false);
+    }
+    let mut removed = false;
+    let rest = &url[scheme_end + 3..];
+    let (rest, fragment) = match rest.split_once('#') {
+        Some((before, fragment)) => (before, Some(fragment)),
+        None => (rest, None),
+    };
+    let (before_query, query) = match rest.split_once('?') {
+        Some((before, query)) => (before, Some(query)),
+        None => (rest, None),
+    };
+    let (authority, path) = match before_query.find('/') {
+        Some(at) => before_query.split_at(at),
+        None => (before_query, ""),
+    };
+    let host = match authority.rsplit_once('@') {
+        Some((_, host)) => {
+            removed = true;
+            host
+        }
+        None => authority,
+    };
+    let mut out = format!("{scheme}://{host}{path}");
+    if let Some(query) = query {
+        let kept: Vec<&str> = query.split('&').filter(|param| !is_dropped_param(param)).collect();
+        if kept.len() < query.split('&').count() {
+            removed = true;
+        }
+        if !kept.is_empty() {
+            out.push('?');
+            out.push_str(&kept.join("&"));
+        }
+    }
+    if let Some(fragment) = fragment {
+        if is_plain_anchor(fragment) || is_media_time(fragment) {
+            out.push('#');
+            out.push_str(fragment);
+        } else {
+            removed = true;
+        }
+    }
+    (out, removed)
+}
+
+/// Whether a query parameter (`name=value`) is one [`clean_url`] drops.
+/// The name is compared percent-decoded, so `access%5Ftoken` goes too.
+fn is_dropped_param(param: &str) -> bool {
+    let name = param.split('=').next().unwrap_or_default();
+    let name = percent_decode(name).to_ascii_lowercase();
+    SECRET_PARAMS.contains(&name.as_str())
+        || TRACKING_PARAMS.contains(&name.as_str())
+        || SECRET_PARAM_PREFIXES.iter().any(|prefix| name.starts_with(prefix))
+}
+
+/// A fragment that only names a place in the page: short, letters, digits
+/// and `-_.~%:` (non-ASCII letters too), and no long run that looks like a
+/// key or a token (`eyJ...` is how a signed token starts).
+fn is_plain_anchor(fragment: &str) -> bool {
+    let decoded = percent_decode(fragment);
+    !fragment.is_empty()
+        && fragment.chars().count() <= MAX_ANCHOR_CHARS
+        && fragment
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.' | '~' | '%' | ':'))
+        && !decoded.starts_with("eyJ")
+        && longest_alphanumeric_run(&decoded) < KEY_RUN_CHARS
+}
+
+/// `t=` and a time as media fragments write it: `t=90`, `t=1m30s`,
+/// `t=10,20`, `t=npt:1:30`.
+fn is_media_time(fragment: &str) -> bool {
+    let Some(time) = fragment.strip_prefix("t=") else {
+        return false;
+    };
+    let time = time.strip_prefix("npt:").unwrap_or(time);
+    !time.is_empty()
+        && time.len() <= 24
+        && time
+            .chars()
+            .all(|c| c.is_ascii_digit() || matches!(c, '.' | ',' | ':' | 'h' | 'm' | 's'))
+}
+
+fn longest_alphanumeric_run(s: &str) -> usize {
+    let (mut longest, mut run) = (0, 0);
+    for c in s.chars() {
+        run = if c.is_ascii_alphanumeric() { run + 1 } else { 0 };
+        longest = longest.max(run);
+    }
+    longest
+}
+
+/// `%XX` escapes decoded; anything that is not one, or does not make
+/// UTF-8, is kept as written.
+fn percent_decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let hex = |b: u8| (b as char).to_digit(16);
+        if bytes[i] == b'%'
+            && let (Some(hi), Some(lo)) = (
+                bytes.get(i + 1).copied().and_then(hex),
+                bytes.get(i + 2).copied().and_then(hex),
+            )
+        {
+            out.push((hi * 16 + lo) as u8);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).unwrap_or_else(|_| s.to_owned())
 }
 
 /// `s` with a backslash before each of `chars`.

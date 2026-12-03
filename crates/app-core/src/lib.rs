@@ -17,7 +17,8 @@
 //! - [`notes`]: Markdown notes and the [`Vault`] index over them (links,
 //!   backlinks, tags, graph, search), built by [`load_vault`].
 //! - [`Clip`]: a clipped web page as a Markdown note in `clips/`, saved
-//!   with [`Workspace::save_clip`] and read back with [`Clip::from_markdown`].
+//!   with [`Workspace::save_clip`] and read back with [`Clip::from_markdown`];
+//!   [`clean_url`] and [`quote_markdown`] keep sign-ins and page markup out.
 //! - [`boards`]: the whiteboard of a folder as data (items, hit tests, undo)
 //!   and its JSON file.
 //!
@@ -36,7 +37,7 @@ mod text_file;
 mod watch;
 mod workspace;
 
-pub use clips::{CLIPS_DIR, Clip};
+pub use clips::{CLIPS_DIR, Clip, clean_url, markdown_link, quote_markdown};
 pub use error::{FsError, NameError, Result};
 pub use name::{copy_name, natural_cmp, validate_name};
 pub use notes::{

@@ -30,10 +30,10 @@ pub struct ViewState<'a> {
 
 pub fn render(kind: PaneKind, state: ViewState, cx: &App) -> AnyElement {
     match kind {
-        // The empty tab's chooser and the storyboard act on the shell, so
-        // the shell draws them (`shell/new_tab.rs`, `shell/storyboard.rs`);
-        // this is never shown.
-        PaneKind::Welcome | PaneKind::Storyboard => div().into_any_element(),
+        // The empty tab's chooser, the storyboard and the clips act on the
+        // shell, so the shell draws them (`shell/new_tab.rs`,
+        // `shell/storyboard.rs`, `shell/clips.rs`); this is never shown.
+        PaneKind::Welcome | PaneKind::Storyboard | PaneKind::Clips => div().into_any_element(),
         PaneKind::Notes => notes(state, cx),
         PaneKind::Browser => browser(cx),
         PaneKind::Social => social(cx),

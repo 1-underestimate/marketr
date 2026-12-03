@@ -281,6 +281,7 @@ impl Shell {
             PaneKind::Storyboard => Some(self.render_storyboard(section, id, cx)),
             // A video, a sound or a PDF plays in the pane.
             PaneKind::Preview => self.media_view(section, id, cx),
+            PaneKind::Clips => self.clips_view(section, id),
             _ => None,
         }
         .unwrap_or_else(|| {

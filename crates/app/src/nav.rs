@@ -123,6 +123,14 @@ mod tests {
     }
 
     #[test]
+    fn clips_comes_last_in_the_rail() {
+        let entries: Vec<NavEntry> = NavEntry::all().collect();
+        assert_eq!(entries.last(), Some(&NavEntry::View(PaneKind::Clips)));
+        assert_eq!(NavEntry::View(PaneKind::Clips).title(), "Clips");
+        assert!(NavEntry::View(PaneKind::Clips).is_on(PaneKind::Clips, false));
+    }
+
+    #[test]
     fn the_views_can_leave_the_rail_and_the_rest_stays() {
         assert_eq!(NavEntry::listed(true), NavEntry::all().collect::<Vec<_>>());
         assert_eq!(NavEntry::listed(false), [NavEntry::Files, NavEntry::NewTab]);

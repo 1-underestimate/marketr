@@ -457,6 +457,41 @@ pub const HANDLE_HOVERED: (f32, f32) = (24., 0.5);
 pub const HANDLE_PRESSED: (f32, f32) = (32., 0.8);
 pub const HANDLE_DRAGGING: (f32, f32) = (48., 1.0);
 
+// Clipping: the status bar's short notes, the Clip button of an SNS column
+// and the Clips view.
+/// How long a note in the status bar ("Saved the clip to ...") stays.
+pub const STATUS_NOTE_MS: u64 = 5000;
+/// Widest a status bar note gets before it is shortened; the Log panel
+/// keeps the whole text.
+pub const STATUS_NOTE_MAX_WIDTH: f32 = 560.;
+/// The icon of clipping a page: the Clip button of a column, the command.
+pub const CLIP_ICON: &str = "icons/bookmark-plus.svg";
+/// Room between a column's Clip button and its history buttons.
+pub const SOCIAL_HEADER_CLIP_GAP: f32 = 6.;
+/// Around the Clips view's search field and its list.
+pub const CLIPS_PADDING: f32 = 12.;
+/// Between the search field and the count of clips beside it.
+pub const CLIPS_HEADER_GAP: f32 = 8.;
+/// Height of every row of the Clips view; one height for all, so only the
+/// rows in view are built. Room for the title, the site and day, and two
+/// lines of the quote.
+pub const CLIPS_ROW_HEIGHT: f32 = 102.;
+/// Inside a row: left and right, and above and below.
+pub const CLIPS_ROW_PADDING_X: f32 = 10.;
+pub const CLIPS_ROW_PADDING_Y: f32 = 8.;
+/// Between a row's lines.
+pub const CLIPS_ROW_LINE_GAP: f32 = 3.;
+/// Between a row's buttons.
+pub const CLIPS_BUTTON_GAP: f32 = 2.;
+/// The rule left of a row's quote, and the space after it.
+pub const CLIPS_QUOTE_RULE: f32 = 2.;
+pub const CLIPS_QUOTE_INSET: f32 = 8.;
+/// The empty states: between the icon, the lines and the button.
+pub const CLIPS_EMPTY_GAP: f32 = 8.;
+pub const CLIPS_EMPTY_ICON_SIZE: f32 = 28.;
+/// Widest an empty state's text gets, so it wraps into a short block.
+pub const CLIPS_EMPTY_MAX_WIDTH: f32 = 320.;
+
 /// How panes and tabs move as they open and close: quick at first, then
 /// settling into place (a cubic ease-out). `t` and the result run 0 to 1.
 pub fn settle(t: f32) -> f32 {
@@ -1507,5 +1542,21 @@ mod tests {
         assert!(card_inner_radius() < px(CARD_RADIUS));
         assert!(card_inner_radius() > px(0.));
         assert!(half_gap() * 2. == px(GAP));
+    }
+
+    #[test]
+    fn a_clips_row_holds_its_lines() {
+        // Line heights as drawn: the 14px title, the 12px site line, and two
+        // 12px lines of the quote (measured on screen).
+        const TITLE_LINE: f32 = 20.;
+        const SMALL_LINE: f32 = 18.;
+        let lines = TITLE_LINE + SMALL_LINE + 2. * SMALL_LINE + 2. * CLIPS_ROW_LINE_GAP;
+        assert!(2. * CLIPS_ROW_PADDING_Y + lines <= CLIPS_ROW_HEIGHT);
+        assert!(CLIPS_QUOTE_RULE < CLIPS_QUOTE_INSET);
+        assert!(CLIPS_ROW_PADDING_X < CLIPS_PADDING);
+        // Long enough to read a saved clip's path, short enough not to
+        // linger over the next thing the user does.
+        assert!((3_000..=8_000).contains(&STATUS_NOTE_MS));
+        assert!(STATUS_NOTE_MAX_WIDTH <= STATUS_PATH_MAX_WIDTH * 2.);
     }
 }
