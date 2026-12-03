@@ -61,3 +61,5 @@ site/assets/gallery/
 # Worktrees of parallel lanes, and each lane's working folder (docs/map/build.md)
 .worktrees/
 .lane/
+# A lane's own cargo setting (tools/lane/new.ps1 writes it); never committed
+/.cargo/

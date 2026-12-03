@@ -267,3 +267,24 @@
 - 直し: `site-shot.mjs` はデバッグ用のポートから `Browser.close` を送り、その回のプロファイル名を持つ `msedge.exe` だけを止め、プロファイルを消す。ついでに、読み込み待ちの 15 秒のタイマーが毎回スクリプトを 15 秒引き止めていたのを直した（1 回 16 秒 → 2 秒）。
 - 道具: `tools/dev/stop-test-browsers.ps1`。一時フォルダのプロファイルで `--headless` と `--remote-debugging-port` 付きで動いている Edge だけを数える。`-Apply` で止めてプロファイルを消す。ユーザー自身の Edge は対象にならない。
 - 決まり: `docs/map/briefs/rules.md` に 1 行足した。自分で起動したブラウザは自分で閉じ、終わる前に上のスクリプトで残りが無いことを確かめる。
+
+## 2026-12-04 朝: 取り込み待ちの 5 本を保存し、続け方を書いた（v0.3.41-beta）
+
+- `post-flow`（`86cfad7`）と `publish`（`cd40ba7`）を枝に保存して push した。これで、実装済みで取り込み待ちの枝は `convert`、`extract`、`devtools`、`post-flow`、`publish` の 5 本。
+- 取り込みは始めなかった。理由: サブスクリプションの終わりまで 30 分を切っていて、途中で切れると本線に半分マージされた状態が残る。空きメモリも 0.5 GB で、ビルドが回らない。
+- 代わりに、`docs/map/lanes.md` に、順番、枝ごとの注意、途中で切れても本線が壊れない取り込み方（別の複製で `integrate/<名前>` を作り、最後に本線を早送りするだけ）、PC の世話を書いた。作業役の報告は `docs/map/reports/` に写した（`post-flow` と `publish` の報告は 4,900 文字あたりで切れて届いたまま）。
+- 根の `flow_tests.rs`（0 バイト、未追跡）は、`post-flow` の作業役が置き場所を間違えた跡と見て消した（v0.3.40 のとき）。
+
+## 2026-12-04 朝: `devtools` を取り込んだ（v0.3.42-beta）
+
+- 入ったもの: `tools/lane/`（`new`、`run`、`status`、`save`、`done`、`clean-target`）、`tools/dev/`（`check`、`build-copy`、`awake`）、`tools/README.md`、`post.ps1` の追加（`-Temp`、空白入りの引数、`--folder` の自動付け、`mdrag`、`wheel`）。`build.md` と `rules.md` は、手打ちのコマンドをスクリプトに置き換えた。
+- やり方: 別の複製（`integrate/devtools`）でマージし、本線は最後に早送りしただけ。ぶつかった所は無い。Rust を触らない枝なので、ビルドとテストは回していない（空きメモリ 0.5 GB）。
+- 確かめたこと: 消す・止める行を全部読んだ（`clean-target.ps1` は `target` の中の 3 か所だけ、`app-live.exe` を含むフォルダは外す、ビルド中は断る。`done.ps1` は `.worktrees/<名前>` だけ、未マージ・未コミットは `-Force` が無ければ断る）。`status.ps1` を実際に走らせて、いまの 8 つの複製が正しく出るのを見た。
+- 確かめていないこと: `run.ps1` で本物の作業役を起動すること（作業役も代役でしか試していない）、`clean-target.ps1 -Apply`、`post.ps1` の新しいステップ（作業役の報告では動いた）。
+- 外したもの: `rust-toolchain.toml`。入れると最初の cargo で rustup が版を取り直す。持ち主が決める。
+
+## 2026-12-04 朝: 「結果と Analytics」の指示書と、試しのマージ（v0.3.43-beta）
+
+- `docs/map/briefs/results.md` を書いた。数字は投稿のファイルの最後の `## Results` の表に置く（`features.md` の設計どおり）。決めたこと: `date` と `platform` 以外の列は全部数字の列として保つ／読めない行は消さず、書き換えず、数だけ伝える／行を足すときは 1 行足すだけで、ほかは 1 バイトも変えない／表が読めないときは書かない／CSV は BOM 付き UTF-8 で、`=` `+` `-` `@` で始まるセルは式として動かないようにする／各媒体の CSV の読み込みは別の指示書にする。
+- 取り込み待ちの 4 本を、本線に対して `git merge-tree` で試した（何も変えていない）。`extract`、`post-flow`、単独の `publish` は文字の上ではぶつからない。`convert` は 6 ファイル、`post-flow` のあとの `publish` は 4 ファイル。表は `docs/map/lanes.md` の 2 節。
+- 取り込み（ビルドとテストが要るもの）は始めなかった。空きメモリが 1 GB で、持ち主が PC を使っている。
