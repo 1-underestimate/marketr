@@ -1,93 +1,95 @@
-# 開発に加わる人へ
+# Contributing
 
-Marktr（仮称）のコードを書く人、直す人のための入口です。人にも、AI の作業者にも同じ決まりが当てはまります。
+**English** | [日本語](CONTRIBUTING.ja.md)
 
-> いまの状態: リポジトリは非公開で、ライセンスはまだ決めていません。公開するときに、このページの「外からの貢献」を書き足します。
+The way in for people who write and fix Marktr's code. The same rules hold for people and for AI workers.
 
-## 最初に読むもの
+> Where things stand: the repository is still private. The code is licensed under MIT OR Apache-2.0 ([LICENSE-MIT](LICENSE-MIT), [LICENSE-APACHE](LICENSE-APACHE)), and a contribution is taken under the same two licences unless you say otherwise.
 
-| 順 | 文書 | 何が分かるか | 目安 |
+## Read first
+
+| Order | Document | What you learn | Time |
 |---|---|---|---|
-| 1 | [docs/architecture.md](docs/architecture.md) | コードの分かれ方、データの流れ | 10 分 |
-| 2 | [docs/map/README.md](docs/map/README.md) の 2〜4 節 | 何を作っていて、何を基準に選ぶか | 10 分 |
-| 3 | [CLAUDE.md](CLAUDE.md) | 規則。作らないもの、コミットと版の決まり | 5 分 |
-| 4 | 仕事に合わせて: [design.md](docs/map/design.md)（画面）、[build.md](docs/map/build.md)（コード）、[features.md](docs/map/features.md)（機能の設計） | | 要る所だけ |
+| 1 | [docs/architecture.md](docs/architecture.md) | How the code is divided, how data flows | 10 min |
+| 2 | [docs/map/README.md](docs/map/README.md), sections 2 to 4 (Japanese) | What is being built and how to choose | 10 min |
+| 3 | [CLAUDE.md](CLAUDE.md) (Japanese) | The rules: what is never built, commits and versions | 5 min |
+| 4 | For the work at hand: [design.md](docs/map/design.md) (the screen), [build.md](docs/map/build.md) (code), [features.md](docs/map/features.md) (feature designs), all in Japanese | | as needed |
 
-AI の作業者は、先に [AGENTS.md](AGENTS.md) を読みます。
+AI workers read [AGENTS.md](AGENTS.md) before anything else.
 
-## 環境
+## Setup
 
-要るものは [はじめる](docs/guide/getting-started.md) と同じです（Windows、Rust、WebView2 ランタイム）。
+You need the same things as in [Getting started](docs/guide/getting-started.md) (Windows, Rust, the WebView2 Runtime).
 
 ```powershell
-cargo run -p app -- --fresh --folder <試験用のフォルダ>   # 起動（保存を読まない・書かない）
-cargo test -p app -p app-core -p web-pane                 # テスト
-cargo check -p app                                        # 警告を見る
+cargo run -p app -- --fresh --folder <a folder for testing>   # start (reads and writes no saved layout)
+cargo test -p app -p app-core -p web-pane                     # tests
+cargo check -p app                                            # look at the warnings
 ```
 
-- 自分で起動して試すときは、`--fresh` と `--folder` を付けます。付けないと、保存してある並びと、前に開いたフォルダを使います。
-- `Dummy-project/` は持ち主の実データです。読むのはよいが、試験で書き込まないこと。
-- `cargo fmt` はかけません（`crates/app` は整形していないので、全体が変わってしまう）。触るファイルの書き方に合わせます。
+- When you start the app to try something, pass `--fresh` and `--folder`. Without them it uses the saved layout and the folder that was open last.
+- `Dummy-project/` is the owner's real data. Reading it is fine; never write to it in a test.
+- Do not run `cargo fmt` (`crates/app` is not formatted, so the whole of it would change). Match the style of the file you are in.
 
-## コードの決まり
+## Code conventions
 
-| 決まり | 中身 |
+| Rule | What it means |
 |---|---|
-| ロジックにテスト | 純ロジックは `crates/app-core`（ファイルの話）か `crates/app/src/*.rs` に書き、窓なしのテストを付ける。画面は `crates/app/src/shell/` に薄く書く |
-| 値は `ui.rs` | 大きさ、隙間、角の丸み、色を、コードに直書きしない。名前つきの定数にして、暗いテーマと明るいテーマの両方で読めること |
-| 名前は `branding.rs` | 製品名を文字列で書かない（名前は仮のもので、あとで変わる） |
-| コマンドは登録簿 | メニュー、キー、パレットに出すものは `commands.rs` に足す。`id` は一度決めたら変えない |
-| UI スレッドを止めない | ディスク、プロセスの起動、重い計算は、裏のスレッドで |
-| ファイルを壊さない | 上書きしない、消さずにごみ箱へ、フォルダの外に書かない、読めないファイルは触らない |
-| 勝手に通信しない | 新しいコードは、指示書がそう書いている所（ユーザーが自分でつないだ Postiz へ、押して確認した投稿を渡す）以外では通信しない |
-| 依存を足さない | `Cargo.lock` に無いクレートは足さない。要ると思ったら、足す前に相談する |
-| 写すコード | MIT、Apache-2.0、BSD のものだけ、出どころを書いて。GPL、AGPL、LGPL、Zed 本体のコードは写さない |
-| 画面の文字 | いまは英語。短く、ボタンは動詞で始める |
+| Logic has tests | Pure logic goes in `crates/app-core` (anything about files) or `crates/app/src/*.rs`, with tests that need no window. The screen goes in `crates/app/src/shell/`, kept thin |
+| Values live in `ui.rs` | No size, gap, corner radius or colour is written into code. Each is a named constant that reads in both the dark and the light theme |
+| The name lives in `branding.rs` | Never write the product's name as a string (it is provisional and will change) |
+| Commands go in the registry | Whatever appears in a menu, on a key or in the palette is added to `commands.rs`. An `id`, once chosen, never changes |
+| Never block the UI thread | Disk work, starting processes and heavy computation run on background threads |
+| Never damage files | No overwriting, the Recycle Bin instead of deletion, nothing written outside the folder, files that cannot be read are left alone |
+| No talking to the network unasked | New code makes no network request except where a brief says so in so many words (handing a post the user pressed and confirmed to the Postiz the user connected) |
+| No new dependencies | Do not add a crate that is not in `Cargo.lock`. If you think one is needed, ask before adding it |
+| Copied code | Only from MIT, Apache-2.0 or BSD projects, saying where it came from. Never from GPL, AGPL or LGPL projects, nor from Zed's own code |
+| Text on screen | English for now. Short; buttons start with a verb |
 
-## 作らないもの
+## What is never built
 
-規則の正は [CLAUDE.md](CLAUDE.md) の「禁止事項」です。ここは要点です。
+The rules themselves are in [CLAUDE.md](CLAUDE.md), under 「禁止事項」. This is the gist.
 
-- アプリがページを自動で操作して投稿すること、自動の返信や DM、アカウントの購入や運用の自動化。
-- 投稿を送る機能は、決まった形でだけ作ります: ユーザーが自分でつないだ Postiz に下書きを渡すか、各媒体の公式の投稿画面を文面入りで開く。送るのは、ユーザーがそのためのボタンを押して、何がどこへいつ出るかを確かめたときだけ。
-- 従量課金の API、開発側の API キーの組み込み、利用状況の送信。
-- アカウントを別人に見せる仕組み。サイトの検知や防御をすり抜ける仕組み（設計も指示書も無く、持ち主が保留にしている）。
-- 自作のブラウザエンジン。
-- シークレット（キー、トークン、パスワード）をファイルやログに書くこと。
+- The app driving a web page to post, automatic replies or direct messages, automating the purchase or the running of accounts.
+- Sending a post is built in one fixed shape only: handing a draft to the Postiz the user connected, or opening a platform's official composer with the text filled in. Something is sent only when the user pressed the button for it and confirmed what goes where and when.
+- Pay-per-use APIs, API keys of ours built in, sending usage data.
+- Anything that makes an account look like someone else. Anything that gets past a site's detection or defences (there is no design and no brief for it; the owner has set it aside).
+- A browser engine of our own.
+- Writing secrets (keys, tokens, passwords) to files or logs.
 
-## 出す前の確かめ
+## Before you hand it in
 
-1. `cargo test -p app -p app-core -p web-pane` が通る。
-2. `cargo check -p app` に、新しい警告が無い。
-3. 画面を変えたら、実際に起動して自分の目で見る。暗いテーマ、明るいテーマ、小さいペイン（320×220）の 3 つ。
-4. [design.md](docs/map/design.md) の 11 節の一覧に、全部「はい」と言える。
+1. `cargo test -p app -p app-core -p web-pane` passes.
+2. `cargo check -p app` shows no new warning.
+3. If you changed the screen, start the app and look with your own eyes: the dark theme, the light theme and a small pane (320×220).
+4. You can say yes to every line of the list in section 11 of [design.md](docs/map/design.md).
 
-画面の確かめには [`tools/ui-check/post.ps1`](tools/ui-check/post.ps1) を使います。アプリの窓にだけクリックとキーを送るので、使っている人のマウスとキーボードは動きません。
+To check the screen, use [`tools/ui-check/post.ps1`](tools/ui-check/post.ps1). It sends clicks and keys only to the app's own window, so the mouse and keyboard of whoever is using the machine do not move.
 
 ```powershell
-# ビルドした app.exe は、必ず別の場所にコピーしてから動かす
-tools\ui-check\post.ps1 -Exe <コピー> -OutPrefix <出力の頭> `
+# always copy the built app.exe somewhere else and run the copy
+tools\ui-check\post.ps1 -Exe <the copy> -OutPrefix <start of the output names> `
   -Steps @("wait:2000", "click:30,250", "shot:1") `
-  -AppArgs @("--fresh", "--folder", "<試験用のフォルダ>")
+  -AppArgs @("--fresh", "--folder", "<a folder for testing>")
 ```
 
-## コミットと版
+## Commits and versions
 
-- コミットは小さく、動く単位で。メッセージは、何を、なぜ変えたかが分かるように書きます（例: `docs: lanes that show web pages need a temp folder of their own; always pass --folder`）。
-- 版は、ルートの `Cargo.toml` の `[workspace.package] version` の 1 か所です。push するたびに末尾を 1 つ上げ、同じ番号のタグ（`v0.3.35-beta` の形）を付けます。
-- 判断したことは、日付と理由を付けて [memory/decisions.md](memory/decisions.md) に書き足します。
-- 何が動くかが変わったら、[README.md](README.md) の「今の状態」を直します。
+- Commits are small and each one works. The message says what changed and why (for example: `docs: lanes that show web pages need a temp folder of their own; always pass --folder`).
+- The version is in one place: `[workspace.package] version` in the root `Cargo.toml`. Every push raises the last number by one and gets a tag of the same number (in the form `v0.3.35-beta`).
+- What you decided goes into [memory/decisions.md](memory/decisions.md), with the date and the reason.
+- When what works has changed, update 「今の状態」 in [README.md](README.md).
 
-## 並列で作るとき
+## Working in parallel
 
-同じ作業フォルダで 2 人が同時に書くと、片方の書きかけで、もう片方のビルドが壊れます。仕事 1 つにつき、枝と作業用の複製（git worktree）を 1 つ作ります。
+Two people writing in the same working folder break each other's build with half-written code. Each piece of work gets a branch and a working copy (a git worktree) of its own.
 
 ```
-.worktrees/<名前>/     ブランチ lane/<名前> の作業用の複製
+.worktrees/<name>/     the working copy of branch lane/<name>
 ```
 
-作り方、ビルドの置き場の共有、取り込みの手順は [build.md](docs/map/build.md) の 5〜6 節に、いま走っている枝は [lanes.md](docs/map/lanes.md) にあります。
+How to make one, how the build folder is shared and how work is merged are in sections 5 and 6 of [build.md](docs/map/build.md); the lanes running now are in [lanes.md](docs/map/lanes.md).
 
-## 報告のしかた
+## Reporting
 
-確かめたことと、確かめていないことを分けて書きます。「たぶん動く」を「動く」と書かないこと。うまくいかなかった試みも隠さずに書きます。次に読む人は、その報告を信じて判断します。
+Keep what you checked apart from what you did not. Never write "works" for "probably works". Say which attempts failed. Whoever reads the report next will decide on the strength of it.

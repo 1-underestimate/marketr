@@ -4,6 +4,7 @@ description = "Embedded browser pane for GPUI (WebView2 on Windows): toolbar, pr
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
 
 [lib]
 name = "web_pane"

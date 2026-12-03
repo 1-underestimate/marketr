@@ -1,43 +1,66 @@
-# Marktr（仮称）
+# Marktr (provisional name)
 
-調べたものを、手で、投稿できる形まで運ぶためのデスクトップアプリ。SNS のフィード、ブラウザ、Markdown のメモ、絵コンテの板が 1 つのウィンドウに並び、中身はすべて自分のフォルダの中のファイルになる。
+**English** | [日本語](docs/README.ja.md)
 
-![Story セクション: 左に絵コンテの板、右にメモ](site/assets/shots/story.png)
+A desktop app for carrying what you looked up, by hand, to the shape of a post. Social feeds, a browser, Markdown notes and a storyboard sit side by side in one window, and everything you make is a file in a folder of your own.
 
-| | できること |
+![The Story section: a storyboard on the left, a note on the right](site/assets/shots/story.png)
+
+| | What you can do |
 | --- | --- |
-| **見る** | Instagram、X、TikTok などの本物のサイトを横に並べて見る。内蔵のブラウザでページを開く。ログインも操作も自分の手でする |
-| **取る** | Clip を押すと、選んだ文章とページのリンクが `clips/` の Markdown になる。同じ名前のファイルは上書きしない |
-| **組む** | メモを `[[リンク]]` でつなぎ、逆リンクとグラフで見る。板に絵コンテを描き（線、図形、文字）、クリップや画像を付箋と絵で置いて、横に台本を書く |
-| **出す** | 投稿を 1 度書いて、媒体ごとの版と文字数を合わせ、月の表で出す日を決める。投稿そのものは、Copy して自分の手でする |
-| **手元に残る** | 中身は、開いたフォルダの Markdown と JSON。同じフォルダを Obsidian でも Git でもそのまま使える。アプリは、押したとき以外は通信しない |
-| **軽い** | Rust と GPUI のネイティブアプリ。Web の部品（WebView）は、ブラウザと SNS の列にしか使わない |
+| **See** | Put real sites such as Instagram, X and TikTok side by side. Open pages in the built-in browser. You log in and you act |
+| **Keep** | Press Clip and the selected text and the page's link become Markdown in `clips/`. A file of the same name is never replaced |
+| **Compose** | Link notes with `[[links]]` and see them as backlinks and a graph. Draw a storyboard (lines, shapes, text), place clips and images on it as note cards and pictures, and write the script beside it |
+| **Send out** | Write a post once, fit a version and its length to each platform, and choose its day on a month. The posting itself you do by hand, with Copy |
+| **Keep it yours** | What you make is Markdown and JSON in the folder you opened. The same folder works in Obsidian and in Git as it is. The app does not talk to the network unless you press something |
+| **Light** | A native app in Rust and GPUI. The web part (a WebView) is used only for the browser and the social columns |
 
-作らないもの: アプリがページを自動で操作して投稿すること、アカウントの自動操作、本格的な画像・動画編集、AI エージェント。必要になったら既存の道具（Postiz、Remotion / ffmpeg、Claude Code など）と一緒に使う。いまのアプリは投稿を送らない（Copy して、自分の手で投稿する）。
+Not built: the app driving a web page to post for you, automated operation of an account, serious image or video editing, an AI agent. Where those are needed it works beside existing tools (Postiz, Remotion / ffmpeg, Claude Code and the like). Today the app does not send posts: you copy the text and post it yourself.
 
-**状態**: ベータ版。Windows でだけ動かしている。配布物はまだ無く、ソースからビルドする。名前は仮のもので、作業フォルダ名は `Market-Editor`、リポジトリ（`1-underestimate/marketr`）は非公開、ライセンスは未定。
+**Status**: beta. It runs on Windows only so far. There is no installer yet: you build it from source. The name is provisional, and the repository (`1-underestimate/marketr`) is private. It is licensed under MIT or Apache-2.0, at your option ([License](#license)).
 
-## すぐ試す
+## Try it
 
 ```powershell
-cargo run -p app                 # 起動（初回のビルドは数分かかる）
-cargo run -p app -- --fresh      # 既定の並びで起動し、何も保存しない
+cargo run -p app                 # start (the first build takes several minutes)
+cargo run -p app -- --fresh      # start with the default layout and save nothing
 ```
 
-要るもの（Windows、Rust、WebView2 ランタイム）と、最初の 5 分は [はじめる](docs/guide/getting-started.md) に。
+What you need (Windows, Rust, the WebView2 Runtime) and the first five minutes are in [Getting started](docs/guide/getting-started.md).
 
-## ドキュメント
+## Documentation
 
-| 読みたいこと | 文書 |
+| To learn | Read |
 | --- | --- |
-| 入れ方と、最初の 5 分 | [はじめる](docs/guide/getting-started.md) |
-| 画面の見方と、ビューごとの操作 | [使い方](docs/guide/usage.md) |
-| キーボードの操作 | [キーの一覧](docs/guide/shortcuts.md) |
-| 何がどこに保存されるか | [フォルダとファイル](docs/guide/files.md) |
-| コードの分かれ方と、データの流れ | [構造](docs/architecture.md) |
-| 開発に加わる | [CONTRIBUTING](CONTRIBUTING.md) |
+| How to get it running, and the first five minutes | [Getting started](docs/guide/getting-started.md) |
+| How the screen is laid out, and what each view does | [Usage](docs/guide/usage.md) |
+| The keyboard | [Keys](docs/guide/shortcuts.md) |
+| What is saved where | [Folders and files](docs/guide/files.md) |
+| How the code is divided, and how data flows | [Architecture](docs/architecture.md) |
+| How to join the work | [CONTRIBUTING](CONTRIBUTING.md) |
 
-目次は [docs/README.md](docs/README.md)。この README の「今の状態」は、何が動いて何がまだ無いかの、いちばん細かい一覧です。
+The index is [docs/README.md](docs/README.md). Every page has a Japanese version beside it (`*.ja.md`).
+
+## License
+
+Licensed under either of
+
+- Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE))
+- MIT license ([LICENSE-MIT](LICENSE-MIT))
+
+at your option.
+
+Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in the work by you, as defined in the Apache-2.0 license, shall be dual licensed as above, without any additional terms or conditions.
+
+Third parties:
+
+- The icons are [Lucide](https://lucide.dev) (ISC License). The marks of the social sites are from [Simple Icons](https://simpleicons.org) (CC0 1.0).
+- Instagram, X, TikTok, Threads and YouTube are trademarks of their owners, shown only to say which sites the app can display.
+- The crates this is built on are under permissive licences (MIT, Apache-2.0, BSD, ISC, Zlib, CC0, Unicode), and a few, used unmodified, under MPL-2.0. No binary is distributed yet; when one is, it needs a list of these licences with it.
+
+---
+
+> From here down, this file is the project's working record, in Japanese: where the work happens, what to read first, and 「今の状態」, the detailed list of what works and what does not, updated with every release.
 
 ## ここが作業場所
 

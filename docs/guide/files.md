@@ -1,85 +1,87 @@
-# フォルダとファイル
+# Folders and files
 
-何が、どこに、どんな形で保存されるか。Marktr では、ディスクの上のファイルが正で、アプリはそれを読み書きする道具です。
+**English** | [日本語](files.ja.md)
 
-[ドキュメントの目次](../README.md) ・ [使い方](usage.md)
+What is saved, where, and in what form. In Marktr the files on disk are the truth, and the app is a tool that reads and writes them.
 
-## 2 つの置き場
+[Documentation home](../README.md) · [Usage](usage.md)
 
-| 置き場 | 中身 | 持ち主 |
+## Two places
+
+| Place | What is in it | Whose it is |
 |---|---|---|
-| **自分で開いたフォルダ** | メモ、クリップ、板。Markdown と JSON | あなた。Git に入れても、Obsidian で開いても、ほかのエディタで直してもよい |
-| **アプリの設定**（フォルダの外） | 画面の並び、ブラウザのログイン | アプリ。開いたフォルダを汚さないために、外に置く |
+| **The folder you open** | Notes, clips, posts, boards. Markdown and JSON | Yours. Put it in Git, open it in Obsidian, edit it with another editor |
+| **The app's settings** (outside the folder) | The layout of the screen, the browser's logins | The app's. Kept outside so your folder stays clean |
 
-## 開いたフォルダの中
+## Inside the folder you open
 
-フォルダの形は自由です。アプリが決まった名前で使うのは、`clips/`、`boards/`、`posts/` の 3 つだけです。
+The folder can have any shape. The app uses only three names of its own: `clips/`, `boards/` and `posts/`.
 
 ```
-あなたのフォルダ/
-├─ clips/                         Clip を押すたびに 1 ファイル
-│   └─ 2026-12-01 フックは最初の3秒で決まる.md
+your folder/
+├─ clips/                         one file each time you press Clip
+│   └─ 2026-12-01 A hook is decided in the first 3 seconds.md
 ├─ boards/
-│   ├─ storyboard.json            絵コンテの板（boards/*.json の 1 つ 1 つが板）
-│   └─ storyboard.md              板の横のテキスト欄（板と同じ名前）
-├─ posts/                         投稿の下書き。1 つの投稿が 1 ファイル
+│   ├─ storyboard.json            a board (every boards/*.json is a board)
+│   └─ storyboard.md              the text area beside it (same name as the board)
+├─ posts/                         drafts of posts, one post per file
 │   └─ Launch teaser.md
-├─ notes/                         メモは、どのフォルダに置いてもよい
+├─ notes/                         notes can live in any folder
 │   ├─ Hooks.md
 │   └─ Formats.md
-└─ （画像、動画、PDF なども、好きな所に）
+└─ (images, videos, PDFs and so on, wherever you like)
 ```
 
-どのファイルも、何か描くか書くか取るまで作られません。フォルダを開いただけでは、何も増えません。
+None of these is made until you draw, write or clip something. Opening a folder adds nothing to it.
 
-### メモ
+### Notes
 
-ふつうの Markdown のファイル（`.md`）です。
+Ordinary Markdown files (`.md`).
 
 ```markdown
 ---
 title: Hooks
 tags: [script, hook]
-aliases: [フック]
+aliases: [the hook]
 ---
 
 # Hooks
 
-最初の 1 文で何を約束するか。形は [[Formats]]、出す時間は [[Timing|いつ出すか]]。
+What the first sentence promises. The forms are in [[Formats]], the timing in [[Timing|when to post]].
 ```
 
-- 先頭の `---` で囲んだ部分（frontmatter）は任意です。`title`、`tags`、`aliases` を読みます。プレビューには出しません。
-- `[[メモ名]]`、`[[メモ名|表示名]]`、`[[メモ名#見出し]]` がリンクになります。Obsidian と同じ書き方です。
-- リンク、逆リンク、検索のための索引は、フォルダを開くたびにファイルから作ります。索引のファイルはありません。
+- The part between `---` lines at the top (the frontmatter) is optional. `title`, `tags` and `aliases` are read. It is not shown in the preview.
+- `[[Note name]]`, `[[Note name|shown text]]` and `[[Note name#Heading]]` are links, written the way Obsidian writes them.
+- The index behind links, backlinks and search is built from the files each time a folder is opened. There is no index file.
 
-### クリップ
+### Clips
 
-クリップも、ふつうのメモです。frontmatter に `type: clip` が付いています。
+A clip is an ordinary note too. Its frontmatter says `type: clip`.
 
 ```markdown
 ---
 type: clip
 url: "https://notes.example/hooks"
-title: "フックは最初の3秒で決まる"
+title: "A hook is decided in the first 3 seconds"
 clipped: 2026-12-01T10:24:00+10:30
 ---
 
-# フックは最初の3秒で決まる
+# A hook is decided in the first 3 seconds
 
-> 最初の 1 文は約束。2 文目でその約束を果たさないと、人は離れる。
+> The first sentence is a promise. If the second does not keep it, people leave.
 
-[フックは最初の3秒で決まる](https://notes.example/hooks)
+[A hook is decided in the first 3 seconds](https://notes.example/hooks)
 ```
 
-- ファイル名は `取った日 ページのタイトル.md`。同じ名前があれば上書きせず、`… copy.md` になります。
-- `clipped` は、取ったときの現地の時刻です。
-- `url` からは、保存する前にトークンや追跡用の部分を消してあります（`access_token`、`utm_*`、`fbclid` など）。`#見出し` と `#t=1m30s` は残します。
-- 引用（`>` の行）は、ページの文字をそのまま文字として書いたものです。
-- 手で書いたファイルでも、`type: clip` と、`http`/`https` の `url`、`clipped` があれば、Clips の一覧に出ます。
+- The file is named `the day it was clipped, then the page's title.md`. A file with that name is not replaced: the new one becomes `… copy.md`.
+- `clipped` is the local time when the page was clipped.
+- Tokens and tracking parts were removed from `url` before it was saved (`access_token`, `utm_*`, `fbclid` and the like). `#heading` and `#t=1m30s` are kept.
+- The quotation (the `>` lines) is the page's text written as plain characters.
+- A file written by hand is listed in Clips too, as long as it has `type: clip`, an `http`/`https` `url` and `clipped`.
 
-### 投稿
+### Posts
 
-投稿も Markdown のファイルで、frontmatter に `type: post` が付いています。
+A post is also a Markdown file, with `type: post` in its frontmatter.
 
 ```markdown
 ---
@@ -89,21 +91,21 @@ status: draft
 date: 2026-12-05
 platforms: [x, instagram]
 ---
-どの媒体も、ここから始める元の文。
+The text every platform starts from.
 
 ## X
-X 用の、短い版。 #launch
+A shorter version for X. #launch
 ```
 
-- `status` は `idea`、`draft`、`ready`、`posted` のどれか。`date` は出す日（`YYYY-MM-DD`）。`platforms` は出す媒体。
-- 最初の媒体の見出し（`## X`、`## Instagram` など）までが元の文で、見出しの下がその媒体の版です。版の無い媒体は、元の文を使います。
-- ファイル名は、最初に付けた題から決まります（`Launch teaser.md`。重なれば `Launch teaser 2.md`）。あとで題を変えても、ファイル名は変わりません。
-- アプリは、変わった行だけを書き換えます。知らないキー、ほかの見出し、あなたが書き足した文は、そのまま残ります。
-- `type: post` でないファイルは投稿として扱わず、書き換えません。
+- `status` is one of `idea`, `draft`, `ready`, `posted`. `date` is the day it goes out (`YYYY-MM-DD`). `platforms` lists where.
+- Everything before the first platform heading (`## X`, `## Instagram` and so on) is the base text; what is under a heading is that platform's own version. A platform without a version uses the base text.
+- The file is named after the title it was first given (`Launch teaser.md`, or `Launch teaser 2.md` if that is taken). Changing the title later does not rename the file.
+- The app rewrites only the lines that changed. Keys it does not know, other headings and whatever else you wrote stay where they are.
+- A file whose `type` is not `post` is not treated as a post and is not rewritten.
 
-### 板
+### Boards
 
-`boards/` の `.json` のファイルが 1 枚ずつ板で、ファイル名が板の名前です（最初に出るのは `storyboard.json`）。項目を描いた順に並べた JSON で、1 行に 1 項目なので Git の差分が読めます。
+Each `.json` file in `boards/` is one board, and the file's name is the board's name (the one you see first is `storyboard.json`). It is JSON with the items in the order they were drawn, one item per line, so a Git diff reads well.
 
 ```json
 {
@@ -115,45 +117,45 @@ X 用の、短い版。 #launch
 }
 ```
 
-- `stroke` は手で描いた線（点の列）、`text` は文字です。
-- `rect` と `ellipse` は四角と楕円（`at` と `size`、塗るときは `"fill": true`）、`line` と `arrow` は直線と矢印（`from` と `to`）です。
-- `image` は画像、`card` はメモの付箋で、どちらもフォルダの中のパス（`"path": "assets/a.png"`）でファイルを指します。ファイルそのものは写しも変えもしません。フォルダの外を指すパス（`..`、`C:` など）は読みません。
-- 色の `ink` は「テーマの文字の色」という意味で、暗いテーマでは明るく、明るいテーマでは暗く描かれます。ほかは `#RRGGBB`。
-- この版が知らない種類の項目や欄は、消さずにそのまま書き戻します。
-- 新しい版のアプリが書いたファイルは、見るだけで変更できません。JSON として読めないファイルは開かず、上書きもしません。
+- `stroke` is a line drawn by hand (a list of points); `text` is text.
+- `rect` and `ellipse` are a rectangle and an ellipse (`at` and `size`; `"fill": true` when filled). `line` and `arrow` are a straight line and an arrow (`from` and `to`).
+- `image` is a picture and `card` is a note card. Both point to a file by its path inside the folder (`"path": "assets/a.png"`). The file itself is neither copied nor changed. A path that points outside the folder (`..`, `C:` and the like) is not read.
+- The colour `ink` means "the theme's text colour": drawn light in the dark theme and dark in the light one. Any other colour is `#RRGGBB`.
+- Items and fields of a kind this version does not know are written back as they were, not dropped.
+- A file written by a newer version of the app can be looked at but not changed. A file that is not valid JSON is not opened and not overwritten.
 
-## ファイルを守るための決まり
+## The rules that protect your files
 
-アプリがあなたのファイルに対してすることは、次の範囲に限られます。
+What the app does to your files stays inside these limits.
 
-| 決まり | 中身 |
+| Rule | What it means |
 |---|---|
-| フォルダの外に出ない | 読み書きは、開いたフォルダの中だけ。リンクやジャンクションをたどって外へ出ない |
-| 作るときに上書きしない | 同じ名前があれば、別の名前にするか、やめて理由を言う |
-| 消さずに、ごみ箱へ | ファイルを消す操作は、OS のごみ箱へ送るだけ |
-| 保存で壊さない | 一時ファイルに書いてから置き換える。途中で落ちても、元のファイルが残る |
-| 黙って上書きしない | ほかのアプリが同じファイルを変えていたら、どちらを残すかを聞く |
-| 元の形を保つ | 改行コード（LF / CRLF）と BOM は、開いたときのまま |
-| 読めないものは触らない | 開けなかったファイル、知らない形式のファイルは、書き換えない |
-| 大きすぎるものは開かない | 1MB を超えるテキストは、メモとして開かない |
+| It stays inside the folder | Reads and writes happen only inside the folder you opened. Links and junctions are not followed out of it |
+| Creating never replaces | If the name is taken, another name is used, or the app stops and says why |
+| The Recycle Bin, not deletion | Removing a file only sends it to the system's Recycle Bin |
+| A save cannot break a file | It writes a temporary file and then replaces the original. If the app stops halfway, the original is still there |
+| Nothing is overwritten silently | If another program changed the same file, you are asked which one to keep |
+| The file keeps its form | Line endings (LF / CRLF) and the BOM stay as they were when the file was opened |
+| What cannot be read is left alone | A file that could not be opened, or is in a form the app does not know, is not rewritten |
+| Too large is not opened | Text over 1 MB is not opened as a note |
 
-## アプリの設定（フォルダの外）
+## The app's settings (outside the folder)
 
-| 場所 | 中身 |
+| Place | What is in it |
 |---|---|
-| `%APPDATA%\marktr\state.json` | セクションとペインの並び、大きさ、開いていたメモと Browser のタブ、最後に開いたフォルダ、テーマ、SNS の列の並び、設定の切り替え |
-| `%LOCALAPPDATA%\marktr\browser\profiles\main\` | Browser と SNS の列のログインと Cookie。このアプリ専用で、ふだんのブラウザとは別 |
+| `%APPDATA%\marktr\state.json` | Sections and panes and their sizes, the notes and Browser tabs that were open, the last folder, the theme, the order of the social columns, the switches of Settings |
+| `%LOCALAPPDATA%\marktr\browser\profiles\main\` | Logins and cookies of Browser and SNS Columns. They belong to this app alone and are separate from your everyday browser |
 
-- `state.json` が壊れていても、起動できます。壊れた部分だけ既定に戻し、使えなかったファイルは `state.json.bak` に写します。
-- 並びを最初に戻したいときは、アプリを閉じて `state.json` を消します。メモやクリップには影響しません。
-- ログインを全部消したいときは、アプリを閉じて `profiles\main` のフォルダを消します。
+- The app starts even if `state.json` is damaged: only the damaged part goes back to the default, and a file it could not use is copied to `state.json.bak`.
+- To start again from the default layout, close the app and delete `state.json`. Your notes and clips are not affected.
+- To remove every login, close the app and delete the `profiles\main` folder.
 
-## Git と Obsidian と一緒に使う
+## Using it with Git and Obsidian
 
-- **Git**: 開いたフォルダは、そのまま Git で版管理できます。クリップの URL は掃除してあり、ログインと Cookie はフォルダの外にあるので、フォルダに鍵は入りません。
-- **Obsidian**: 同じフォルダを Obsidian の保管庫として開けます。アプリは `.obsidian` の設定を使わず、書き換えもしません。
-- **ほかのエディタ**: 外で変えたファイルは、アプリにすぐ反映されます。同じメモを両方で同時に直した場合は、どちらを残すかを選ぶ帯が出ます。
+- **Git**: the folder you open can be kept in Git as it is. Clip addresses are cleaned and logins and cookies live outside the folder, so no key ends up in it.
+- **Obsidian**: the same folder opens as an Obsidian vault. The app does not use the settings in `.obsidian` and does not rewrite them.
+- **Other editors**: a file changed elsewhere shows up in the app at once. If the same note was edited in both at the same time, a strip asks which one to keep.
 
-## アプリが通信するとき
+## When the app talks to the network
 
-いまのアプリは、自分からはどこにも通信しません。利用状況の送信も、更新の確認もありません。通信するのは、あなたが Browser と SNS の列で開いたページだけです（ページを表示する部品は、Windows の WebView2 です）。メモ、クリップ、板の中身が外に送られることはありません。
+Today the app does not contact anything by itself. It sends no usage data and does not check for updates. The only thing that talks to the network is a page you opened in Browser or SNS Columns (the part that shows pages is Windows' WebView2). The contents of your notes, clips and boards are never sent anywhere.
