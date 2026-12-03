@@ -1210,7 +1210,7 @@ impl Shell {
 
     /// A link to a web page was clicked in a note: it opens in the app's
     /// browser, as a new tab of the section's Browser pane if there is one.
-    fn open_url(&mut self, url: String, cx: &mut Context<Self>) {
+    pub(super) fn open_url(&mut self, url: String, cx: &mut Context<Self>) {
         let active = self.sections.active();
         let section = active.id;
         let browser = active

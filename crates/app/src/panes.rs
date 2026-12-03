@@ -29,11 +29,15 @@ pub enum PaneKind {
     Converter,
     /// Shows the file opened in the tree when it is not text.
     Preview,
+    /// Every clip in the open folder's `clips/`, newest first, with a
+    /// search. After the nine with a Ctrl+number key, so it has none.
+    Clips,
 }
 
 impl PaneKind {
-    /// The kinds a user can open, in navigation-rail order.
-    pub const OPENABLE: [PaneKind; 9] = [
+    /// The kinds a user can open, in navigation-rail order. The first nine
+    /// have Ctrl+1 to Ctrl+9.
+    pub const OPENABLE: [PaneKind; 10] = [
         PaneKind::Notes,
         PaneKind::Storyboard,
         PaneKind::Assets,
@@ -43,10 +47,11 @@ impl PaneKind {
         PaneKind::Social,
         PaneKind::Analytics,
         PaneKind::Converter,
+        PaneKind::Clips,
     ];
 
     /// Every kind, the empty tab first.
-    pub const ALL: [PaneKind; 11] = [
+    pub const ALL: [PaneKind; 12] = [
         PaneKind::Welcome,
         PaneKind::Notes,
         PaneKind::Storyboard,
@@ -58,6 +63,7 @@ impl PaneKind {
         PaneKind::PostEditor,
         PaneKind::Converter,
         PaneKind::Preview,
+        PaneKind::Clips,
     ];
 
     /// Stable name, for command ids and the saved layout. Never change one:
@@ -75,6 +81,7 @@ impl PaneKind {
             PaneKind::PostEditor => "post-editor",
             PaneKind::Converter => "converter",
             PaneKind::Preview => "preview",
+            PaneKind::Clips => "clips",
         }
     }
 
@@ -96,6 +103,7 @@ impl PaneKind {
             PaneKind::PostEditor => "Post Draft",
             PaneKind::Converter => "Convert / Compress",
             PaneKind::Preview => "Preview",
+            PaneKind::Clips => "Clips",
         }
     }
 
@@ -114,6 +122,7 @@ impl PaneKind {
             PaneKind::PostEditor => "One draft with a variant per platform",
             PaneKind::Converter => "Shrink or convert files for each site",
             PaneKind::Preview => "The file opened in the file tree",
+            PaneKind::Clips => "Everything you clipped, newest first",
         }
     }
 
@@ -127,7 +136,8 @@ impl PaneKind {
             | PaneKind::Storyboard
             | PaneKind::Browser
             | PaneKind::Social
-            | PaneKind::Preview => true,
+            | PaneKind::Preview
+            | PaneKind::Clips => true,
             PaneKind::Analytics
             | PaneKind::Assets
             | PaneKind::Calendar
@@ -150,6 +160,7 @@ impl PaneKind {
             PaneKind::PostEditor => "icons/square-pen.svg",
             PaneKind::Converter => "icons/file-output.svg",
             PaneKind::Preview => "icons/eye.svg",
+            PaneKind::Clips => "icons/bookmark.svg",
         }
     }
 }
@@ -1322,6 +1333,7 @@ mod tests {
                 PaneKind::Browser,
                 PaneKind::Social,
                 PaneKind::Preview,
+                PaneKind::Clips,
             ]
         );
         assert_eq!(

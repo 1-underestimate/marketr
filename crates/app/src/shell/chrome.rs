@@ -84,6 +84,9 @@ impl Shell {
                         .child(path),
                 )
         });
+        // A short note (a saved clip) takes the path's place while it shows.
+        let note = self.render_status_note(cx);
+        let opened = if note.is_some() { None } else { opened };
         let developer = self.render_developer_mark(cx);
         StatusBar::new()
             .h(px(ui::STATUS_BAR_HEIGHT))
@@ -105,7 +108,8 @@ impl Shell {
                             .text_xs()
                             .child(format!("{} · {panes}", section.name)),
                     )
-                    .children(opened),
+                    .children(opened)
+                    .children(note),
             )
             .right(
                 h_flex()

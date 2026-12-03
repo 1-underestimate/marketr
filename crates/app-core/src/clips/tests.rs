@@ -220,6 +220,195 @@ fn selections() {
 }
 
 #[test]
+fn a_cut_selection_ends_its_quote_with_a_line_saying_so() {
+    let c = clip("T", "first\nsecond").with_truncated(true);
+    let md = c.to_markdown();
+    assert!(
+        md.contains("> first\n> second\n> [The selection was cut here.]\n\n[T]("),
+        "{md}"
+    );
+    assert_eq!(round_trip(&c), c);
+    assert!(round_trip(&c).truncated);
+    // Not cut: no such line, and it reads back as not cut.
+    let whole = clip("T", "first");
+    assert!(!whole.to_markdown().contains("cut here"));
+    assert!(!round_trip(&whole).truncated);
+    // Cut to nothing still says so.
+    let empty = clip("T", "").with_truncated(true);
+    assert_eq!(round_trip(&empty), empty);
+    // The page's own text can not pass for the line: its bracket is escaped.
+    let fake = clip("T", "real\n[The selection was cut here.]");
+    let back = round_trip(&fake);
+    assert!(!back.truncated);
+    assert_eq!(back.selection, fake.selection);
+}
+
+#[test]
+fn quoted_text_is_data() {
+    let hostile = [
+        "![pixel](https://tracker.example/p.png)",
+        "[click](javascript:alert(1))",
+        "<img src=https://tracker.example/p.png>",
+        "<script>alert(1)</script>",
+        "![[secret.png]]",
+        "[[Some note]]",
+        "#tag and more #tags",
+        "| a | b |",
+        "|---|---|",
+        "> [!note] callout",
+        "[ref]: https://tracker.example/",
+        "<https://autolink.example/>",
+        "back\\slash \\[ and \\# kept",
+        "C:\\Users\\me",
+    ];
+    let selection = hostile.join("\n");
+    let c = clip("T", &selection);
+    let md = c.to_markdown();
+    // Every line is quoted with nothing left that starts markup.
+    let quoted: Vec<&str> = md.lines().filter(|l| l.starts_with('>')).collect();
+    assert_eq!(quoted.len(), hostile.len(), "{md}");
+    for line in &quoted {
+        let mut chars = line.chars().peekable();
+        let mut escaped = false;
+        while let Some(ch) = chars.next() {
+            if escaped {
+                escaped = false;
+                continue;
+            }
+            match ch {
+                '\\' => escaped = true,
+                '[' | ']' | '<' | '#' | '|' => panic!("unescaped {ch:?} in {line:?}"),
+                _ => {}
+            }
+        }
+    }
+    // It reads back as it was.
+    assert_eq!(round_trip(&c), c);
+    assert_eq!(round_trip(&c).selection, selection);
+    // The notes index finds no links, embeds or tags in it.
+    let parsed = parse(&md);
+    assert!(parsed.tags.is_empty(), "{:?}", parsed.tags);
+    assert!(parsed.links.is_empty(), "{:?}", parsed.links);
+    // Unescaped, the same text would have given both.
+    let raw = parse(&selection);
+    assert!(!raw.tags.is_empty() && !raw.links.is_empty());
+}
+
+#[test]
+fn titles_and_link_texts_can_not_carry_html() {
+    let c = clip("<img src=https://t.example/p.png> #news", "");
+    let md = c.to_markdown();
+    assert!(md.contains("\n# \\<img src=https://t.example/p.png> \\#news\n"), "{md}");
+    assert!(md.contains("[\\<img src=https://t.example/p.png> \\#news]("), "{md}");
+    assert_eq!(round_trip(&c), c);
+}
+
+#[test]
+fn a_link_can_not_be_broken_out_of() {
+    assert_eq!(
+        markdown_link("T", "https://e.com/a_(b)>c"),
+        "[T](https://e.com/a_%28b%29%3Ec)"
+    );
+    assert_eq!(
+        markdown_link("[x] y", "https://e.com/"),
+        "[\\[x\\] y](https://e.com/)"
+    );
+    assert_eq!(markdown_link("", "https://e.com/"), "[https://e.com/](https://e.com/)");
+    assert_eq!(quote_markdown("a\n\nb"), "> a\n>\n> b");
+}
+
+#[test]
+fn urls_lose_sign_ins_keys_and_tracking() {
+    let cases = [
+        // User name and password.
+        ("https://user:pass@example.com/a", "https://example.com/a"),
+        ("http://me@example.com", "http://example.com"),
+        // Fragments: a token or a route goes, an anchor or a time stays.
+        ("https://e.com/cb#access_token=abc&token_type=bearer", "https://e.com/cb"),
+        ("https://mail.e.com/#inbox/FMfcgz", "https://mail.e.com/"),
+        ("https://e.com/#eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.sig", "https://e.com/"),
+        ("https://e.com/#a1b2c3d4e5f6a7b8c9d0a1b2c3d4e5f6a7b8", "https://e.com/"),
+        ("https://e.com/#:~:text=quoted", "https://e.com/"),
+        ("https://e.com/", "https://e.com/"),
+        // Secret parameters, by name and ignoring case, encoded or not.
+        ("https://e.com/?token=1", "https://e.com/"),
+        ("https://e.com/p?a=1&ACCESS_TOKEN=x&b=2", "https://e.com/p?a=1&b=2"),
+        ("https://e.com/p?id_token=x&code=y&auth=z", "https://e.com/p"),
+        ("https://e.com/p?key=1&apikey=2&api_key=3&Api_Key=4", "https://e.com/p"),
+        ("https://e.com/p?sig=1&signature=2&session=3&SessionId=4", "https://e.com/p"),
+        ("https://e.com/p?password=1&pwd=2&q=rust", "https://e.com/p?q=rust"),
+        ("https://e.com/p?access%5Ftoken=x&q=1", "https://e.com/p?q=1"),
+        (
+            "https://b.s3.amazonaws.com/f.png?X-Amz-Algorithm=A&X-Amz-Credential=C&X-Amz-Signature=S",
+            "https://b.s3.amazonaws.com/f.png",
+        ),
+        (
+            "https://storage.googleapis.com/b/f?X-Goog-Signature=S&x-goog-date=D&alt=media",
+            "https://storage.googleapis.com/b/f?alt=media",
+        ),
+        // Tracking.
+        (
+            "https://e.com/a?utm_source=x&utm_Medium=y&id=7&fbclid=1&gclid=2",
+            "https://e.com/a?id=7",
+        ),
+        ("https://www.instagram.com/p/xyz/?igshid=abc", "https://www.instagram.com/p/xyz/"),
+        // Everything at once.
+        (
+            "https://u:p@e.com:8443/x?utm_campaign=c&page=2&token=t#access_token=a",
+            "https://e.com:8443/x?page=2",
+        ),
+    ];
+    for (given, want) in cases {
+        let (cleaned, removed) = clean_url(given);
+        assert_eq!(cleaned, want, "{given}");
+        assert_eq!(removed, given != want, "{given}");
+        // Cleaning twice changes nothing more.
+        assert_eq!(clean_url(&cleaned), (cleaned.clone(), false), "{given}");
+    }
+    // Kept as they are.
+    for kept in [
+        "https://e.com/docs#usage",
+        "https://e.com/docs#section-2.1",
+        "https://ja.wikipedia.org/wiki/X#%E6%A6%82%E8%A6%81",
+        "https://e.com/v.mp4#t=90",
+        "https://e.com/v#t=1m30s",
+        "https://e.com/v#t=10,20",
+        "https://youtube.com/watch?v=abc&t=42",
+        "https://medium.com/@writer/post-1",
+        "https://e.com/search?q=token+code&page=2",
+        "https://e.com/?",
+        "HTTPS://E.COM/A?B=1",
+        "https://[::1]:3000/",
+        "javascript:alert(1)",
+        "file:///C:/notes.txt?token=1",
+        "",
+    ] {
+        assert_eq!(clean_url(kept), (kept.to_owned(), false), "{kept}");
+    }
+    // A parameter only named like one is kept: `tokens`, `keyword`.
+    assert!(!clean_url("https://e.com/?tokens=1&keyword=2").1);
+}
+
+#[test]
+fn a_clip_is_saved_with_its_address_cleaned() {
+    let c = Clip::new("https://u:p@e.com/a?token=t&q=1#access_token=x", "T", "", at(), 0);
+    assert_eq!(c.url, "https://e.com/a?q=1");
+    let md = c.to_markdown();
+    assert!(!md.contains("token") && !md.contains("u:p@"), "{md}");
+    // A note written by hand with a token reads back without it.
+    let hand = md.replace("https://e.com/a?q=1\"", "https://e.com/a?q=1&sig=s\"");
+    assert_eq!(Clip::from_markdown(&hand).unwrap().url, "https://e.com/a?q=1");
+}
+
+#[test]
+fn the_day_and_the_host_of_a_clip() {
+    let c = Clip::new("https://www.example.com:8080/x", "T", "", at(), -570);
+    assert_eq!(c.local_date(), "2026-11-28");
+    assert_eq!(c.host(), Some("example.com"));
+    assert_eq!(clip("T", "").local_date(), "2026-11-29");
+}
+
+#[test]
 fn reading_is_strict_about_what_a_clip_is() {
     let good = clip("T", "q").to_markdown();
     assert!(Clip::from_markdown(&good).is_some());

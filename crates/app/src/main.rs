@@ -8,6 +8,7 @@ mod board_tools;
 mod board_viewport;
 mod branding;
 mod clip_io;
+mod clip_list;
 mod commands;
 mod developer;
 mod docks;

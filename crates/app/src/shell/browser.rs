@@ -44,22 +44,16 @@ pub(crate) fn site_name(url: &str) -> Option<&str> {
 }
 
 /// A clip as Markdown for the clipboard: the selected text as a quote, then
-/// a link to the page. Pure, tested without a window.
+/// a link to the page, written as the saved note writes them (the page's
+/// text escaped, the link unbreakable). Pure, tested without a window.
 pub(crate) fn clip_markdown(title: &str, url: &str, selection: &str) -> String {
-    let title = title.trim();
-    let label = if title.is_empty() { url } else { title };
-    // Brackets would end the link text early.
-    let label = label.replace('[', "\\[").replace(']', "\\]");
-    let link = format!("[{label}]({url})");
+    let link = app_core::markdown_link(title, url);
     let selection = selection.trim();
     if selection.is_empty() {
         return link;
     }
-    let quote: Vec<String> = selection
-        .lines()
-        .map(|line| format!("> {}", line.trim_end()).trim_end().to_string())
-        .collect();
-    format!("{}\n\n{link}", quote.join("\n"))
+    let lines: Vec<&str> = selection.lines().map(str::trim_end).collect();
+    format!("{}\n\n{link}", app_core::quote_markdown(&lines.join("\n")))
 }
 
 #[cfg(windows)]
@@ -120,6 +114,16 @@ mod on_windows {
     /// or column id (SNS Columns pane).
     type Key = (u32, u32, usize);
 
+    /// What a clip's message says besides where it was saved: whether it
+    /// was copied, whether its link was cleaned, and where its selection
+    /// was cut (in characters).
+    #[derive(Clone, Copy)]
+    struct Saying {
+        copied: bool,
+        cleaned: bool,
+        cut_at: Option<usize>,
+    }
+
     struct BrowserPane {
         view: Entity<BrowserView>,
         _events: Subscription,
@@ -158,6 +162,9 @@ mod on_windows {
         /// An automated or fresh run (`--fresh`): it also leaves the
         /// user's clipboard alone.
         scratch: bool,
+        /// The page that has the keyboard, if one does: Clip Page in an
+        /// SNS Columns pane clips the column the user is in.
+        page_focus: Option<Key>,
     }
 
     impl Web {
@@ -182,6 +189,7 @@ mod on_windows {
                 next_url: None,
                 restore,
                 scratch,
+                page_focus: None,
             }
         }
     }
@@ -726,11 +734,13 @@ mod on_windows {
             options.settings.color_scheme = color_scheme(cx);
             match site {
                 Some(site) => {
-                    // A column is its site: that is its home, its header is
-                    // the shell's, and a link to a new window stays in it.
+                    // A column is its site: that is its home and its header
+                    // is the shell's. A link to a new window opens beside
+                    // it, in a Browser pane, so the feed keeps its place.
                     options.settings.home_page = site.into();
                     options.start_url = Some(site.to_string());
                     options.show_toolbar = false;
+                    options.new_window = NewWindowAction::HostOpens;
                 }
                 None => {
                     let asked = self.web.start_urls.remove(&key);
@@ -762,6 +772,55 @@ mod on_windows {
             );
         }
 
+        /// Whether the page is a column of an SNS Columns pane.
+        fn is_column(&self, view: &Entity<BrowserView>) -> bool {
+            self.key_of(view).is_some_and(|(section, pane, _)| {
+                self.sections
+                    .index_of(section)
+                    .and_then(|index| self.sections.items()[index].panes.kind_of(pane))
+                    == Some(PaneKind::Social)
+            })
+        }
+
+        /// The place of a page of a Browser or SNS Columns pane.
+        fn key_of(&self, view: &Entity<BrowserView>) -> Option<Key> {
+            self.web
+                .panes
+                .iter()
+                .find(|(_, pane)| pane.view == *view)
+                .map(|(key, _)| *key)
+        }
+
+        /// Clip Page (Ctrl+D): clips the showing tab of the focused Browser
+        /// pane, or the column of the focused SNS Columns pane that has the
+        /// keyboard (else its selected column). Elsewhere it says there is
+        /// no page to clip.
+        pub fn clip_focused_page(&mut self, cx: &mut Context<Self>) {
+            let active = self.sections.active();
+            let (section, pane) = (active.id, active.panes.focused());
+            let key = match active.panes.kind_of(pane) {
+                Some(PaneKind::Browser) => self
+                    .web
+                    .tabs
+                    .get(&(section, pane))
+                    .map(|tabs| (section, pane, tabs.active())),
+                Some(PaneKind::Social) => {
+                    let typed_in = self.web.page_focus.filter(|key| {
+                        key.0 == section && key.1 == pane && self.social.get(key.2).is_some()
+                    });
+                    typed_in.or_else(|| self.selected_column().map(|column| (section, pane, column)))
+                }
+                _ => None,
+            };
+            match key.and_then(|key| self.web.panes.get(&key)) {
+                Some(page) => page.view.update(cx, |page, cx| page.clip(cx)),
+                None => self.show_status(
+                    "There is no page to clip here. Clip from a Browser pane or an SNS column.",
+                    cx,
+                ),
+            }
+        }
+
         /// Where a browser sits now (panes swap, so it is looked up).
         fn pane_of(&self, view: &Entity<BrowserView>) -> Option<(u32, u32)> {
             self.web
@@ -786,8 +845,14 @@ mod on_windows {
                 // A click in the page never reaches GPUI: the pane takes
                 // the shell's focus here instead.
                 BrowserEvent::FocusChanged(true) => {
+                    self.web.page_focus = self.key_of(view);
                     if let Some((section, pane)) = self.pane_of(view) {
                         self.focus_pane(section, pane, cx);
+                    }
+                }
+                BrowserEvent::FocusChanged(false) => {
+                    if self.web.page_focus.is_some() && self.web.page_focus == self.key_of(view) {
+                        self.web.page_focus = None;
                     }
                 }
                 // Tabs name their pages, and a column's buttons follow its
@@ -796,6 +861,14 @@ mod on_windows {
                 | BrowserEvent::UrlChanged(_)
                 | BrowserEvent::LoadingStarted(_)
                 | BrowserEvent::LoadingFinished { .. } => cx.notify(),
+                // A link in an SNS column asked for a new window: a new tab
+                // of the section's Browser pane (or a new Browser pane), as
+                // a link in a note opens, so the column keeps its feed.
+                BrowserEvent::NewWindowRequested {
+                    url,
+                    action: NewWindowAction::HostOpens,
+                    ..
+                } if self.is_column(view) => self.open_url(url.clone(), cx),
                 // A link asked for a new window: a new tab beside its page.
                 // In a pane that is full of tabs it opens in place.
                 BrowserEvent::NewWindowRequested {
@@ -836,56 +909,68 @@ mod on_windows {
 
         /// A clip goes to the clipboard as Markdown, ready to paste (not in
         /// a scratch run), and, with a folder open, is saved as a note in
-        /// its `clips/` folder. The disk is written off the UI thread.
+        /// its `clips/` folder. Its address is cleaned first, for both. The
+        /// disk is written off the UI thread.
         fn on_clipped(&mut self, clip: &web_pane::Clip, window: &mut Window, cx: &mut Context<Self>) {
-            let copied = !self.web.scratch;
-            if copied {
-                let text = clip_markdown(&clip.title, &clip.url, &clip.selection);
+            let at = UNIX_EPOCH + Duration::from_millis(clip.clipped_at_ms);
+            let offset = clip_io::local_offset_minutes(at);
+            let note = clip_io::from_browser(
+                &clip.url,
+                &clip.title,
+                &clip.selection,
+                clip.truncated,
+                clip.clipped_at_ms,
+                offset,
+            );
+            let saying = Saying {
+                copied: !self.web.scratch,
+                cleaned: clip_io::link_is_cleaned(&clip.url),
+                cut_at: clip.truncated.then_some(web_pane::clip::MAX_SELECTION_CHARS),
+            };
+            if saying.copied {
+                let text = clip_markdown(&note.title, &note.url, &note.selection);
                 cx.write_to_clipboard(ClipboardItem::new_string(text));
             }
             let Some(root) = self.file_tree.read(cx).folder().map(PathBuf::from) else {
-                let message = if copied {
-                    "Copied the clip as Markdown. Open a folder to save clips."
+                if saying.copied {
+                    let message = "Copied the clip as Markdown. Open a folder to save clips.";
+                    self.log_info(message, cx);
+                    self.show_status(message, cx);
                 } else {
-                    "Open a folder to save clips."
-                };
-                overlays::notify_info(message.to_string(), window, cx);
+                    // Nothing happened at all: that needs saying where it
+                    // is seen.
+                    overlays::notify_info("Open a folder to save clips.".to_string(), window, cx);
+                }
                 return;
             };
-            let clip = clip.clone();
-            let task = cx.background_spawn(async move {
-                let at = UNIX_EPOCH + Duration::from_millis(clip.clipped_at_ms);
-                let offset = clip_io::local_offset_minutes(at);
-                let note = clip_io::from_browser(&clip.url, &clip.title, &clip.selection, clip.clipped_at_ms, offset);
-                clip_io::save_into(&root, &note)
-            });
+            let task = cx.background_spawn(async move { clip_io::save_into(&root, &note) });
             cx.spawn_in(window, async move |this, cx| {
                 let saved = task.await;
-                let _ = this.update_in(cx, |shell, window, cx| shell.clip_saved(saved, copied, window, cx));
+                let _ = this.update_in(cx, |shell, window, cx| shell.clip_saved(saved, saying, window, cx));
             })
             .detach();
         }
 
-        /// Says where a clip was saved, or why it was not.
+        /// Says where a clip was saved, or why it was not. A saved clip is
+        /// said in the status bar and the log, so no notification freezes
+        /// the pages; a failure is a notification.
         fn clip_saved(
             &mut self,
             saved: Result<String, String>,
-            copied: bool,
+            saying: Saying,
             window: &mut Window,
             cx: &mut Context<Self>,
         ) {
+            let Saying { copied, cleaned, cut_at } = saying;
             match saved {
                 Ok(path) => {
-                    self.log_info(format!("Saved a clip to {path}"), cx);
+                    let message = clip_io::saved_message(&path, copied, cleaned, cut_at);
+                    self.log_info(&message, cx);
+                    self.show_status(message, cx);
                     // The file tree sees the new file by itself; search,
                     // links and the graph need the index to read it.
                     self.index.update(cx, |index, cx| index.reload_soon(cx));
-                    let message = if copied {
-                        format!("Saved the clip to {path} and copied it as Markdown.")
-                    } else {
-                        format!("Saved the clip to {path}.")
-                    };
-                    overlays::notify_info(message, window, cx);
+                    self.clips_changed(cx);
                 }
                 // The reason is a sentence of its own.
                 Err(reason) => {
@@ -1013,8 +1098,8 @@ mod on_windows {
             (shown > 0).then(|| row.into_any_element())
         }
 
-        /// A column's header: the site's name, then history, reload and
-        /// home for its page, and moving the column. No tooltips: they
+        /// A column's header: the site's name, then Clip, history, reload
+        /// and home for its page, and moving the column. No tooltips: they
         /// would open under the page.
         fn render_column_header(
             &self,
@@ -1035,6 +1120,13 @@ mod on_windows {
                     .xsmall()
                     .rounded(px(ui::PILL_RADIUS))
                     .icon(Icon::default().path(icon))
+            };
+            // What the Browser toolbar's Clip does, for this column's page.
+            let clip = {
+                let view = view.clone();
+                button("clip", ui::CLIP_ICON)
+                    .label("Clip")
+                    .on_click(move |_, _, cx| view.update(cx, |page, cx| page.clip(cx)))
             };
             let back = {
                 let view = view.clone();
@@ -1094,6 +1186,8 @@ mod on_windows {
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(column.site.name),
                 )
+                .child(clip)
+                .child(div().w(px(ui::SOCIAL_HEADER_CLIP_GAP)).flex_none())
                 .child(back)
                 .child(reload)
                 .child(home)
@@ -1199,6 +1293,10 @@ mod elsewhere {
             self.open(PaneKind::Browser, cx);
         }
 
+        pub fn clip_focused_page(&mut self, cx: &mut Context<Self>) {
+            self.show_status("There is no page to clip here.", cx);
+        }
+
         pub(in super::super) fn swap_browsers(&mut self, _section: u32, _a: u32, _b: u32) {}
 
         pub(in super::super) fn sync_browsers(&mut self, _window: &mut Window, _cx: &mut Context<Self>) {}
@@ -1265,5 +1363,24 @@ mod tests {
             clip_markdown("[News] today", "https://n.example/", ""),
             "[\\[News\\] today](https://n.example/)"
         );
+        // Nor does a parenthesis in the address end the link.
+        assert_eq!(
+            clip_markdown("T", "https://e.example/a_(b)", ""),
+            "[T](https://e.example/a_%28b%29)"
+        );
+    }
+
+    #[test]
+    fn the_clipboard_quote_is_written_as_the_note_writes_it() {
+        let selection = "![x](https://t.example/p.png)\n<img src=x>\n#tag | [[note]]";
+        let text = clip_markdown("T", "https://e.example/", selection);
+        assert_eq!(
+            text,
+            "> !\\[x\\](https://t.example/p.png)\n> \\<img src=x>\n> \\#tag \\| \\[\\[note\\]\\]\n\n\
+             [T](https://e.example/)"
+        );
+        // The quote is the note's own.
+        let note = app_core::quote_markdown(selection);
+        assert!(text.starts_with(&note));
     }
 }

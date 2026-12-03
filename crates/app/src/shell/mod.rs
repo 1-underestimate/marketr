@@ -18,6 +18,7 @@ mod actions;
 mod board;
 mod browser;
 mod chrome;
+mod clips;
 mod developer;
 mod dock_view;
 mod file_tree;
@@ -33,6 +34,7 @@ mod section_row;
 mod settings;
 mod sidebar;
 mod social;
+mod status_note;
 mod storyboard;
 mod strip_motion;
 mod tiles;
@@ -150,6 +152,10 @@ pub struct Shell {
     /// The Settings dialog's content while the dialog is open; it goes
     /// with the dialog.
     settings: Option<WeakEntity<settings::SettingsView>>,
+    /// The short note in the status bar, such as a saved clip.
+    status_note: status_note::StatusNote,
+    /// The folder's clips and the Clips panes that show them.
+    clips: clips::Clips,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -246,6 +252,7 @@ impl Shell {
         }));
 
         let web = browser::Web::new(scratch_profile, open_pages, cx);
+        let clips = clips::Clips::new(&file_tree, cx);
         let mut shell = Self {
             closing: HashSet::new(),
             entering: HashSet::new(),
@@ -289,6 +296,8 @@ impl Shell {
                 cx.new(|cx| Palette::new(window, shell, cx))
             },
             settings: None,
+            status_note: Default::default(),
+            clips,
             _subscriptions: subscriptions,
         };
         if shell.developer_mode {
@@ -743,6 +752,7 @@ impl Render for Shell {
         self.sync_split_states(cx);
         self.sync_notes(window, cx);
         self.sync_storyboards(window, cx);
+        self.sync_clips(window, cx);
         self.sync_graph(cx);
         self.sync_browsers(window, cx);
         self.sync_strips(cx);

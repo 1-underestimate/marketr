@@ -29,6 +29,10 @@ pub enum Command {
     /// A new page in the focused Browser pane; elsewhere, a Browser pane.
     /// No key: Ctrl+T is New Tab.
     NewBrowserTab,
+    /// Clips the page of the focused pane: the showing tab of a Browser
+    /// pane, or the column of an SNS Columns pane. Its key works while a
+    /// page has the keyboard.
+    ClipPage,
     /// The tab right of the showing one in the focused pane (a page, a
     /// note or an SNS column), going round at the end.
     NextTab,
@@ -119,6 +123,7 @@ impl Command {
             Command::NextTab,
             Command::PreviousTab,
             Command::NewBrowserTab,
+            Command::ClipPage,
             Command::ToggleFileTree,
             Command::ToggleNavigation,
             Command::ToggleNotesGraph,
@@ -180,6 +185,7 @@ impl Command {
             Command::NewTab => "pane.new-tab".into(),
             Command::ClosePane => "pane.close".into(),
             Command::NewBrowserTab => "browser.new-tab".into(),
+            Command::ClipPage => "browser.clip-page".into(),
             Command::NextTab => "pane.next-tab".into(),
             Command::PreviousTab => "pane.previous-tab".into(),
             Command::AddColumn(site) => format!("social.add-column.{site}"),
@@ -235,6 +241,7 @@ impl Command {
             | Command::SearchNotes => "Notes",
             Command::NewTab | Command::ClosePane | Command::NextTab | Command::PreviousTab => "Pane",
             Command::NewBrowserTab => "Browser",
+            Command::ClipPage => "Browser",
             Command::AddColumn(_) => "Social",
             Command::ToggleDock(_) | Command::ShowPanel(_) => "Dock",
             Command::NextSection
@@ -267,6 +274,7 @@ impl Command {
             Command::ClosePane => "Close Pane".into(),
             // Not "New Tab": that is the empty tab, listed beside it.
             Command::NewBrowserTab => "New Browser Tab".into(),
+            Command::ClipPage => "Clip Page".into(),
             Command::NextTab => "Next Tab".into(),
             Command::PreviousTab => "Previous Tab".into(),
             Command::AddColumn(id) => match social::site(id) {
@@ -336,6 +344,8 @@ impl Command {
                 .and_then(|index| OPEN_KEYS.get(index).copied()),
             Command::NewTab => Some("ctrl-t"),
             Command::ClosePane => Some("ctrl-w"),
+            // Free in the registry, the note editor and the board.
+            Command::ClipPage => Some("ctrl-d"),
             Command::NextTab => Some("ctrl-pagedown"),
             Command::PreviousTab => Some("ctrl-pageup"),
             Command::ToggleFileTree => Some("ctrl-b"),
@@ -393,6 +403,7 @@ impl Command {
             Command::NewTab => "icons/square-plus.svg",
             Command::ClosePane => "icons/square-x.svg",
             Command::NewBrowserTab => "icons/plus.svg",
+            Command::ClipPage => crate::ui::CLIP_ICON,
             Command::NextTab => "icons/chevron-right.svg",
             Command::PreviousTab => "icons/chevron-left.svg",
             Command::AddColumn(_) => "icons/columns-3.svg",
@@ -503,6 +514,8 @@ pub fn menus() -> Vec<MenuSpec> {
     let mut browser = vec![
         c(Open(PaneKind::Browser)),
         c(NewBrowserTab),
+        c(ClipPage),
+        c(Open(PaneKind::Clips)),
         Separator,
         c(Open(PaneKind::Social)),
     ];
@@ -795,6 +808,38 @@ mod tests {
         assert!(browser.entries.contains(&MenuEntry::Command(Command::NewBrowserTab)));
         assert!(Command::palette(4).contains(&Command::NewBrowserTab));
         assert_eq!(Command::from_id("browser.new-tab"), Some(Command::NewBrowserTab));
+    }
+
+    #[test]
+    fn clip_page_has_ctrl_d_everywhere_and_sits_in_the_browser_menu() {
+        let clip = Command::ClipPage;
+        assert_eq!(clip.id(), "browser.clip-page");
+        assert_eq!(Command::from_id("browser.clip-page"), Some(clip));
+        assert_eq!(clip.title(Labels::default()), "Clip Page");
+        assert_eq!(clip.palette_label(Labels::default()), "Browser: Clip Page");
+        assert_eq!(clip.key(), Some("ctrl-d"));
+        // Everywhere, so a page that has the keyboard keeps it reserved.
+        assert_eq!(clip.key_context(), None);
+        assert!(Command::palette(4).contains(&clip));
+        let browser = &menus()[4];
+        assert_eq!(browser.name, "Browser");
+        let at = browser.entries.iter().position(|entry| *entry == MenuEntry::Command(clip));
+        let new_tab = browser
+            .entries
+            .iter()
+            .position(|entry| *entry == MenuEntry::Command(Command::NewBrowserTab));
+        assert_eq!(at, new_tab.map(|index| index + 1));
+        // The Clips view sits under it, without a key of its own; the
+        // nine views before it keep theirs.
+        let clips = Command::Open(PaneKind::Clips);
+        assert!(browser.entries.contains(&MenuEntry::Command(clips)));
+        assert_eq!(clips.id(), "view.open.clips");
+        assert_eq!(clips.title(Labels::default()), "Open Clips");
+        assert_eq!(clips.key(), None);
+        for (index, kind) in PaneKind::OPENABLE[..9].iter().enumerate() {
+            let key = Command::Open(*kind).key().map(str::to_string);
+            assert_eq!(key, Some(format!("ctrl-{}", index + 1)), "{kind:?}");
+        }
     }
 
     #[test]
