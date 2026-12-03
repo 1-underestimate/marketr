@@ -119,9 +119,9 @@ marketr/
 | `start.rs` | 起動時の引数（`--fresh`、`--folder`、`--run` など） |
 | `note_io.rs` | メモを書く専用のスレッド（`NoteWriter`） |
 | `tree_model.rs`、`tree_io.rs` | ファイルツリーの状態と、ディスクとのやりとり |
-| `board_tools.rs`、`board_viewport.rs`、`board_io.rs` | 板の道具の状態機械、表示範囲、読み書き |
+| `board_tools.rs`、`board_viewport.rs`、`board_io.rs`、`board_outline.rs`、`board_cards.rs` | 板の道具の状態機械（図形、取っ手）、表示範囲、読み書きと複数の板、線の輪郭の作り置き、付箋に出す中身 |
 | `clip_io.rs`、`clip_list.rs` | クリップの保存と、Clips の一覧 |
-| `asset_library.rs`、`thumbnail.rs` | 素材の一覧・検索・並び、サムネイルの縮小と置き場 |
+| `asset_library.rs`、`thumbnail.rs` | 素材の一覧・検索・並び、サムネイルの縮小と置き場。画像を展開するときの上限（板の画像もここを通る） |
 | `post_plan.rs` | 投稿の下書きとカレンダーが見せるもの: 媒体の表、検索、日付と数の読み方、カレンダーの 1 日に入る数 |
 | `social.rs`、`viewer.rs` | SNS のサイトの表、ファイルの種類の判定 |
 | `fuzzy.rs`、`graph_layout.rs`、`applog.rs` | あいまい一致、グラフの配置、ログ |

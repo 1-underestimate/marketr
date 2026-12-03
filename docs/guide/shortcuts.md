@@ -74,11 +74,16 @@ Clips にはキーがありません。新しいタブのタイルか、コマ�
 | キー | すること |
 |---|---|
 | <kbd>V</kbd> / <kbd>P</kbd> / <kbd>T</kbd> / <kbd>E</kbd> | 選択 / ペン / 文字 / 消しゴム |
+| <kbd>R</kbd> / <kbd>O</kbd> / <kbd>L</kbd> / <kbd>A</kbd> | 四角 / 楕円 / 直線 / 矢印 |
 | <kbd>Ctrl</kbd>+<kbd>Z</kbd> | 取り消し |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd>、<kbd>Ctrl</kbd>+<kbd>Y</kbd> | やり直し |
 | <kbd>Ctrl</kbd>+<kbd>A</kbd> | 全部選ぶ |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> | 選んだものを複製する |
+| <kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>Ctrl</kbd>+<kbd>V</kbd> | 選んだものをコピーする / 貼り付ける（ほかの板にも） |
+| 矢印キー、<kbd>Shift</kbd>+矢印キー | 選んだものを 1 px、10 px ずらす |
 | <kbd>Delete</kbd>、<kbd>Backspace</kbd> | 選んだものを消す |
 | <kbd>Shift</kbd>+クリック | 選択に足す |
+| <kbd>Shift</kbd>+ドラッグ | 正方形・円・45 度刻みで描く。取っ手では縦横の比を保つ |
 | ホイール / <kbd>Shift</kbd>+ホイール | 上下 / 左右に動かす |
 | <kbd>Ctrl</kbd>+ホイール | 拡大・縮小 |
 | <kbd>Space</kbd>+ドラッグ、中ボタンのドラッグ | つかんで動かす |
