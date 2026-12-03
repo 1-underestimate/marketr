@@ -28,8 +28,25 @@
 //! The platforms are passed in as `(id, heading name)` pairs (the app's
 //! list of sites): app-core does not know them. [`count`] measures a text
 //! the way each platform does.
+//!
+//! Optional keys, all kept as they are by a version that does not know
+//! them: `campaign:` (a name posts that belong together share), `assets:`
+//! (files of the folder that go with the post) and `from:` (the note or
+//! clip it was made from). Under a platform's heading, `### Reply` holds
+//! the first reply there; `## Review` holds a reviewer's notes, which the
+//! app reads and never writes. [`links`] finds the marks a share button
+//! adds to a link and adds campaign tags, [`compose`] knows each
+//! platform's own page for writing a post, and [`checks`] lists what to
+//! look at before a post goes out. [`Workspace::create_review`] writes a
+//! post out for someone to review.
 
+pub mod checks;
+pub mod compose;
 pub mod count;
+pub mod links;
+mod review;
+
+pub use review::{REVIEW_DIR, review_markdown};
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashSet};
@@ -293,15 +310,23 @@ pub enum PostStatus {
     Idea,
     #[default]
     Draft,
+    /// Waiting for someone's yes.
+    Review,
     Ready,
+    /// Handed to a service that sends it later (set by the app's posting
+    /// through the user's own service, never by hand here).
+    Scheduled,
     Posted,
 }
 
 impl PostStatus {
-    pub const ALL: [PostStatus; 4] = [
+    /// In the order a post goes through them, as the app lists them.
+    pub const ALL: [PostStatus; 6] = [
         PostStatus::Idea,
         PostStatus::Draft,
+        PostStatus::Review,
         PostStatus::Ready,
+        PostStatus::Scheduled,
         PostStatus::Posted,
     ];
 
@@ -310,7 +335,9 @@ impl PostStatus {
         match self {
             PostStatus::Idea => "idea",
             PostStatus::Draft => "draft",
+            PostStatus::Review => "review",
             PostStatus::Ready => "ready",
+            PostStatus::Scheduled => "scheduled",
             PostStatus::Posted => "posted",
         }
     }
@@ -320,7 +347,9 @@ impl PostStatus {
         match self {
             PostStatus::Idea => "Idea",
             PostStatus::Draft => "Draft",
+            PostStatus::Review => "Review",
             PostStatus::Ready => "Ready",
+            PostStatus::Scheduled => "Scheduled",
             PostStatus::Posted => "Posted",
         }
     }
@@ -358,6 +387,22 @@ pub struct Post {
     /// platform. A version may be there for a platform that is not chosen
     /// (it was switched off): it stays in the file.
     pub versions: Vec<Version>,
+    /// The name posts that belong together share (`campaign:`); empty for
+    /// none.
+    pub campaign: String,
+    /// Files of the open folder that go with the post (`assets:`), as paths
+    /// inside the folder. Referred to, never copied.
+    pub assets: Vec<String>,
+    /// The note or clip the post was made from (`from:`), as a path inside
+    /// the folder; empty for none.
+    pub from: String,
+    /// The first reply on a platform, under `### Reply` in its section, one
+    /// per platform. A platform with a reply and no text of its own posts
+    /// the base text.
+    pub replies: Vec<Version>,
+    /// What the `## Review` section says: notes from whoever reviewed the
+    /// post. Read only: a save never rewrites it, a new file never has it.
+    pub review: Option<String>,
 }
 
 impl Post {
@@ -418,6 +463,70 @@ impl Post {
         trim_block(self.version(platform).unwrap_or(&self.base))
     }
 
+    /// The first reply on `platform`, if it has one.
+    pub fn reply(&self, platform: &str) -> Option<&str> {
+        self.replies
+            .iter()
+            .find(|reply| reply.platform.eq_ignore_ascii_case(platform))
+            .map(|reply| reply.text.as_str())
+    }
+
+    /// Sets the first reply on `platform`; an empty text takes it away.
+    pub fn set_reply(&mut self, platform: &str, text: impl Into<String>) {
+        let text = text.into();
+        if text.trim().is_empty() {
+            self.replies.retain(|reply| !reply.platform.eq_ignore_ascii_case(platform));
+            return;
+        }
+        match self
+            .replies
+            .iter_mut()
+            .find(|reply| reply.platform.eq_ignore_ascii_case(platform))
+        {
+            Some(reply) => reply.text = text,
+            None => self.replies.push(Version {
+                platform: platform.to_owned(),
+                text,
+            }),
+        }
+    }
+
+    /// Whether `path` is one of the post's files (case does not matter, as
+    /// on Windows).
+    pub fn has_asset(&self, path: &str) -> bool {
+        self.assets.iter().any(|asset| asset.eq_ignore_ascii_case(path))
+    }
+
+    /// Adds a file to the post, after the others; false if it is there.
+    pub fn add_asset(&mut self, path: &str) -> bool {
+        let path = path.trim();
+        if path.is_empty() || self.has_asset(path) {
+            return false;
+        }
+        self.assets.push(path.to_owned());
+        true
+    }
+
+    /// Takes a file away from the post; false if it was not there.
+    pub fn remove_asset(&mut self, path: &str) -> bool {
+        let before = self.assets.len();
+        self.assets.retain(|asset| !asset.eq_ignore_ascii_case(path));
+        self.assets.len() != before
+    }
+
+    /// A new draft of this post for `day`: the same title, platforms,
+    /// texts, replies, campaign and files, made from the post at `path`. The
+    /// review notes stay with the old post.
+    pub fn planned_again(&self, path: &str, day: Day) -> Post {
+        Post {
+            status: PostStatus::Draft,
+            date: Some(day),
+            from: path.to_owned(),
+            review: None,
+            ..self.clone()
+        }
+    }
+
     /// Whether there is anything typed: a title or some text.
     pub fn has_content(&self) -> bool {
         !self.title.trim().is_empty()
@@ -433,7 +542,10 @@ impl Post {
             return true;
         }
         let has = |text: &str| text.to_lowercase().contains(&query);
-        has(&self.title) || has(&self.base) || self.versions.iter().any(|version| has(&version.text))
+        has(&self.title)
+            || has(&self.base)
+            || has(&self.campaign)
+            || self.versions.iter().any(|version| has(&version.text))
     }
 
     /// The file name for a new post: the title made safe for a file name
@@ -468,11 +580,11 @@ impl Post {
             out.push('\n');
             body = true;
         }
-        for version in &post.versions {
+        for platform in section_platforms(&post) {
             if body {
                 out.push('\n');
             }
-            out.push_str(&version_block(version, platforms));
+            out.push_str(&section_block(&post, platform, platforms));
             body = true;
         }
         out
@@ -480,8 +592,10 @@ impl Post {
 
     /// As a file holds it: the title on one line without spaces around it,
     /// texts without blank lines around them, each platform once and named
-    /// as the list of platforms names it.
-    fn normalized(&self, platforms: &[(&str, &str)]) -> Post {
+    /// as the list of platforms names it, a reply only where it says
+    /// something (and then no empty text of the platform's own), the files
+    /// once each with `/` between folders.
+    pub(crate) fn normalized(&self, platforms: &[(&str, &str)]) -> Post {
         let mut seen = HashSet::new();
         let platforms_kept = self
             .platforms
@@ -489,17 +603,33 @@ impl Post {
             .map(|id| canonical_id(id, platforms).unwrap_or(id.trim()).to_owned())
             .filter(|id| !id.is_empty() && seen.insert(id.to_lowercase()))
             .collect();
+        let tidy = |list: &[Version], keep: &dyn Fn(&Version) -> bool| -> Vec<Version> {
+            let mut seen = HashSet::new();
+            list.iter()
+                .filter(|version| keep(version))
+                .filter(|version| seen.insert(version.platform.to_lowercase()))
+                .map(|version| Version {
+                    platform: canonical_id(&version.platform, platforms)
+                        .unwrap_or(&version.platform)
+                        .to_owned(),
+                    text: trim_block(&version.text).to_owned(),
+                })
+                .collect()
+        };
+        let replies = tidy(&self.replies, &|reply| !trim_block(&reply.text).is_empty());
+        let has_reply = |id: &str| replies.iter().any(|reply| reply.platform.eq_ignore_ascii_case(id));
+        // An empty text of its own beside a reply reads back as the base
+        // text: a file can not tell them apart.
+        let versions = tidy(&self.versions, &|_| true)
+            .into_iter()
+            .filter(|version| !(version.text.is_empty() && has_reply(&version.platform)))
+            .collect();
         let mut seen = HashSet::new();
-        let versions = self
-            .versions
+        let assets = self
+            .assets
             .iter()
-            .filter(|version| seen.insert(version.platform.to_lowercase()))
-            .map(|version| Version {
-                platform: canonical_id(&version.platform, platforms)
-                    .unwrap_or(&version.platform)
-                    .to_owned(),
-                text: trim_block(&version.text).to_owned(),
-            })
+            .map(|path| path.trim().replace('\\', "/"))
+            .filter(|path| !path.is_empty() && seen.insert(path.to_lowercase()))
             .collect();
         Post {
             title: one_line(&self.title),
@@ -508,8 +638,26 @@ impl Post {
             platforms: platforms_kept,
             base: trim_block(&self.base).to_owned(),
             versions,
+            campaign: one_line(&self.campaign),
+            assets,
+            from: one_line(&self.from),
+            replies,
+            review: self.review.clone(),
         }
     }
+}
+
+/// The platforms that have a section in a file of `post` (a text of their
+/// own or a reply), in the order a new file writes them: the texts' order,
+/// then the platforms with only a reply.
+fn section_platforms(post: &Post) -> Vec<&str> {
+    let mut out: Vec<&str> = post.versions.iter().map(|version| version.platform.as_str()).collect();
+    for reply in &post.replies {
+        if !out.iter().any(|id| id.eq_ignore_ascii_case(&reply.platform)) {
+            out.push(&reply.platform);
+        }
+    }
+    out
 }
 
 /// A known key of the frontmatter.
@@ -519,11 +667,22 @@ enum Key {
     Status,
     Date,
     Platforms,
+    Campaign,
+    Assets,
+    From,
 }
 
 impl Key {
     /// In the order a new file writes them.
-    const ALL: [Key; 4] = [Key::Title, Key::Status, Key::Date, Key::Platforms];
+    const ALL: [Key; 7] = [
+        Key::Title,
+        Key::Status,
+        Key::Date,
+        Key::Platforms,
+        Key::Campaign,
+        Key::Assets,
+        Key::From,
+    ];
 
     fn name(self) -> &'static str {
         match self {
@@ -531,6 +690,9 @@ impl Key {
             Key::Status => "status",
             Key::Date => "date",
             Key::Platforms => "platforms",
+            Key::Campaign => "campaign",
+            Key::Assets => "assets",
+            Key::From => "from",
         }
     }
 
@@ -545,11 +707,14 @@ impl Key {
             Key::Status => a.status == b.status,
             Key::Date => a.date == b.date,
             Key::Platforms => a.platforms == b.platforms,
+            Key::Campaign => a.campaign == b.campaign,
+            Key::Assets => a.assets == b.assets,
+            Key::From => a.from == b.from,
         }
     }
 
-    /// The key's line for `post`, with its line break; empty for a date
-    /// that is not set.
+    /// The key's line for `post`, with its line break; empty for a date, a
+    /// campaign, files or a source that are not set.
     fn line(self, post: &Post) -> String {
         match self {
             Key::Title => format!("title: {}\n", yaml_scalar(&post.title)),
@@ -562,6 +727,15 @@ impl Key {
                 let ids: Vec<String> = post.platforms.iter().map(|id| yaml_list_item(id)).collect();
                 format!("platforms: [{}]\n", ids.join(", "))
             }
+            Key::Campaign if post.campaign.is_empty() => String::new(),
+            Key::Campaign => format!("campaign: {}\n", yaml_scalar(&post.campaign)),
+            Key::Assets if post.assets.is_empty() => String::new(),
+            Key::Assets => {
+                let paths: Vec<String> = post.assets.iter().map(|path| yaml_list_item(path)).collect();
+                format!("assets: [{}]\n", paths.join(", "))
+            }
+            Key::From if post.from.is_empty() => String::new(),
+            Key::From => format!("from: {}\n", yaml_scalar(&post.from)),
         }
     }
 }
@@ -582,8 +756,13 @@ struct SectionSpan {
     platform: Option<String>,
     /// From the heading line to the next such heading or the end.
     range: Range<usize>,
-    /// After the heading line.
+    /// After the heading line, up to a platform's `### Reply` or the end.
     text: Range<usize>,
+    /// A platform's first `### Reply`: from its heading line to the end of
+    /// the section, and the reply's text after the heading line.
+    reply: Option<(Range<usize>, Range<usize>)>,
+    /// The first `## Review` section.
+    review: bool,
 }
 
 /// A post file as read: what it says, and where each part of it is in the
@@ -628,22 +807,41 @@ impl PostFile {
             return None;
         }
         let fields = field_spans(&text, block.inner.clone());
-        let platform_ids = fields
-            .iter()
-            .find(|field| field.key == Key::Platforms)
-            .map(|field| parse_list(&text[field.range.clone()]))
-            .unwrap_or_default();
+        let list = |key: Key| {
+            fields
+                .iter()
+                .find(|field| field.key == key)
+                .map(|field| parse_list(&text[field.range.clone()]))
+                .unwrap_or_default()
+        };
+        let platform_ids = list(Key::Platforms);
+        let assets = list(Key::Assets);
 
         let (base, sections) = body_spans(&text, block.range.end, platforms);
-        let versions = sections
+        let mut versions = Vec::new();
+        let mut replies = Vec::new();
+        for section in &sections {
+            let Some(platform) = &section.platform else {
+                continue;
+            };
+            let own = &text[section.text.clone()];
+            let reply = section.reply.as_ref().map(|(_, reply)| &text[reply.clone()]);
+            if let Some(reply) = reply.filter(|reply| !reply.trim().is_empty()) {
+                replies.push(Version {
+                    platform: platform.clone(),
+                    text: reply.to_owned(),
+                });
+            }
+            versions.push(Version {
+                platform: platform.clone(),
+                text: own.to_owned(),
+            });
+        }
+        let review = sections
             .iter()
-            .filter_map(|section| {
-                Some(Version {
-                    platform: section.platform.clone()?,
-                    text: text[section.text.clone()].to_owned(),
-                })
-            })
-            .collect();
+            .find(|section| section.review)
+            .map(|section| trim_block(&text[section.text.clone()]).to_owned())
+            .filter(|review| !review.is_empty());
         let post = Post {
             title: scalar("title").unwrap_or_default().to_owned(),
             status: scalar("status").and_then(PostStatus::parse).unwrap_or_default(),
@@ -651,6 +849,11 @@ impl PostFile {
             platforms: platform_ids,
             base: text[base.clone()].to_owned(),
             versions,
+            campaign: scalar("campaign").unwrap_or_default().to_owned(),
+            assets,
+            from: scalar("from").unwrap_or_default().to_owned(),
+            replies,
+            review,
         }
         .normalized(platforms);
         Some(PostFile {
@@ -701,7 +904,7 @@ impl PostFile {
         out.push_str(&t[self.frontmatter.end..self.base.start]);
         // A file that ends right after the closing `---` has no line break
         // there and no body; one is needed before a body is written.
-        if !out.ends_with('\n') && (!new.base.is_empty() || !new.versions.is_empty()) {
+        if !out.ends_with('\n') && (!new.base.is_empty() || !new.versions.is_empty() || !new.replies.is_empty()) {
             out.push('\n');
         }
         let body_start = out.len();
@@ -722,16 +925,15 @@ impl PostFile {
             .iter()
             .filter_map(|section| section.platform.as_deref())
             .collect();
-        let added: Vec<&Version> = new
-            .versions
-            .iter()
-            .filter(|version| !known.iter().any(|id| id.eq_ignore_ascii_case(&version.platform)))
+        let added: Vec<&str> = section_platforms(&new)
+            .into_iter()
+            .filter(|platform| !known.iter().any(|id| id.eq_ignore_ascii_case(platform)))
             .collect();
         let last_platform = self.sections.iter().rposition(|section| section.platform.is_some());
         let append_added = |out: &mut String, generated: &mut bool| {
-            for version in &added {
+            for platform in &added {
                 separate(out, body_start);
-                out.push_str(&version_block(version, platforms));
+                out.push_str(&section_block(&new, platform, platforms));
                 *generated = true;
             }
         };
@@ -740,37 +942,69 @@ impl PostFile {
         }
         let mut removed = false;
         for (index, section) in self.sections.iter().enumerate() {
-            let rewrite = match &section.platform {
-                Some(id) => match new.version(id) {
-                    // Taken away: the heading goes with it.
-                    None => None,
-                    Some(text) if Some(text) == old.version(id) => Some(None),
-                    Some(text) => Some(Some(text)),
-                },
-                None => Some(None),
+            let Some(id) = &section.platform else {
+                // Any other section, the review too, stays as it is.
+                if generated {
+                    separate(&mut out, body_start);
+                    generated = false;
+                }
+                out.push_str(&t[section.range.clone()]);
+                continue;
             };
-            match rewrite {
-                None => removed = true,
-                Some(None) => {
-                    if generated {
-                        separate(&mut out, body_start);
+            let (text, reply) = (new.version(id), new.reply(id));
+            let same_text = text == old.version(id);
+            let same_reply = reply == old.reply(id);
+            if text.is_none() && reply.is_none() {
+                // Taken away: the heading goes with it.
+                removed = true;
+            } else if same_text && same_reply {
+                if generated {
+                    separate(&mut out, body_start);
+                    generated = false;
+                }
+                out.push_str(&t[section.range.clone()]);
+            } else {
+                if generated {
+                    separate(&mut out, body_start);
+                }
+                out.push_str(&t[section.range.start..section.text.start]);
+                if !out.ends_with('\n') {
+                    out.push('\n');
+                }
+                let heading_end = out.len();
+                generated = false;
+                if same_text {
+                    out.push_str(&t[section.text.clone()]);
+                } else if let Some(text) = text.filter(|text| !text.is_empty()) {
+                    out.push_str(text);
+                    out.push('\n');
+                    generated = true;
+                }
+                match (&section.reply, reply) {
+                    (Some((range, _)), Some(_)) if same_reply => {
+                        if generated {
+                            separate(&mut out, heading_end);
+                        }
+                        out.push_str(&t[range.clone()]);
                         generated = false;
                     }
-                    out.push_str(&t[section.range.clone()]);
-                }
-                Some(Some(text)) => {
-                    if generated {
-                        separate(&mut out, body_start);
+                    (_, Some(reply)) => {
+                        separate(&mut out, heading_end);
+                        out.push_str(&reply_block(reply));
+                        generated = true;
                     }
-                    out.push_str(&t[section.range.start..section.text.start]);
-                    if !out.ends_with('\n') {
-                        out.push('\n');
+                    (had, None) => {
+                        // The blank line that was before the reply goes
+                        // with it.
+                        if had.is_some() && out.len() > heading_end && out.ends_with("\n\n") {
+                            let end = out.trim_end_matches('\n').len().max(heading_end);
+                            out.truncate(end);
+                            if !out.ends_with('\n') {
+                                out.push('\n');
+                            }
+                        }
+                        generated = true;
                     }
-                    if !text.is_empty() {
-                        out.push_str(text);
-                        out.push('\n');
-                    }
-                    generated = true;
                 }
             }
             if Some(index) == last_platform {
@@ -817,17 +1051,36 @@ fn separate(out: &mut String, body_start: usize) {
     }
 }
 
-/// `## Name` and the text of a version, ending with a line break.
-fn version_block(version: &Version, platforms: &[(&str, &str)]) -> String {
+/// `## Name`, the platform's own text and its `### Reply`, as `post` has
+/// them, ending with a line break.
+fn section_block(post: &Post, platform: &str, platforms: &[(&str, &str)]) -> String {
     let name = platforms
         .iter()
-        .find(|(id, _)| id.eq_ignore_ascii_case(&version.platform))
-        .map_or(version.platform.as_str(), |(_, name)| name);
-    if version.text.is_empty() {
-        format!("## {name}\n")
-    } else {
-        format!("## {name}\n{}\n", version.text)
+        .find(|(id, _)| id.eq_ignore_ascii_case(platform))
+        .map_or(platform, |(_, name)| name);
+    let mut out = format!("## {name}\n");
+    let text = post.version(platform).filter(|text| !text.is_empty());
+    if let Some(text) = text {
+        out.push_str(text);
+        out.push('\n');
     }
+    if let Some(reply) = post.reply(platform) {
+        if text.is_some() {
+            out.push('\n');
+        }
+        out.push_str(&reply_block(reply));
+    }
+    out
+}
+
+/// The heading that holds a platform's first reply, as written.
+const REPLY_HEADING: &str = "Reply";
+/// The heading of the reviewer's notes.
+const REVIEW_HEADING: &str = "Review";
+
+/// `### Reply` and the reply, ending with a line break.
+fn reply_block(reply: &str) -> String {
+    format!("### {REPLY_HEADING}\n{reply}\n")
 }
 
 /// The id of the platform `id` names, as the list has it.
@@ -973,15 +1226,20 @@ fn unquote(item: &str) -> String {
 
 /// The base text's range and the sections after it. A section starts at a
 /// heading of level one or two outside fenced code; the first `## ` heading
-/// that names a platform (by its name or id, ignoring case) ends the base
-/// text. A platform's second heading is an ordinary section.
+/// that names a platform (by its name or id, ignoring case) or is
+/// `## Review` ends the base text. A platform's second heading is an
+/// ordinary section; so is a second `## Review`. In a platform's section,
+/// the first `### Reply` starts its reply, which runs to the section's end.
 fn body_spans(text: &str, start: usize, platforms: &[(&str, &str)]) -> (Range<usize>, Vec<SectionSpan>) {
     struct Heading {
         start: usize,
         end: usize,
         platform: Option<String>,
+        review: bool,
     }
     let mut headings = Vec::new();
+    // `### Reply` lines: start and end.
+    let mut replies: Vec<(usize, usize)> = Vec::new();
     let mut fence: Option<(char, usize)> = None;
     let mut at = start;
     while at < text.len() {
@@ -1003,8 +1261,9 @@ fn body_spans(text: &str, start: usize, platforms: &[(&str, &str)]) -> (Range<us
             None => {
                 let level = line.chars().take_while(|&c| c == '#').count();
                 let rest = &line[level..];
-                if (level == 1 || level == 2) && (rest.is_empty() || rest.starts_with([' ', '\t'])) {
-                    let name = rest.trim().trim_end_matches('#').trim_end();
+                let name = rest.trim().trim_end_matches('#').trim_end();
+                let heading = rest.is_empty() || rest.starts_with([' ', '\t']);
+                if (level == 1 || level == 2) && heading {
                     let platform = (level == 2)
                         .then(|| {
                             platforms
@@ -1013,16 +1272,28 @@ fn body_spans(text: &str, start: usize, platforms: &[(&str, &str)]) -> (Range<us
                                 .map(|(id, _)| (*id).to_owned())
                         })
                         .flatten();
-                    headings.push(Heading { start: at, end, platform });
+                    let review = level == 2 && platform.is_none() && name.eq_ignore_ascii_case(REVIEW_HEADING);
+                    headings.push(Heading {
+                        start: at,
+                        end,
+                        platform,
+                        review,
+                    });
+                } else if level == 3 && heading && name.eq_ignore_ascii_case(REPLY_HEADING) {
+                    replies.push((at, end));
                 }
             }
         }
         at = end;
     }
-    let Some(first) = headings.iter().position(|heading| heading.platform.is_some()) else {
+    let Some(first) = headings
+        .iter()
+        .position(|heading| heading.platform.is_some() || heading.review)
+    else {
         return (start..text.len(), Vec::new());
     };
     let mut seen = HashSet::new();
+    let mut review_seen = false;
     let sections = headings[first..]
         .iter()
         .enumerate()
@@ -1032,10 +1303,18 @@ fn body_spans(text: &str, start: usize, platforms: &[(&str, &str)]) -> (Range<us
                 .platform
                 .clone()
                 .filter(|id| seen.insert(id.to_lowercase()));
+            let review = heading.review && !std::mem::replace(&mut review_seen, true);
+            let reply = platform
+                .as_ref()
+                .and_then(|_| replies.iter().find(|(at, _)| (heading.end..end).contains(at)))
+                .map(|&(at, line_end)| (at..end, line_end..end));
+            let text_end = reply.as_ref().map_or(end, |(range, _)| range.start);
             SectionSpan {
                 platform,
                 range: heading.start..end,
-                text: heading.end..end,
+                text: heading.end..text_end,
+                reply,
+                review,
             }
         })
         .collect();
@@ -1086,7 +1365,7 @@ fn yaml_list_item(id: &str) -> String {
     let simple = !id.is_empty()
         && id
             .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.')
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.' || c == '/')
         && !reads_as_other_type(id);
     if simple { id.to_owned() } else { yaml_quote(id) }
 }
@@ -1283,8 +1562,12 @@ impl Workspace {
 }
 
 /// The posts dated `from` through `to`, by day; a day's posts in title
-/// order.
-pub fn by_day(posts: &[PostEntry], from: Day, to: Day) -> BTreeMap<Day, Vec<&PostEntry>> {
+/// order. Takes a slice of posts, or any of them (a filtered list).
+pub fn by_day<'a>(
+    posts: impl IntoIterator<Item = &'a PostEntry>,
+    from: Day,
+    to: Day,
+) -> BTreeMap<Day, Vec<&'a PostEntry>> {
     let mut days: BTreeMap<Day, Vec<&PostEntry>> = BTreeMap::new();
     for entry in posts {
         if let Some(day) = entry.post.date
@@ -1305,8 +1588,8 @@ pub fn month_by_day(posts: &[PostEntry], month: Month) -> BTreeMap<Day, Vec<&Pos
 }
 
 /// The posts without a date, in the order given.
-pub fn undated(posts: &[PostEntry]) -> Vec<&PostEntry> {
-    posts.iter().filter(|entry| entry.post.date.is_none()).collect()
+pub fn undated<'a>(posts: impl IntoIterator<Item = &'a PostEntry>) -> Vec<&'a PostEntry> {
+    posts.into_iter().filter(|entry| entry.post.date.is_none()).collect()
 }
 
 fn by_title(a: &PostEntry, b: &PostEntry) -> Ordering {
@@ -1315,3 +1598,6 @@ fn by_title(a: &PostEntry, b: &PostEntry) -> Ordering {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod flow_tests;

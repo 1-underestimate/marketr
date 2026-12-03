@@ -687,6 +687,7 @@ mod tests {
             rail_views: layout.rail_views,
             sections_fill: layout.sections_fill,
             developer_mode: layout.developer_mode,
+            posts_need_approval: layout.posts_need_approval,
             theme: layout.theme,
             file_tree_visible: layout.file_tree_visible,
             file_tree_width: layout.file_tree_width,

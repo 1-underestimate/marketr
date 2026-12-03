@@ -455,6 +455,82 @@ mod on_windows {
             self.open(PaneKind::Browser, cx);
         }
 
+        /// Shows `url` in the active section's SNS column of the site
+        /// `site_id`, and brings that column to the front. False, changing
+        /// nothing, when the section has no such column showing a page.
+        pub(in super::super) fn open_in_column(&mut self, site_id: &str, url: &str, cx: &mut Context<Self>) -> bool {
+            let active = self.sections.active();
+            let section = active.id;
+            let Some(pane) = active
+                .panes
+                .leaf_ids()
+                .into_iter()
+                .find(|pane| active.panes.kind_of(*pane) == Some(PaneKind::Social))
+            else {
+                return false;
+            };
+            let Some(column) = self
+                .social
+                .items()
+                .iter()
+                .find(|column| column.site.id == site_id)
+                .map(|column| column.id)
+            else {
+                return false;
+            };
+            let Some(page) = self.web.panes.get(&(section, pane, column)) else {
+                return false;
+            };
+            let view = page.view.clone();
+            if view.update(cx, |view, cx| view.load_url(url, cx)).is_err() {
+                return false;
+            }
+            self.select_column(column, cx);
+            self.sections.active_mut().panes.focus(pane);
+            cx.notify();
+            true
+        }
+
+        /// Opens each address in a tab of its own in the active section's
+        /// Browser pane (a new pane when there is none) and shows the first.
+        /// Returns how many opened: a pane full of tabs takes fewer.
+        pub(in super::super) fn open_in_browser_tabs(&mut self, urls: Vec<String>, cx: &mut Context<Self>) -> usize {
+            if urls.is_empty() {
+                return 0;
+            }
+            let active = self.sections.active();
+            let section = active.id;
+            let existing = active
+                .panes
+                .leaf_ids()
+                .into_iter()
+                .find(|pane| active.panes.kind_of(*pane) == Some(PaneKind::Browser));
+            let (pane, fresh) = match existing {
+                Some(pane) => (pane, false),
+                None => {
+                    let space = self.space(self.sections.active_index(), cx);
+                    (self.sections.active_mut().panes.open_in(PaneKind::Browser, &space), true)
+                }
+            };
+            let tabs = self.web.tabs.entry((section, pane)).or_default();
+            let mut opened = Vec::new();
+            for (index, url) in urls.into_iter().enumerate() {
+                // A new pane's one tab takes the first page.
+                let tab = if index == 0 && fresh { Some(tabs.active()) } else { tabs.add() };
+                let Some(tab) = tab else {
+                    break;
+                };
+                self.web.start_urls.insert((section, pane, tab), url);
+                opened.push(tab);
+            }
+            if let Some(first) = opened.first() {
+                tabs.activate(*first);
+            }
+            self.sections.active_mut().panes.focus(pane);
+            cx.notify();
+            opened.len()
+        }
+
         /// Two panes swapped what they show: their browsers go with it.
         pub(in super::super) fn swap_browsers(&mut self, section: u32, a: u32, b: u32) {
             let other = |pane: u32| if pane == a { b } else { a };
@@ -1315,6 +1391,15 @@ mod elsewhere {
 
         pub fn browse(&mut self, _url: String, cx: &mut Context<Self>) {
             self.open(PaneKind::Browser, cx);
+        }
+
+        pub(in super::super) fn open_in_column(&mut self, _site_id: &str, _url: &str, _cx: &mut Context<Self>) -> bool {
+            false
+        }
+
+        pub(in super::super) fn open_in_browser_tabs(&mut self, _urls: Vec<String>, cx: &mut Context<Self>) -> usize {
+            self.open(PaneKind::Browser, cx);
+            0
         }
 
         pub fn clip_focused_page(&mut self, cx: &mut Context<Self>) {

@@ -80,6 +80,12 @@ impl AssetPanes {
             views: HashMap::new(),
         }
     }
+
+    /// The folder's media list and its thumbnails, which a post's files
+    /// share (`post_doc`).
+    pub(super) fn library(&self) -> Entity<Library> {
+        self.library.clone()
+    }
 }
 
 /// How far the walk of the folder has come.
@@ -245,7 +251,7 @@ impl Library {
     }
 
     /// The thumbnail of `key` as it stands.
-    fn thumb(&self, key: &ThumbKey) -> ThumbState<'_, Arc<RenderImage>> {
+    pub(super) fn thumb(&self, key: &ThumbKey) -> ThumbState<'_, Arc<RenderImage>> {
         self.thumbs.state(key)
     }
 
@@ -264,7 +270,7 @@ impl Library {
 
     /// A tile showing `key` is being drawn: asks for its thumbnail, starts
     /// what can be decoded, and lets go of what is over the budget.
-    fn want(&mut self, key: &ThumbKey, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn want(&mut self, key: &ThumbKey, window: &mut Window, cx: &mut Context<Self>) {
         self.thumbs.want(key);
         self.pump(cx);
         let gone = self.thumbs.evict(thumbnail::BUDGET_BYTES);
@@ -303,7 +309,7 @@ fn is_interrupted(error: &FsError) -> bool {
 }
 
 /// Where the file at `rel` inside `root` is, with the system's separators.
-fn abs_path(root: &Path, rel: &str) -> PathBuf {
+pub(super) fn abs_path(root: &Path, rel: &str) -> PathBuf {
     rel.split('/').fold(root.to_path_buf(), |path, part| path.join(part))
 }
 

@@ -557,6 +557,37 @@ pub const CALENDAR_CHIP_MARKS_MIN_WIDTH: f32 = 110.;
 pub const CALENDAR_MAX_DOTS: usize = 3;
 pub const CALENDAR_DOT: f32 = 10.;
 
+// Post flow: a post's way out in the Post Draft view (campaign, files,
+// replies, links, findings, the rows that take it out by hand, review) and
+// the campaign filters of the list and the calendar.
+/// Width of the campaign field.
+pub const POST_CAMPAIGN_WIDTH: f32 = 200.;
+/// Widest the campaign filter's label gets before it is cut.
+pub const POST_FILTER_MAX_WIDTH: f32 = 140.;
+/// A file of a post: its square, the gap between files, its corners.
+pub const POST_ASSET_TILE: f32 = 64.;
+pub const POST_ASSET_GAP: f32 = 8.;
+pub const POST_ASSET_RADIUS: f32 = 8.;
+/// The kind's icon on a file that is not a picture.
+pub const POST_ASSET_ICON: f32 = 20.;
+/// Height of the name under a file's square.
+pub const POST_ASSET_NAME_HEIGHT: f32 = 16.;
+/// The Add picker: its list's height and the most files it lists at once
+/// (a search narrows them).
+pub const POST_PICKER_HEIGHT: f32 = 220.;
+pub const POST_PICKER_MAX_ROWS: usize = 200;
+/// Height of a reply's text field.
+pub const POST_REPLY_HEIGHT: f32 = 72.;
+/// Fill of the findings, the link lines and the UTM preview, from the
+/// warning colour (findings, links) or the quiet fill.
+pub const POST_FINDINGS_ALPHA: f32 = 0.10;
+/// Inside the boxes of the findings, the UTM preview and the review notes.
+pub const POST_BOX_PADDING: f32 = 8.;
+/// Tallest the review notes get before they scroll.
+pub const POST_REVIEW_MAX_HEIGHT: f32 = 160.;
+/// Between a box's lines, and between the rows of buttons.
+pub const POST_ROW_GAP: f32 = 6.;
+
 // The mark on a view that is still a sketch: a pill right of its title.
 /// Between the title and the mark.
 pub const SKETCH_MARK_GAP: f32 = 8.;

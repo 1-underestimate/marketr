@@ -20,6 +20,7 @@ mod note_io;
 mod note_view;
 mod panes;
 mod persist;
+mod post_flow;
 mod post_plan;
 mod sections;
 mod shell;

@@ -20,6 +20,7 @@ use gpui_kit::*;
 use super::Shell;
 use super::posts::status_colour;
 use crate::commands::Command;
+use crate::post_flow;
 use crate::post_plan::{self, DayShows};
 use crate::social;
 use crate::ui;
@@ -89,11 +90,28 @@ impl Shell {
             return div().into_any_element();
         };
         let (month, wide, cell) = (state.month, state.wide, state.cell);
+        let campaign = state.campaign.clone();
         let today = post_plan::today();
         let weeks = month.weeks();
         let first = weeks.iter().flatten().flatten().next().copied().unwrap_or(month.first());
         let last = weeks.iter().flatten().flatten().last().copied().unwrap_or(month.last());
-        let days = app_core::posts::by_day(&self.posts.entries, first, last);
+        let shown = self
+            .posts
+            .entries
+            .iter()
+            .filter(|entry| post_flow::in_campaign(&entry.post, campaign.as_deref()));
+        let days = app_core::posts::by_day(shown, first, last);
+        let filter = self.campaign_filter(
+            SharedString::from(format!("calendar-campaign-{section}-{pane}")),
+            campaign.as_deref(),
+            move |shell: &mut Shell, campaign, cx: &mut Context<Shell>| {
+                if let Some(state) = shell.posts.calendars.get_mut(&key) {
+                    state.campaign = campaign;
+                    cx.notify();
+                }
+            },
+            cx,
+        );
         let theme = cx.theme();
         let muted = theme.muted_foreground;
 
@@ -123,6 +141,7 @@ impl Shell {
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(post_plan::month_label(month)),
             )
+            .children(filter)
             .child(step("previous", Some("icons/chevron-left.svg"), -1, "Previous month"))
             .child(step("Today", None, 0, "This month"))
             .child(step("next", Some("icons/chevron-right.svg"), 1, "Next month"));
@@ -192,7 +211,7 @@ impl Shell {
             + ui::CALENDAR_CELL_GAP
             + rows * ui::CALENDAR_WEEK_MIN_HEIGHT
             + (rows - 1.) * ui::CALENDAR_CELL_GAP;
-        let undated = self.render_undated(key, wide, cx);
+        let undated = self.render_undated(key, wide, campaign.as_deref(), cx);
         let body = if wide {
             // A plain row: its parts take its full height.
             div()
@@ -423,10 +442,15 @@ impl Shell {
 
     /// The posts without a day: beside the grid in a wide pane, under it in
     /// a narrow one. A chip dropped here loses its day.
-    fn render_undated(&self, key: (u32, u32), wide: bool, cx: &mut Context<Self>) -> AnyElement {
+    fn render_undated(&self, key: (u32, u32), wide: bool, campaign: Option<&str>, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme();
         let (muted, border) = (theme.muted_foreground, theme.border);
-        let undated = app_core::posts::undated(&self.posts.entries);
+        let undated = app_core::posts::undated(
+            self.posts
+                .entries
+                .iter()
+                .filter(|entry| post_flow::in_campaign(&entry.post, campaign)),
+        );
         let heading = h_flex()
             .flex_none()
             .gap_2()

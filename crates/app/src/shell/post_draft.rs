@@ -19,6 +19,7 @@ use gpui_kit::*;
 use super::Shell;
 use super::posts::{DraftPane, status_colour};
 use crate::commands::Command;
+use crate::post_flow;
 use crate::post_plan;
 use crate::ui;
 
@@ -120,6 +121,17 @@ impl Shell {
             .open
             .as_ref()
             .and_then(|open| open.doc.read(cx).rel().map(str::to_string));
+        let filter = self.campaign_filter(
+            SharedString::from(format!("post-campaign-filter-{}-{}", key.0, key.1)),
+            state.campaign.as_deref(),
+            move |shell: &mut Shell, campaign, cx: &mut Context<Shell>| {
+                if let Some(state) = shell.posts.drafts.get_mut(&key) {
+                    state.campaign = campaign;
+                    cx.notify();
+                }
+            },
+            cx,
+        );
         let header = h_flex()
             .flex_none()
             .gap_2()
@@ -128,6 +140,7 @@ impl Shell {
             .pt(px(ui::POST_PADDING))
             .pb(px(ui::POST_GAP))
             .child(div().flex_1().min_w_0().child(Input::new(&state.search).small().cleanable(true)))
+            .children(filter)
             .child(new_draft_button(key, true, cx));
         let today = post_plan::today();
         let rows: AnyElement = if !self.posts.listed {
@@ -144,7 +157,9 @@ impl Shell {
                 .child(div().text_xs().child("A new draft is saved in the posts folder once it has a title or a text."))
                 .into_any_element()
         } else {
-            let found = post_plan::search(&self.posts.entries, &query);
+            let mut found = post_plan::search(&self.posts.entries, &query);
+            let campaign = state.campaign.as_deref();
+            found.retain(|at| post_flow::in_campaign(&self.posts.entries[*at].post, campaign));
             if found.is_empty() {
                 list_note("No post matches.", cx)
             } else {

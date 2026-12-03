@@ -158,6 +158,7 @@ impl Shell {
             rail_views: self.rail_views,
             sections_fill: self.sections_fill,
             developer_mode: self.developer_mode,
+            posts_need_approval: self.posts.need_approval,
             theme: self.theme,
             file_tree_visible: self.file_tree_visible,
             file_tree_width: self.file_tree_width(cx),

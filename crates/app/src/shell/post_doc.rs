@@ -13,7 +13,10 @@
 //! after it.
 //!
 //! Nothing here posts: Copy puts a platform's text on the clipboard for the
-//! user to paste into the platform by hand.
+//! user to paste into the platform by hand, and Open shows the platform's
+//! own page for writing a post (`flow`), where the user presses Post.
+
+mod flow;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -33,7 +36,9 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
+use super::asset_library::Library;
 use crate::note_io::{Format, LoadError, Loaded, NoteId, NotePath, NoteWriter, OnDisk, Saved};
+use crate::post_flow::PostFacts;
 use crate::post_plan::{self, platforms};
 use crate::social::{self, Site};
 use crate::{tree_model, ui};
@@ -74,6 +79,26 @@ pub(super) enum PostEvent {
     Trouble(&'static str),
     /// A text was put on the clipboard: what it is for.
     Copied(String),
+    /// Something was done that the status bar says.
+    Note(String),
+    /// Something could not be done; the post itself is unharmed.
+    Failed(String),
+    /// Open a platform's page for writing a post, in its SNS column or a
+    /// Browser tab; `copy` goes on the clipboard (the text did not fit in
+    /// the address).
+    Open {
+        platform: &'static str,
+        url: String,
+        copy: Option<String>,
+    },
+    /// Open each platform's page in a Browser tab of its own; the first
+    /// platform's text goes on the clipboard.
+    OpenAll {
+        pages: Vec<(&'static str, String)>,
+        copy: Option<(&'static str, String)>,
+    },
+    /// A new draft of the post was made at this path (Plan again).
+    Planned(String),
 }
 
 impl EventEmitter<PostEvent> for PostDoc {}
@@ -109,8 +134,19 @@ pub(super) struct PostDoc {
     trouble: Option<Trouble>,
     save_error: Option<String>,
     save_timer: Option<Task<()>>,
+    /// A post's way out (`flow`): what the folder and the settings say, the
+    /// campaign field, the replies, the files, the open helpers.
+    way: flow::Way,
     _watch: Task<()>,
     _subscriptions: Vec<Subscription>,
+}
+
+/// What a Post Draft pane hands a post it opens: the shared thumbnails and
+/// what the folder says.
+#[derive(Clone)]
+pub(super) struct Shared {
+    pub(super) library: Entity<Library>,
+    pub(super) facts: Rc<PostFacts>,
 }
 
 impl PostDoc {
@@ -119,10 +155,11 @@ impl PostDoc {
         root: PathBuf,
         rel: String,
         writer: Rc<NoteWriter>,
+        shared: Shared,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let mut doc = Self::new(root, Some(rel), writer, Post::default(), window, cx);
+        let mut doc = Self::new(root, Some(rel), writer, Post::default(), shared, window, cx);
         doc.reload(window, cx);
         doc
     }
@@ -133,6 +170,7 @@ impl PostDoc {
         root: PathBuf,
         writer: Rc<NoteWriter>,
         date: Option<Day>,
+        shared: Shared,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -140,7 +178,7 @@ impl PostDoc {
             date,
             ..Post::default()
         };
-        let mut doc = Self::new(root, None, writer, post, window, cx);
+        let mut doc = Self::new(root, None, writer, post, shared, window, cx);
         doc.load = LoadState::Ready;
         doc.fill_fields(window, cx);
         doc
@@ -151,10 +189,12 @@ impl PostDoc {
         rel: Option<String>,
         writer: Rc<NoteWriter>,
         post: Post,
+        shared: Shared,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let id = NoteId::next();
+        let (way, way_subscription) = flow::Way::new(shared, window, cx);
         let title = cx.new(|cx| InputState::new(window, cx).placeholder("Title"));
         let base = cx.new(|cx| {
             TextareaState::new(window, cx).placeholder("Write the post once here; fit it to each platform in its tab.")
@@ -185,6 +225,7 @@ impl PostDoc {
                     doc.edited(cx);
                 }
             }),
+            way_subscription,
         ];
         // Looks at the file now and then: a post without unsaved changes
         // follows a change made elsewhere; one with unsaved changes says so.
@@ -230,6 +271,7 @@ impl PostDoc {
             trouble: None,
             save_error: None,
             save_timer: None,
+            way,
             _watch: watch,
             _subscriptions: subscriptions,
         }
@@ -305,6 +347,7 @@ impl PostDoc {
         self.save_error = None;
         self.save_timer = None;
         self.fill_fields(window, cx);
+        self.refresh_files(cx);
         cx.emit(PostEvent::Changed);
         cx.notify();
     }
@@ -324,6 +367,7 @@ impl PostDoc {
                 editor.update(cx, |editor, cx| editor.set_value(text.to_string(), window, cx));
             }
         }
+        self.fill_way(window, cx);
     }
 
     /// The editor of `platform`'s own text, made the first time.
@@ -537,6 +581,10 @@ impl PostDoc {
         if self.post.status != status {
             self.post.status = status;
             self.edited(cx);
+            // Ready: what to look at first, in the status bar.
+            if status == PostStatus::Ready {
+                self.say_findings(cx);
+            }
         }
     }
 
@@ -673,10 +721,15 @@ impl PostDoc {
             .into_any_element()
     }
 
-    /// The four statuses, the chosen one filled quietly (on, not orange:
-    /// design.md section 5).
+    /// The statuses, the chosen one filled quietly (on, not orange:
+    /// design.md section 5). Scheduled is set by posting through a service,
+    /// so it shows only while a post has it.
     fn render_statuses(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        h_flex().flex_none().gap_1().children(PostStatus::ALL.map(|status| {
+        let current = self.post.status;
+        let shown = PostStatus::ALL
+            .into_iter()
+            .filter(move |status| *status != PostStatus::Scheduled || current == PostStatus::Scheduled);
+        h_flex().flex_none().flex_wrap().gap_1().children(shown.map(|status| {
             Button::new(SharedString::from(format!("post-status-{}", status.id())))
                 .ghost()
                 .xsmall()
@@ -874,10 +927,20 @@ impl PostDoc {
                 .tooltip(format!("{} posts the base text again", site.name))
                 .on_click(cx.listener(move |doc, _, _, cx| doc.use_base(id, cx)))
         });
-        let copy_tip = match site {
-            Some(site) => format!("Copy the {} text, to paste into {} by hand", site.name, site.name),
-            None => "Copy the base text".to_string(),
-        };
+        // A platform's tab has its own row of what to do (`flow`); the base
+        // text's has these two.
+        let base_buttons = site.is_none().then(|| {
+            [
+                Button::new("post-copy")
+                    .outline()
+                    .xsmall()
+                    .icon(Icon::default().path("icons/copy.svg"))
+                    .label("Copy")
+                    .tooltip("Copy the base text")
+                    .on_click(cx.listener(|doc, _, _, cx| doc.copy(cx))),
+                self.mark_posted_button(cx),
+            ]
+        });
         h_flex()
             .flex_none()
             .flex_wrap()
@@ -885,27 +948,22 @@ impl PostDoc {
             .items_center()
             .child(counts)
             .children(own)
-            .child(
-                Button::new("post-copy")
-                    .outline()
-                    .xsmall()
-                    .icon(Icon::default().path("icons/copy.svg"))
-                    .label("Copy")
-                    .tooltip(copy_tip)
-                    .on_click(cx.listener(|doc, _, _, cx| doc.copy(cx))),
-            )
-            .child(
-                Button::new("post-mark-posted")
-                    .outline()
-                    .xsmall()
-                    .icon(Icon::default().path("icons/check.svg"))
-                    .label("Mark as posted")
-                    .disabled(self.post.status == PostStatus::Posted && self.post.date.is_some())
-                    .on_click(cx.listener(|doc, _, window, cx| doc.mark_posted(window, cx))),
-            )
+            .children(base_buttons.into_iter().flatten())
     }
 
-    fn render_editor(&self, cx: &mut Context<Self>) -> AnyElement {
+    /// Mark as posted: asks first when posts need a yes and this one has
+    /// none.
+    fn mark_posted_button(&self, cx: &mut Context<Self>) -> Button {
+        Button::new("post-mark-posted")
+            .outline()
+            .xsmall()
+            .icon(Icon::default().path("icons/check.svg"))
+            .label("Mark as posted")
+            .disabled(self.post.status == PostStatus::Posted && self.post.date.is_some())
+            .on_click(cx.listener(|doc, _, window, cx| doc.mark_posted_asking(window, cx)))
+    }
+
+    fn render_editor(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let fields = h_flex()
             .flex_none()
             .flex_wrap()
@@ -919,7 +977,8 @@ impl PostDoc {
                         .cleanable(true)
                         .placeholder("No date"),
                 ),
-            );
+            )
+            .child(self.render_campaign(cx));
         // A low pane scrolls the fields and the text instead of cutting off
         // the counts and the buttons under them (design.md section 6).
         v_flex()
@@ -945,18 +1004,20 @@ impl PostDoc {
                     .child(self.render_text(cx)),
             )
             .child(self.render_footer(cx))
+            .children(self.render_below_text(cx))
+            .children(self.render_way_out(window, cx))
             .into_any_element()
     }
 }
 
 impl Render for PostDoc {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let muted = cx.theme().muted_foreground;
         let danger = cx.theme().danger;
         let body = match &self.load {
             LoadState::Loading => self.render_message("Loading...", cx),
             LoadState::Failed(reason) => self.render_message(reason.clone(), cx),
-            LoadState::Ready => self.render_editor(cx),
+            LoadState::Ready => self.render_editor(window, cx),
         };
         let trouble = self.trouble.map(|trouble| self.render_trouble(trouble, cx).into_any_element());
         let error = self.save_error.clone().map(|reason| {

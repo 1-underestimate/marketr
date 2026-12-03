@@ -41,6 +41,7 @@ struct Values {
     nav_expanded: bool,
     rail_views: bool,
     developer_mode: bool,
+    posts_need_approval: bool,
 }
 
 impl Render for SettingsView {
@@ -56,6 +57,7 @@ impl Render for SettingsView {
                 nav_expanded: shell.nav.is_expanded(),
                 rail_views: shell.rail_views,
                 developer_mode: shell.developer_mode,
+                posts_need_approval: shell.posts.need_approval,
             }
         };
         let weak = self.shell.clone();
@@ -136,6 +138,18 @@ impl Render for SettingsView {
                         cx,
                     ),
                 ],
+                cx,
+            ))
+            .child(group(
+                "Posts",
+                vec![row(
+                    "Posts need approval before they go out",
+                    "Mark as posted and Open all ask first unless the post is Ready.",
+                    switch("settings-posts-approval", "Posts need approval before they go out", values.posts_need_approval)
+                        .on_click(on_shell(|shell, on, _, cx| shell.set_posts_need_approval(on, cx)))
+                        .into_any_element(),
+                    cx,
+                )],
                 cx,
             ))
             .child(group(
