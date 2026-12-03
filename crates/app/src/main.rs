@@ -5,6 +5,7 @@ mod applog;
 mod assets;
 mod board_cards;
 mod board_io;
+mod board_outline;
 mod board_tools;
 mod board_viewport;
 mod branding;

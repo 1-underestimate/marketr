@@ -3,6 +3,7 @@
 //! or dragged over it: it is a view of its own that GPUI replays from the
 //! last frame until it is told about a change.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -13,8 +14,9 @@ use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::*;
 
 use crate::board_cards::Face;
+use crate::board_outline::{self, Outline, Outlines};
 use crate::board_tools::{Handle, Handles, Transform};
-use crate::board_viewport::{Viewport, screen_line};
+use crate::board_viewport::Viewport;
 use crate::ui;
 
 /// The finished items in view.
@@ -30,6 +32,9 @@ impl Render for Backdrop {
         canvas(
             |_, _, _| (),
             move |bounds, _, window, cx| {
+                // The strokes not drawn this time nor the next let go of
+                // their outlines.
+                look.outlines.borrow_mut().turn();
                 paint_grid(bounds, &view, window, cx);
                 for item in &items {
                     paint_item(item, (0., 0.), &look, bounds, &view, window, cx);
@@ -41,11 +46,13 @@ impl Render for Backdrop {
 }
 
 /// What drawing items needs besides them: the folder their files are in,
-/// and what the note of each card shows, by its path.
+/// what the note of each card shows, by its path, and the outlines of the
+/// strokes drawn lately.
 #[derive(Clone, Default)]
 pub(super) struct Look {
     pub(super) root: Option<PathBuf>,
     pub(super) faces: Rc<HashMap<String, Face>>,
+    pub(super) outlines: Rc<RefCell<Outlines>>,
 }
 
 /// The sizes of a board's texts, measured when they change.
@@ -147,6 +154,13 @@ pub(super) fn paint_item(
     cx: &mut App,
 ) {
     match &item.shape {
+        Shape::Stroke(stroke) => {
+            let color = ui::board_colour(stroke.color(), cx);
+            let mut outlines = look.outlines.borrow_mut();
+            if let Some(outline) = outlines.get(item.id, stroke, view.zoom(), ui::BOARD_LINE_STEP) {
+                paint_covered(outline, color, by, bounds, view, window);
+            }
+        }
         Shape::Text(text) => paint_text(text, by, bounds, view, window, cx),
         Shape::Image(picture) => paint_picture(picture, by, look, bounds, view, window, cx),
         Shape::Card(card) => paint_card(card, by, look, bounds, view, window, cx),
@@ -381,7 +395,9 @@ fn paint_line(
 }
 
 /// Draws a stroke as one smooth line with round ends; a dot as a disc.
-pub(super) fn paint_stroke(
+/// Outlined anew: for the line being drawn. A stroke on the board keeps its
+/// outline (`paint_item`).
+fn paint_stroke(
     stroke: &Stroke,
     by: (f32, f32),
     bounds: Bounds<Pixels>,
@@ -389,30 +405,56 @@ pub(super) fn paint_stroke(
     window: &mut Window,
     cx: &App,
 ) {
-    let color = ui::board_colour(stroke.color(), cx);
-    let width = stroke.width() * view.zoom();
-    let moved = stroke.points().iter().map(|p| p.moved(by.0, by.1));
-    let line = screen_line(moved, view, ui::BOARD_LINE_STEP);
-    if let [dot] = line[..] {
-        let corner = in_window(dot.moved(-width / 2., -width / 2.), bounds);
-        let disc = Bounds::new(corner, gpui_kit::size(px(width), px(width)));
-        window.paint_quad(fill(disc, color).corner_radii(px(width / 2.)));
-        return;
+    let band = board_outline::band(view.zoom());
+    if let Some(outline) = board_outline::outline(stroke, band, ui::BOARD_LINE_STEP) {
+        paint_covered(&outline, ui::board_colour(stroke.color(), cx), by, bounds, view, window);
     }
-    let mut path = line_builder(width);
-    let at = |p: Pos| in_window(p, bounds);
-    path.move_to(at(line[0]));
-    // Curves from middle to middle, bent by the points between.
-    for pair in line[1..].windows(2) {
-        let middle = Pos::new((pair[0].x + pair[1].x) / 2., (pair[0].y + pair[1].y) / 2.);
-        path.curve_to(at(middle), at(pair[0]));
-    }
-    if let Some(last) = line.last() {
-        path.line_to(at(*last));
-    }
-    if let Ok(path) = path.build() {
+}
+
+/// Fills a stroke's outline, scaled from its band to the view's zoom and
+/// moved by `by` board units.
+fn paint_covered(
+    outline: &Outline,
+    color: Hsla,
+    by: (f32, f32),
+    bounds: Bounds<Pixels>,
+    view: &Viewport,
+    window: &mut Window,
+) {
+    let scale = view.zoom() / outline.band;
+    let origin = in_window(view.to_screen(outline.origin.moved(by.0, by.1)), bounds);
+    let at = |p: Pos| point(origin.x + px(p.x * scale), origin.y + px(p.y * scale));
+    let steps = match &outline.shape {
+        board_outline::Shape::Dot(width) => {
+            let width = width * scale;
+            let corner = point(origin.x - px(width / 2.), origin.y - px(width / 2.));
+            let disc = Bounds::new(corner, gpui_kit::size(px(width), px(width)));
+            window.paint_quad(fill(disc, color).corner_radii(px(width / 2.)));
+            return;
+        }
+        board_outline::Shape::Steps(steps) => steps,
+    };
+    if let Some(path) = covered_path(steps, at) {
         window.paint_path(path, color);
     }
+}
+
+/// The path that fills an outline, its places put `at` the window.
+fn covered_path(steps: &[board_outline::Step], at: impl Fn(Pos) -> Point<Pixels>) -> Option<Path> {
+    // Where the outline goes round itself, as a line crossing itself does,
+    // it stays filled.
+    let rule = FillOptions { fill_rule: FillRule::NonZero };
+    let mut path = PathBuilder::fill().with_style(PathStyle::Fill(rule));
+    for step in steps {
+        match *step {
+            board_outline::Step::Move(to) => path.move_to(at(to)),
+            board_outline::Step::Line(to) => path.line_to(at(to)),
+            board_outline::Step::Quad(control, to) => path.curve_to(at(to), at(control)),
+            board_outline::Step::Cubic(a, b, to) => path.cubic_bezier_to(at(to), at(a), at(b)),
+            board_outline::Step::Close => path.close(),
+        }
+    }
+    path.build().ok()
 }
 
 fn paint_text(
@@ -507,5 +549,114 @@ pub(super) fn paint_handles(
         );
         let radius = if matches!(handle, Handle::End { .. }) { px(half) } else { px(ui::BOARD_HANDLE_RADIUS) };
         window.paint_quad(quad(square, radius, face, px(ui::BOARD_HANDLE_BORDER), ring, BorderStyle::Solid));
+    }
+}
+
+/// How long drawing 500 strokes takes per frame, the old way and with kept
+/// outlines. Not run with the others; to see the numbers:
+/// `cargo test -p app time_500_strokes -- --ignored --nocapture`
+#[cfg(test)]
+mod timing {
+    use super::*;
+    use app_core::boards::Color;
+    use std::time::Instant;
+
+    /// 500 lines drawn by hand, as a pen records them: 80 places 3 apart,
+    /// bending a little, 4 wide, spread over 2000 by 1200.
+    fn strokes() -> Vec<Stroke> {
+        let mut seed = 7u64;
+        let mut next = move || {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (seed >> 33) as f32 / (1u64 << 31) as f32
+        };
+        (0..500)
+            .map(|_| {
+                let (mut x, mut y) = (next() * 2000., next() * 1200.);
+                let mut angle = next() * 6.28;
+                let points = (0..80)
+                    .map(|_| {
+                        angle += (next() - 0.5) * 0.3;
+                        x += angle.cos() * 3.;
+                        y += angle.sin() * 3.;
+                        Pos::new(x, y)
+                    })
+                    .collect();
+                Stroke::new(points, Color::Ink, 4.).unwrap()
+            })
+            .collect()
+    }
+
+    /// The old way: GPUI outlines the line on every frame.
+    fn gpui_path(stroke: &Stroke, view: &Viewport, bounds: Bounds<Pixels>) -> Path {
+        let line = crate::board_outline::thinned(
+            stroke.points().iter().map(|p| view.to_screen(*p)),
+            ui::BOARD_LINE_STEP,
+        );
+        let mut path = line_builder(stroke.width() * view.zoom());
+        let at = |p: Pos| in_window(p, bounds);
+        path.move_to(at(line[0]));
+        for pair in line[1..].windows(2) {
+            let middle = Pos::new((pair[0].x + pair[1].x) / 2., (pair[0].y + pair[1].y) / 2.);
+            path.curve_to(at(middle), at(pair[0]));
+        }
+        path.line_to(at(*line.last().unwrap()));
+        path.build().unwrap()
+    }
+
+    fn placed(outline: &Outline, view: &Viewport, bounds: Bounds<Pixels>) -> Path {
+        let scale = view.zoom() / outline.band;
+        let origin = in_window(view.to_screen(outline.origin), bounds);
+        let at = |p: Pos| point(origin.x + px(p.x * scale), origin.y + px(p.y * scale));
+        let board_outline::Shape::Steps(steps) = &outline.shape else {
+            panic!("not a line");
+        };
+        covered_path(steps, at).unwrap()
+    }
+
+    #[::core::prelude::v1::test]
+    #[ignore]
+    fn time_500_strokes() {
+        let strokes = strokes();
+        let bounds = Bounds::new(point(px(0.), px(0.)), gpui_kit::size(px(1200.), px(800.)));
+        let rounds = 20;
+        for zoom in [0.55f32, 1.] {
+            let mut view = Viewport::default();
+            view.zoom_to(zoom, Pos::new(0., 0.));
+            let mut outlines = Outlines::default();
+            let (mut old, mut fresh, mut kept, mut bins) = (0f64, 0f64, 0f64, 0f64);
+            for round in 0..rounds {
+                // Each frame the view has panned a little.
+                view.pan(3., 2.);
+                outlines.turn();
+                for (id, stroke) in strokes.iter().enumerate() {
+                    let t = Instant::now();
+                    std::hint::black_box(gpui_path(stroke, &view, bounds));
+                    old += t.elapsed().as_secs_f64();
+                    let t = Instant::now();
+                    let band = board_outline::band(zoom);
+                    let made = board_outline::outline(stroke, band, ui::BOARD_LINE_STEP).unwrap();
+                    std::hint::black_box(placed(&made, &view, bounds));
+                    fresh += t.elapsed().as_secs_f64();
+                    let t = Instant::now();
+                    let outline = outlines.get(id as u64, stroke, zoom, ui::BOARD_LINE_STEP).unwrap();
+                    let path = placed(outline, &view, bounds);
+                    // The first round outlines; the rest only place.
+                    if round > 0 {
+                        kept += t.elapsed().as_secs_f64();
+                    }
+                    let t = Instant::now();
+                    std::hint::black_box(PaintedPath::new(path, 1.5, ContentMask { bounds }, black().into()));
+                    bins += t.elapsed().as_secs_f64();
+                }
+            }
+            let ms = |s: f64, n: usize| s * 1000. / n as f64;
+            eprintln!(
+                "zoom {zoom}: outlined by GPUI {:.2} ms, outlined here {:.2} ms, kept and placed {:.2} ms, binned {:.2} ms (per frame)",
+                ms(old, rounds),
+                ms(fresh, rounds),
+                ms(kept, rounds - 1),
+                ms(bins, rounds),
+            );
+        }
     }
 }

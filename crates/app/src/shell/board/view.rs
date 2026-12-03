@@ -193,7 +193,7 @@ impl BoardView {
         ];
         let look = Look {
             root: Some(doc.read(cx).root().to_path_buf()),
-            faces: Rc::default(),
+            ..Look::default()
         };
         let mut view = Self {
             doc,

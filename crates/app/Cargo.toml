@@ -24,6 +24,10 @@ futures = "0.3.34"
 # The user's UTC offset when a page is clipped, so a clip is dated by the
 # local clock. Already in the graph through GPUI; MIT OR Apache-2.0.
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
+# A board's strokes are outlined once and moved as the view pans. GPUI
+# outlines its own strokes with it, so it is already in the graph;
+# BSD-3-Clause.
+tiny-skia-path = "0.11.4"
 
 [target.'cfg(windows)'.dependencies]
 # The embedded browser (WebView2) of Browser panes; this workspace.

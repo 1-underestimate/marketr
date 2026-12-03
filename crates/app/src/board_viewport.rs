@@ -89,23 +89,6 @@ impl Viewport {
     }
 }
 
-/// The points of a line on the screen, without those that would not show:
-/// each is at least `step` pixels from the one before. The last one stays.
-pub fn screen_line(points: impl IntoIterator<Item = Pos>, view: &Viewport, step: f32) -> Vec<Pos> {
-    let mut line: Vec<Pos> = Vec::new();
-    let mut end = None;
-    for point in points {
-        let at = view.to_screen(point);
-        end = Some(at);
-        if line.last().is_none_or(|last| last.distance(at) >= step) {
-            line.push(at);
-            end = None;
-        }
-    }
-    line.extend(end);
-    line
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -181,18 +164,5 @@ mod tests {
         assert_eq!(Viewport::fit(&huge, size, 40.).zoom(), MIN_ZOOM);
         // A view too small for its margins still gives a zoom.
         assert_eq!(Viewport::fit(&huge, (10., 10.), 40.).zoom(), MIN_ZOOM);
-    }
-
-    #[test]
-    fn a_line_on_the_screen_drops_what_does_not_show() {
-        let mut view = Viewport::default();
-        let points: Vec<Pos> = (0..=100).map(|x| p(x as f32, 0.)).collect();
-        assert_eq!(screen_line(points.clone(), &view, 1.).len(), 101);
-        view.zoom_to(0.1, p(0., 0.));
-        let line = screen_line(points, &view, 1.);
-        assert!((10..=12).contains(&line.len()), "{}", line.len());
-        assert!(near(line[0], p(0., 0.)) && near(line[line.len() - 1], p(10., 0.)));
-        // A dot is one point.
-        assert_eq!(screen_line([p(3., 4.)], &view, 1.).len(), 1);
     }
 }
