@@ -288,3 +288,9 @@
 - `docs/map/briefs/results.md` を書いた。数字は投稿のファイルの最後の `## Results` の表に置く（`features.md` の設計どおり）。決めたこと: `date` と `platform` 以外の列は全部数字の列として保つ／読めない行は消さず、書き換えず、数だけ伝える／行を足すときは 1 行足すだけで、ほかは 1 バイトも変えない／表が読めないときは書かない／CSV は BOM 付き UTF-8 で、`=` `+` `-` `@` で始まるセルは式として動かないようにする／各媒体の CSV の読み込みは別の指示書にする。
 - 取り込み待ちの 4 本を、本線に対して `git merge-tree` で試した（何も変えていない）。`extract`、`post-flow`、単独の `publish` は文字の上ではぶつからない。`convert` は 6 ファイル、`post-flow` のあとの `publish` は 4 ファイル。表は `docs/map/lanes.md` の 2 節。
 - 取り込み（ビルドとテストが要るもの）は始めなかった。空きメモリが 1 GB で、持ち主が PC を使っている。
+- ライセンスを決めた（2026-12-04、ユーザー決定）: ソースコードは MIT OR Apache-2.0。著作権表示は「The Marktr Authors」（個人の名前を出さない書き方。製品名が変わったら直す）。ルートに `LICENSE-MIT` と `LICENSE-APACHE` を置き、`Cargo.toml` に書いた。v0.3.44-beta。
+  - 貢献も、断りが無ければ同じ 2 つのライセンスで受け取る（README の License の節。Rust のプロジェクトの慣習の文。司令塔が足した）。
+  - 依存 920 個のライセンスを `cargo metadata` で見た: ほとんどが MIT、Apache-2.0、BSD、ISC、Zlib、CC0、Unicode。MPL-2.0 が 7 個（cbindgen、cssparser と cssparser-macros、dtoa-short、dwrote、option-ext、selectors。どれも改変せずに使う）。GPL、AGPL、LGPL しか選べないものは無い。アイコンは Lucide（ISC）、SNS のマークは Simple Icons（CC0）。
+  - まだしていないこと: 配布物を出すときに付ける、第三者のライセンスの一覧。リポジトリの公開（いまも非公開）。
+- ドキュメントは英語を主にした（2026-12-04、ユーザー指示: 英語版にしといて）。英語になったのは `docs/README.md`、`docs/guide/`、`docs/architecture.md`、`CONTRIBUTING.md`、README の「ここが作業場所」より上。日本語版は消さずに、隣に `*.ja.md` として残した（司令塔の判断）。**ガイドを直すときは、英語（`usage.md` など）と日本語（`usage.ja.md` など）の両方を直す。**
+  - README の「ここが作業場所」から下（「今の状態」など）は日本語のまま。取り込みのたびに書き足す場所なので、動かしていない。`docs/map/`、`memory/`、`CLAUDE.md` も日本語のまま。
