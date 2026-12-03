@@ -737,8 +737,9 @@ impl Shell {
             })
             .collect();
         self.split_states.retain(|key, _| live.contains(key));
-        // What was measured in panes that are gone.
-        let panes = pane_keys(&self.sections);
+        // What was measured in panes that are gone. `known_panes` is this
+        // frame's set (`note_new_panes` ran first): no new set per frame.
+        let panes = &self.known_panes;
         self.social_room.retain(|key, _| panes.contains(key));
         self.chooser_columns.retain(|key, _| panes.contains(key));
 
