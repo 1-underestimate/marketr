@@ -21,6 +21,8 @@ use crate::ui;
 /// What the dialog shows: the shell's settings, read at each redraw.
 pub(super) struct SettingsView {
     shell: WeakEntity<Shell>,
+    /// The Posting group (`publish_view`), made at the first draw.
+    posting: Option<Entity<super::publish_view::PostingSettings>>,
     _observe: Subscription,
 }
 
@@ -28,6 +30,7 @@ impl SettingsView {
     fn new(shell: &Entity<Shell>, cx: &mut Context<Self>) -> Self {
         Self {
             shell: shell.downgrade(),
+            posting: None,
             // A switch flipped here changes the shell; this redraws with it.
             _observe: cx.observe(shell, |_, _, cx| cx.notify()),
         }
@@ -44,10 +47,14 @@ struct Values {
 }
 
 impl Render for SettingsView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let Some(shell) = self.shell.upgrade() else {
             return div().into_any_element();
         };
+        let posting = self
+            .posting
+            .get_or_insert_with(|| cx.new(|cx| super::publish_view::PostingSettings::new(window, cx)))
+            .clone();
         let values = {
             let shell = shell.read(cx);
             Values {
@@ -138,6 +145,7 @@ impl Render for SettingsView {
                 ],
                 cx,
             ))
+            .child(group("Posting", vec![posting.into_any_element()], cx))
             .child(group(
                 "Developer",
                 vec![row(
@@ -165,7 +173,7 @@ impl Render for SettingsView {
 }
 
 /// A group of rows under its name.
-fn group(name: &'static str, rows: Vec<AnyElement>, cx: &App) -> Div {
+pub(super) fn group(name: &'static str, rows: Vec<AnyElement>, cx: &App) -> Div {
     v_flex()
         .gap(px(ui::SETTINGS_ROW_GAP))
         .child(
@@ -180,7 +188,7 @@ fn group(name: &'static str, rows: Vec<AnyElement>, cx: &App) -> Div {
 
 /// One setting: its name and what it does at the left, its control at the
 /// right.
-fn row(name: &'static str, does: &'static str, control: AnyElement, cx: &App) -> AnyElement {
+pub(super) fn row(name: &'static str, does: &'static str, control: AnyElement, cx: &App) -> AnyElement {
     h_flex()
         .w_full()
         .gap(px(ui::SETTINGS_CONTROL_GAP))

@@ -375,6 +375,16 @@ impl Shell {
                     .text_ellipsis()
                     .child(post_plan::display_title(entry)),
             )
+            // Scheduled in Postiz: a small clock.
+            .when(entry.post.status == app_core::posts::PostStatus::Scheduled, |chip| {
+                chip.child(
+                    Icon::default()
+                        .path("icons/clock.svg")
+                        .size(px(ui::PUBLISH_CLOCK_SIZE))
+                        .flex_none()
+                        .text_color(fg),
+                )
+            })
             .children(marks)
             .into_any_element()
     }

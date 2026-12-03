@@ -557,6 +557,24 @@ pub const CALENDAR_CHIP_MARKS_MIN_WIDTH: f32 = 110.;
 pub const CALENDAR_MAX_DOTS: usize = 3;
 pub const CALENDAR_DOT: f32 = 10.;
 
+// Posting through Postiz: the row of a Post Draft, the Posting group of
+// Settings, the schedule form and the clock on a scheduled post's chip.
+/// Between the parts of the row and its channels.
+pub const PUBLISH_GAP: f32 = 6.;
+/// Inside the row's frame.
+pub const PUBLISH_PADDING: f32 = 8.;
+/// The clock on the chip of a scheduled post.
+pub const PUBLISH_CLOCK_SIZE: f32 = 11.;
+/// The address and key fields in Settings.
+pub const PUBLISH_FIELD_WIDTH: f32 = 250.;
+/// Tallest the list of channels found in Settings gets; more scrolls.
+pub const PUBLISH_FOUND_MAX_HEIGHT: f32 = 132.;
+/// The schedule form, and its time field.
+pub const PUBLISH_FORM_WIDTH: f32 = 360.;
+pub const PUBLISH_TIME_WIDTH: f32 = 88.;
+/// Tallest the confirmation's list of channels gets; more scrolls.
+pub const PUBLISH_CONFIRM_MAX_HEIGHT: f32 = 260.;
+
 // The mark on a view that is still a sketch: a pill right of its title.
 /// Between the title and the mark.
 pub const SKETCH_MARK_GAP: f32 = 8.;

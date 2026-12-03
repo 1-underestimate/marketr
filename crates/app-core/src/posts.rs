@@ -30,6 +30,7 @@
 //! the way each platform does.
 
 pub mod count;
+pub mod sent;
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashSet};
@@ -294,14 +295,17 @@ pub enum PostStatus {
     #[default]
     Draft,
     Ready,
+    /// Handed to a scheduling service (Postiz) to go out at a set time.
+    Scheduled,
     Posted,
 }
 
 impl PostStatus {
-    pub const ALL: [PostStatus; 4] = [
+    pub const ALL: [PostStatus; 5] = [
         PostStatus::Idea,
         PostStatus::Draft,
         PostStatus::Ready,
+        PostStatus::Scheduled,
         PostStatus::Posted,
     ];
 
@@ -311,6 +315,7 @@ impl PostStatus {
             PostStatus::Idea => "idea",
             PostStatus::Draft => "draft",
             PostStatus::Ready => "ready",
+            PostStatus::Scheduled => "scheduled",
             PostStatus::Posted => "posted",
         }
     }
@@ -321,6 +326,7 @@ impl PostStatus {
             PostStatus::Idea => "Idea",
             PostStatus::Draft => "Draft",
             PostStatus::Ready => "Ready",
+            PostStatus::Scheduled => "Scheduled",
             PostStatus::Posted => "Posted",
         }
     }

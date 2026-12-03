@@ -370,6 +370,10 @@ impl Shell {
     /// only its `date` line is rewritten (a file that is no longer a post,
     /// or that changes between the read and the write, is left alone).
     pub(super) fn move_post(&mut self, rel: &str, day: Option<Day>, window: &mut Window, cx: &mut Context<Self>) {
+        // A post scheduled in Postiz moves there too, or not at all.
+        if self.postiz_move(rel, day, window, cx) {
+            return;
+        }
         let open = self.posts.drafts.values().find_map(|pane| {
             let open = pane.open.as_ref()?;
             (open.doc.read(cx).rel() == Some(rel)).then(|| open.doc.clone())
@@ -498,6 +502,7 @@ pub(super) fn status_colour(status: app_core::posts::PostStatus, cx: &App) -> Hs
         PostStatus::Idea => theme.muted_foreground,
         PostStatus::Draft => theme.warning,
         PostStatus::Ready => theme.info,
+        PostStatus::Scheduled => theme.cyan,
         PostStatus::Posted => theme.success,
     }
 }

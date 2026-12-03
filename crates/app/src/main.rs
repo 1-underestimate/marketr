@@ -21,6 +21,7 @@ mod note_view;
 mod panes;
 mod persist;
 mod post_plan;
+mod publish;
 mod sections;
 mod shell;
 mod social;

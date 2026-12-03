@@ -189,7 +189,7 @@ fn a_changed_key_is_rewritten_in_its_place() {
 
 #[test]
 fn a_status_or_date_this_version_can_not_read_is_kept_until_set() {
-    let text = "---\ntype: post\nstatus: scheduled\ndate: someday\n---\nBody\n";
+    let text = "---\ntype: post\nstatus: archived\ndate: someday\n---\nBody\n";
     let post = parse(text).post().clone();
     assert_eq!((post.status, post.date), (PostStatus::Draft, None));
     // Another edit leaves them as they are.
