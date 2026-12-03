@@ -47,6 +47,18 @@
 4. **`post-flow`**: `publish` と同じファイルを触るので、必ず先に。`app-core/src/posts.rs` に状態 `review` と `scheduled`、`campaign` / `assets` / `from`、`### Reply`、`## Review`。設定に「Posts need approval before they go out」。取り込みの画面確認では、作業役が見ていない 3 つ（Open all、承認の確認ダイアログ、SNS の列で開く経路）を見る。
 5. **`publish`**: `post-flow` のあと。重なる所: `posts.rs` の `Scheduled`（両方が足した。1 つにする）、`shell/post_doc.rs`、`shell/posts.rs`、`shell/calendar.rs`、`shell/settings.rs`、`shell/mod.rs`、`ui.rs`。`windows-sys` は `convert` の分と機能（features）の和を取る。`overlays.rs` に `confirm_with`、`open_form`、`close_form` が増える。キーは Windows の資格情報にだけ置く: 差分に、キーをファイル・ログ・エラー文へ書く経路が無いことを確かめる。**本物の Postiz では誰も確かめていない**ので、README には「まだ本物で確かめていない」と書き、持ち主に最初の手順（接続のテスト → 遠い日時に 1 チャンネルだけ予約 → Refresh → Unschedule → そのあと Post now）を渡す。
 
+**試しのマージの結果**（2026-12-04、v0.3.42 の本線に対して `git merge-tree` で見ただけ。ビルドはしていない）:
+
+| 枝 | 文字の上でぶつかるファイル |
+|---|---|
+| `extract` | 無し |
+| `post-flow` | 無し |
+| `publish`（単独なら） | 無し |
+| `post-flow` のあとの `publish` | `crates/app-core/src/posts.rs`、`crates/app-core/src/posts/tests.rs`、`crates/app/src/shell/posts.rs`、`crates/app/src/ui.rs` |
+| `convert` | `crates/app/src/main.rs`、`panes.rs`、`shell/mod.rs`、`shell/tiles.rs`、`ui.rs`、`views.rs` |
+
+文字の上でぶつからなくても、意味がぶつかることはある（同じ一覧に両方が足した、片方が名前を変えた）。必ずビルドとテストで確かめる。順番は変えてよい: ぶつからない `extract` と `post-flow` を先に入れ、古くて大きい `convert` を落ち着いてやる、でもよい（`publish` は `post-flow` のあと）。
+
 4 本を入れ終えたら、3 節の波へ進む。
 
 ぶつかる所の見当: `panes.rs` の `is_built` と、その 2 つの一覧を名指しするテスト（どの枝も 1〜2 個の種類を動かす）、`ui.rs` の定数のかたまり、`views.rs` の下絵の削除、`shell/tiles.rs` の `render_pane`、`shell/mod.rs` の欄。どれも「両方を残す」で解ける（`build.md` の 5 節）。`shell/browser.rs` は `fix1` と `clips` の両方が触る（別の関数）。
@@ -58,7 +70,7 @@
 | 波 | 枝 | 同時に走らせない相手 |
 |---|---|---|
 | 2 | `fix2`（消えるのを止める。`briefs/fix-2-data.md`）。`extract` は実装済みで、取り込み待ち | `fix2` と `fix3` は同じファイルを触る |
-| 3 | `fix3`（手触り）、`carry`（運ぶ）、結果と Analytics（手で数字を書く、CSV で出す。指示書はまだ無い。設計は `features.md`） | `carry` は 2 節の 4 本が入ってから。手で投稿する流れは `post-flow` で実装済み |
+| 3 | `fix3`（手触り）、`carry`（運ぶ）、結果と Analytics（手で数字を書く、CSV で出す。`briefs/results.md`。`post-flow` と `publish` が入ってから） | `carry` は 2 節の 4 本が入ってから。手で投稿する流れは `post-flow` で実装済み |
 | 4 | `first-run`（初回と言葉、メニュー）、板のひな形、玄関 | `first-run` は `commands.rs` を広く触る。コマンドを足す枝と分ける |
 | 5 | `design-pass`（見た目の段） | **単独で**。ほぼ全部の画面ファイルを触る |
 | 6 | 日本語 | 言葉が落ち着いてから。単独で |

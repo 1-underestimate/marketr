@@ -4,7 +4,7 @@ members = ["crates/app", "crates/app-core", "crates/web-pane"]
 
 [workspace.package]
 # One version for the whole app. Raise the last number on every push (see CLAUDE.md).
-version = "0.3.42-beta"
+version = "0.3.43-beta"
 edition = "2024"
 publish = false
 

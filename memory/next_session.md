@@ -1,6 +1,6 @@
 # 次のセッションへの引き継ぎ
 
-書いた日: 2026-12-01。いちばん上の「いまの位置」だけ 2026-12-04 の朝に書き直した。状態は v0.3.42-beta（main と origin/main は同じ）。
+書いた日: 2026-12-01。いちばん上の「いまの位置」だけ 2026-12-04 の朝に書き直した。状態は v0.3.43-beta（main と origin/main は同じ）。
 細かい経緯は `memory/decisions.md`、何が動くかは `README.md` の「今の状態」にある。ここには、続きに要ることだけを書く。
 
 ## 0. いまの位置（最初に読む）
@@ -8,7 +8,7 @@
 ### 2026-12-04 の朝の時点（ここから続ける）
 
 - **止まっている所**: 実装が終わった枝が 4 本、取り込みを待っている（`convert` → `extract` → `post-flow` → `publish` の順。`devtools` は v0.3.42 で取り込んだ: 枝を回すスクリプトは `tools/lane/`、`tools/dev/`、説明は `tools/README.md`）。どれも保存して push 済み。走っている作業役はいない。順番、枝ごとの注意、途中で切れても本線が壊れない取り込み方は `docs/map/lanes.md` の 1・2・5 節。作業役の報告は `docs/map/reports/`。
-- **そのあと**: `fix2`（消えるのを止める）→ `fix3`、`carry`（ドラッグで運ぶ）、結果と Analytics → `first-run` → `design-pass`（単独で）。日本語は後回し（持ち主の指示）。
+- **そのあと**: `fix2`（消えるのを止める）→ `fix3`、`carry`（ドラッグで運ぶ）、結果と Analytics（指示書は `docs/map/briefs/results.md`）→ `first-run` → `design-pass`（単独で）。日本語は後回し（持ち主の指示）。
 - **役割**（2026-12-03、持ち主）: いちばん判断力のあるモデルは設計（`docs/map/`）だけ。実装と取り込みは、ほかのモデルや道具へ（GLM、Grok CLI など。Grok は入っているが未ログイン: 持ち主が `grok login`）。
 - **持ち主に聞くこと・渡すこと**（持ち主は「方針は戻ってから考える」と言って席を外した。勝手に決めていない）:
   1. Postiz を本物で試す最初の手順（`publish` を取り込んだあと）: Settings の Posting でアドレスとキー → Connect → Test connection → 1 チャンネルだけ遠い日時に Schedule → Refresh → Unschedule → そのあと Post now。
