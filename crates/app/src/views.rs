@@ -30,19 +30,23 @@ pub struct ViewState<'a> {
 
 pub fn render(kind: PaneKind, state: ViewState, cx: &App) -> AnyElement {
     match kind {
-        // The empty tab's chooser, the storyboard, the clips and the asset
-        // library act on the shell, so the shell draws them
-        // (`shell/new_tab.rs`, `shell/storyboard.rs`, `shell/clips.rs`,
-        // `shell/asset_library.rs`); this is never shown.
-        PaneKind::Welcome | PaneKind::Storyboard | PaneKind::Clips | PaneKind::Assets => {
+        // The empty tab's chooser, the storyboard, the clips, the asset
+        // library, the post draft and the calendar act on the shell, so the
+        // shell draws them (`shell/new_tab.rs`, `shell/storyboard.rs`,
+        // `shell/clips.rs`, `shell/asset_library.rs`, `shell/post_draft.rs`,
+        // `shell/calendar.rs`); this is never shown.
+        PaneKind::Welcome
+        | PaneKind::Storyboard
+        | PaneKind::Clips
+        | PaneKind::Assets
+        | PaneKind::PostEditor
+        | PaneKind::Calendar => {
             div().into_any_element()
         }
         PaneKind::Notes => notes(state, cx),
         PaneKind::Browser => browser(cx),
         PaneKind::Social => social(cx),
         PaneKind::Analytics => analytics(cx),
-        PaneKind::Calendar => calendar(cx),
-        PaneKind::PostEditor => post_editor(cx),
         PaneKind::Converter => converter(cx),
         PaneKind::Preview => preview(state.preview, cx),
     }
@@ -374,103 +378,6 @@ fn analytics(cx: &App) -> AnyElement {
                 .child(slot("Sankey diagram", cx).flex_1().h_full()),
         )
         .child(slot("Audience", cx).w_full().h(px(72.)))
-        .into_any_element()
-}
-
-fn calendar(cx: &App) -> AnyElement {
-    const DAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-    let mut header = h_flex().gap_1();
-    for day in DAYS {
-        header = header.child(
-            div()
-                .flex_1()
-                .text_xs()
-                .text_color(cx.theme().muted_foreground)
-                .child(day),
-        );
-    }
-    let mut grid = v_flex().flex_1().gap_1().overflow_hidden();
-    for week in 0..5 {
-        let mut row = h_flex().flex_1().gap_1();
-        for day in 0..7 {
-            let date = week * 7 + day + 1;
-            let label = if date <= 31 {
-                date.to_string()
-            } else {
-                String::new()
-            };
-            row = row.child(
-                div()
-                    .flex_1()
-                    .h_full()
-                    .p_1()
-                    .rounded(px(8.))
-                    .border_1()
-                    .border_color(cx.theme().border)
-                    .bg(cx.theme().muted.opacity(0.25))
-                    .text_xs()
-                    .text_color(cx.theme().muted_foreground)
-                    .overflow_hidden()
-                    .child(label),
-            );
-        }
-        grid = grid.child(row);
-    }
-    page()
-        .child(view_heading(
-            PaneKind::Calendar,
-            "Month view of posts and their results",
-            cx,
-        ))
-        .child(header)
-        .child(grid)
-        .into_any_element()
-}
-
-fn post_editor(cx: &App) -> AnyElement {
-    page()
-        .child(view_heading(
-            PaneKind::PostEditor,
-            "One draft with a variant per platform",
-            cx,
-        ))
-        .child(
-            h_flex()
-                .flex_1()
-                .gap_4()
-                .overflow_hidden()
-                .child(
-                    v_flex()
-                        .flex_1()
-                        .h_full()
-                        .gap_3()
-                        .child(
-                            h_flex()
-                                .gap_2()
-                                .child(slot("X", cx).w(px(72.)).h(px(26.)).rounded_full())
-                                .child(
-                                    slot("Instagram", cx)
-                                        .w(px(96.))
-                                        .h(px(26.))
-                                        .rounded_full(),
-                                )
-                                .child(slot("TikTok", cx).w(px(80.)).h(px(26.)).rounded_full()),
-                        )
-                        .child(slot("Caption", cx).w_full().flex_1())
-                        .child(
-                            h_flex()
-                                .gap_2()
-                                .child(slot("Hashtags", cx).flex_1().h(px(28.)).rounded_full())
-                                .child(
-                                    slot("Character count", cx)
-                                        .w(px(140.))
-                                        .h(px(28.))
-                                        .rounded_full(),
-                                ),
-                        ),
-                )
-                .child(phone("Post preview", cx)),
-        )
         .into_any_element()
 }
 
