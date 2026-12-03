@@ -1,0 +1,249 @@
+# 構造
+
+コードがどう分かれていて、データがどう流れるか。初めてこのリポジトリを読む人が、10 分で全体をつかむためのページです。細かい作り方は [`map/build.md`](map/build.md)、見た目の決まりは [`map/design.md`](map/design.md) にあります。
+
+[ドキュメントの目次](README.md) ・ [CONTRIBUTING](../CONTRIBUTING.md)
+
+**目次**
+
+- [ひと目で](#ひと目で)
+- [リポジトリの中](#リポジトリの中)
+- [3 つのクレート](#3-つのクレート)
+- [`app-core`: ファイルと、その中身](#app-core-ファイルとその中身)
+- [`app`: アプリ本体](#app-アプリ本体)
+- [`web-pane`: 埋め込みブラウザ](#web-pane-埋め込みブラウザ)
+- [データの流れ](#データの流れ)
+- [スレッド](#スレッド)
+- [設計の決まり](#設計の決まり)
+- [何かを足すときの入口](#何かを足すときの入口)
+- [テストと、画面の確かめ](#テストと画面の確かめ)
+
+## ひと目で
+
+Marktr は Rust のネイティブアプリです。画面は [GPUI](https://www.gpui.rs/)（Zed と同じ描画の土台）を `gpui-kit` 経由で使い、Web が要る所（ブラウザ、SNS の列、動画・音声・PDF の表示）だけ、OS の WebView2 をペインに埋め込みます。
+
+```mermaid
+flowchart LR
+  subgraph APP["crates/app（アプリ本体）"]
+    SHELL["shell/<br>画面（GPUI のビュー）"]
+    LOGIC["src/*.rs<br>純ロジック"]
+  end
+  CORE["crates/app-core<br>ファイルと中身のロジック"]
+  WEB["crates/web-pane<br>埋め込みブラウザ"]
+  FOLDER[("開いたフォルダ<br>Markdown / JSON")]
+  STATE[("state.json<br>画面の並び")]
+  PROFILE[("ブラウザの<br>プロファイル")]
+  NET(("Web"))
+
+  SHELL --> LOGIC
+  SHELL --> CORE
+  SHELL --> WEB
+  LOGIC --> CORE
+  CORE --> FOLDER
+  LOGIC --> STATE
+  WEB --> PROFILE
+  WEB --> NET
+```
+
+読み方:
+
+- **ファイルに触るのは `app-core` だけ。** 開いたフォルダの外には出ません。
+- **いま通信するのは `web-pane` だけ。** それも、ユーザーが開いたページを表示するためだけです。
+- **`app` の中は 2 層。** 窓が無くてもテストできる純ロジック（`src/*.rs`）と、それを画面にする薄いビュー（`src/shell/`）。
+
+## リポジトリの中
+
+```
+marketr/
+├─ crates/
+│   ├─ app/            アプリ本体（実行ファイル `app`）
+│   ├─ app-core/       ファイルの読み書きと、メモ・クリップ・板のロジック
+│   └─ web-pane/       WebView2 を GPUI のペインに埋め込む部品
+├─ docs/
+│   ├─ guide/          使う人向け（はじめる、使い方、キー、ファイル）
+│   ├─ architecture.md このページ
+│   ├─ map/            作る人向けの地図（方向、見た目、作り方、機能の設計、指示書）
+│   ├─ research/       調査メモ
+│   └─ screenshots/    画面の記録
+├─ site/               紹介用のウェブサイト（ビルドなしの静的ページ）
+├─ tools/ui-check/     画面を実際に動かして確かめるスクリプト
+├─ memory/             決めたこと（decisions.md）と、引き継ぎ（next_session.md）
+├─ spikes/             試作（WebView の埋め込みの検証）
+├─ README.md           いまの状態: 何が動くか
+├─ REQUIREMENTS.md     要件
+├─ CONTRIBUTING.md     開発に加わる人へ
+└─ CLAUDE.md / AGENTS.md   AI の作業者への規則
+```
+
+`Dummy-project/`（試し用のフォルダ）と `refs/`（参考に読む他のプロジェクト）は、中身を Git に入れていません。
+
+## 3 つのクレート
+
+| クレート | 役割 | 守ること |
+|---|---|---|
+| [`crates/app-core`](../crates/app-core) | ファイルの読み書きと、その中身の純ロジック | GPUI を知らない。窓なしでテストできる。開いたフォルダの外に出ない |
+| [`crates/web-pane`](../crates/web-pane) | 埋め込みブラウザ（WebView2）の部品 | ページとアプリの間の安全の規則を持つ。アプリが使うのは Windows でだけ |
+| [`crates/app`](../crates/app) | アプリ本体。殻、ビュー、コマンド、保存 | 見た目の値は `src/ui.rs`、製品名は `src/branding.rs` からだけ読む |
+
+依存は一方向です: `app` → `app-core`、`app` → `web-pane`。`app-core` と `web-pane` は、互いを知りません。
+
+外のクレートは少なく保っています。主なものは、描画の `gpui-kit`、ファイル監視の `notify`、無視規則の `ignore`、ごみ箱の `trash`、WebView の `lb-wry` と `webview2-com`、JSON の `serde_json` です（どれも MIT か Apache-2.0）。
+
+## `app-core`: ファイルと、その中身
+
+| ファイル | 中身 |
+|---|---|
+| `workspace.rs` | `Workspace`: 開いたフォルダ。一覧、作成、改名、移動、複製、ごみ箱、監視。全部フォルダの中に閉じる |
+| `text_file.rs` | 文字コードと改行を保って読み書きする。`FileStamp` で「前に見たときから変わっていないか」を確かめてから置き換える |
+| `path.rs`、`name.rs`、`rules.rs` | フォルダ内の相対パス（`RelPath`）、名前の検査、ツリーが薄く出すものの規則 |
+| `watch.rs` | ディスクの変化の監視 |
+| `notes/` | メモの解析（frontmatter、`[[リンク]]`）、索引（リンク、逆リンク、タグ）、検索、グラフ |
+| `clips.rs` | クリップ: URL の掃除、Markdown への書き出しと読み戻し、上書きしない保存 |
+| `boards.rs`、`boards/` | 板: 項目、当たり判定、取り消しの履歴、JSON の形式 |
+| `posts.rs`、`posts/` | 投稿（`posts/` の Markdown）: 元の文と媒体ごとの版、変わった所だけを書き戻す、媒体ごとの文字数の数え方 |
+
+ここにあるものは、ファイルの形式そのものです。形式については [フォルダとファイル](guide/files.md) を読んでください。
+
+## `app`: アプリ本体
+
+### 純ロジック（`crates/app/src/*.rs`）
+
+| ファイル | 中身 |
+|---|---|
+| `panes.rs` | `PaneKind`（ビューの種類: id、名前、アイコン、説明、動くかどうか）と `PaneTree`（タイル分割の木） |
+| `sections.rs`、`tabs.rs`、`docks.rs`、`nav.rs` | セクション、ペインの中のタブ、パネル、ナビゲーション |
+| `commands.rs` | **コマンドの登録簿。** メニュー、キー、コマンドパレットは、全部ここから作られる |
+| `ui.rs` | **見た目の値。** 大きさ、隙間、角の丸み、色、動きの時間 |
+| `branding.rs` | 製品名、版、識別子 |
+| `persist.rs`、`store.rs` | 保存する並びの形（読みは寛容、書きは安定）と、`state.json` の読み書き |
+| `start.rs` | 起動時の引数（`--fresh`、`--folder`、`--run` など） |
+| `note_io.rs` | メモを書く専用のスレッド（`NoteWriter`） |
+| `tree_model.rs`、`tree_io.rs` | ファイルツリーの状態と、ディスクとのやりとり |
+| `board_tools.rs`、`board_viewport.rs`、`board_io.rs` | 板の道具の状態機械、表示範囲、読み書き |
+| `clip_io.rs`、`clip_list.rs` | クリップの保存と、Clips の一覧 |
+| `asset_library.rs`、`thumbnail.rs` | 素材の一覧・検索・並び、サムネイルの縮小と置き場 |
+| `post_plan.rs` | 投稿の下書きとカレンダーが見せるもの: 媒体の表、検索、日付と数の読み方、カレンダーの 1 日に入る数 |
+| `social.rs`、`viewer.rs` | SNS のサイトの表、ファイルの種類の判定 |
+| `fuzzy.rs`、`graph_layout.rs`、`applog.rs` | あいまい一致、グラフの配置、ログ |
+
+### 画面（`crates/app/src/shell/`）
+
+| ファイル | 中身 |
+|---|---|
+| `mod.rs` | `Shell`: 全体の状態と、画面の組み立て |
+| `actions.rs` | コマンドの実行（`Shell::run`）、キーの割り当て、メニュー |
+| `chrome.rs`、`nav_rail.rs`、`sidebar.rs`、`section_row.rs`、`dock_view.rs` | タイトルバーとステータスバー、ナビゲーション、ツリーの枠、セクションの帯、パネル |
+| `tiles.rs` | ペインのカード、タブの帯、ドラッグと落とす先。ビューの中身を種類で選ぶ所（`render_pane`） |
+| `new_tab.rs`、`settings.rs`、`overlays.rs` | 新しいタブの選ぶ画面、設定、パレット・ダイアログ・通知 |
+| `file_tree/`、`notes.rs`、`index.rs`、`graph_view.rs` | ツリー、メモ、メモの索引、グラフ |
+| `browser.rs`、`social.rs` | ブラウザと SNS の列（`web-pane` を使う側） |
+| `board/`、`storyboard.rs` | 描く板と、Storyboard のタブ |
+| `clips.rs`、`asset_library.rs` | Clips と Asset Library のビュー |
+| `post_draft.rs`、`post_doc.rs`、`calendar.rs` | Post Draft（一覧と、開いている 1 つの投稿）と Content Calendar |
+| `saving.rs` | 並びの保存 |
+
+## `web-pane`: 埋め込みブラウザ
+
+WebView2 を、GPUI のペインの中の決まった矩形に置く部品です。ツールバー（アドレス欄、戻る、再読み込み、Clip）、プロファイル、寿命の管理を持ちます。
+
+知っておくこと:
+
+- **WebView は、アプリの描画の上に重なる別の窓です。** だから、通知やダイアログが出ている間、ページは静止画に替わります（ページがダイアログを覆わないため）。うまくいった知らせを通知で出さないのは、これが理由です。
+- **ページから来た文字列は信用しません。** タイトル、選んだ文章、URL は、ファイル名やメモに入れる前に無害にします。
+- **Preview**（動画・音声・PDF）も同じ部品で表示しますが、開いているフォルダのファイルしか出せず、ネットワークにつながらず、スクリプトも動かしません。
+- **プロファイル**（ログインと Cookie）は、このアプリ専用の場所に置きます。`--fresh` で起動したときは、使い捨てのプロファイルを使います。
+
+## データの流れ
+
+### メモを打ってから、ディスクに書かれるまで
+
+```mermaid
+sequenceDiagram
+  participant U as 人
+  participant V as Notes のビュー<br>(shell/notes.rs)
+  participant W as NoteWriter<br>(別スレッド)
+  participant C as app-core<br>(text_file.rs)
+  participant D as ディスク
+  U->>V: 打つ
+  Note over V: 打ち終えて 0.8 秒待つ
+  V->>W: このメモを書いて
+  W->>C: write_text(パス, 中身, 前に見た印)
+  C->>D: 一時ファイルに書いて、置き換える
+  W-->>V: 書けた（または、書けなかった理由）
+  Note over V: 索引を更新し、逆リンクとグラフに反映する
+```
+
+ほかのアプリが先にそのファイルを変えていたら、「前に見た印」（`FileStamp`）が合わないので書かずに戻り、画面に「どちらを残すか」の帯が出ます。ほかのアプリによる変更は、監視（`watch.rs`）が知らせます。
+
+### Clip を押してから、ファイルになるまで
+
+```mermaid
+sequenceDiagram
+  participant P as ページ<br>(WebView2)
+  participant B as web-pane
+  participant S as Shell<br>(shell/browser.rs)
+  participant C as app-core<br>(clips.rs)
+  participant D as ディスク
+  P->>B: 選んだ文章、タイトル、URL
+  B->>S: クリップの材料
+  S->>C: Clip を作る（URL を掃除し、文字を無害にする）
+  C->>D: clips/日付 タイトル.md（同じ名前は上書きしない）
+  S-->>S: ステータスバーに 5 秒、Log に 1 行
+```
+
+### 画面の並び
+
+セクション、ペイン、大きさ、開いていたタブなどは、変更から約 0.2 秒後に、別スレッドで `state.json` に書きます（一時ファイルに書いてから置き換える）。読み込みは失敗しません。壊れていたら、壊れた部分だけ既定に戻して起動します。
+
+## スレッド
+
+UI スレッドは、ディスクにも重い計算にも触りません。
+
+| 仕事 | どこで |
+|---|---|
+| 描画、入力、状態の更新 | UI スレッド |
+| ツリーの一覧、作成・改名・ごみ箱、監視 | バックグラウンド |
+| メモの読み書き | `NoteWriter` の専用スレッド（順番に実行する） |
+| 並びの保存 | 別スレッド |
+| 素材の走査、サムネイルの縮小（同時に 2 枚） | 別スレッド。ペインが出ている間だけ |
+| ページの表示 | WebView2 のプロセス |
+
+裏の仕事の結果が戻ってきたときは、まだ同じ対象を見ているかを確かめてから反映します（フォルダを替えたあとに、前のフォルダの一覧が画面に出ない、ということです）。
+
+## 設計の決まり
+
+短く言うと、次の 7 つです。理由と手本は [`map/build.md`](map/build.md) にあります。
+
+1. **ロジックは窓の外に。** 純ロジックは普通のモジュールに書いてテストし、ビューは薄くする。
+2. **値は 1 か所。** 大きさと色は `ui.rs`、名前は `branding.rs`、コマンドとキーは `commands.rs`。
+3. **ファイルが正。** アプリの中の状態は、ファイルから作り直せる。索引はメモリの上にあり、フォルダを開くたびに作る。
+4. **ユーザーのファイルを壊さない。** 上書きしない、消さずにごみ箱へ、読めないものは触らない、知らない項目は消さずに書き戻す。
+5. **見える分だけ描く。** 長い一覧（ツリー、Clips、素材）は、画面に入る行だけを描く。
+6. **id は変えない。** ビューの `id`、コマンドの `id` は保存した並びに入っているので、一度決めたら変えない。
+7. **勝手に通信しない。** 通信するのは、ユーザーが開いたページを表示するブラウザだけ。投稿を送る機能を足すときも、ユーザーが自分でつないだサービスへ、押して確認したものだけを渡す。外部のプログラムは、ユーザーが自分で入れたものだけを呼ぶ。
+
+## 何かを足すときの入口
+
+| 足すもの | 触る所 | 手本 |
+|---|---|---|
+| コマンド（メニュー、キー、パレットに出るもの） | `commands.rs` に登録し、`shell/actions.rs` で実行する | `map/build.md` の型 B |
+| ビュー | `panes.rs` の `PaneKind`、`shell/<名前>.rs`、`shell/tiles.rs` の `render_pane` | 型 A（Storyboard が手本） |
+| パネル | `docks.rs` の `PANELS` に 1 行（コマンドとメニューは自動で増える） | Log |
+| 設定の項目 | `shell/settings.rs` と、保存する形 `persist.rs` | 型 C |
+| ファイルの形式 | `app-core` に、往復のテストと一緒に | 型 D（板の JSON が手本） |
+| 見た目の値 | `ui.rs` に、名前つきの定数として | [`map/design.md`](map/design.md) |
+| SNS のサイト | `social.rs` の表 | |
+| 起動時の引数 | `start.rs` | |
+
+## テストと、画面の確かめ
+
+```powershell
+cargo test -p app -p app-core -p web-pane   # 純ロジック、ディスク、ブラウザ部品
+cargo check -p app                          # 警告を増やさない
+```
+
+- テストは、窓もネットワークも外のプログラムも使いません。ディスクの試験は一時フォルダで行います。
+- 画面は、[`tools/ui-check/post.ps1`](../tools/ui-check/post.ps1) で確かめます。アプリの窓にだけクリックとキーを送るので、使っている人のマウスとキーボードは動きません。必ず `--fresh` と `--folder` を付けて、試験用のフォルダで行います。
+- ウェブサイトは、[`tools/ui-check/site-shot.mjs`](../tools/ui-check/site-shot.mjs)（ヘッドレスの Edge）で撮って確かめます。
+
+手順は [CONTRIBUTING](../CONTRIBUTING.md) に、細かい決まりは [`map/build.md`](map/build.md) の 4 節にあります。

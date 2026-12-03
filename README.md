@@ -1,10 +1,43 @@
 # Marktr（仮称）
 
-アプリ名は仮。作業フォルダ名は `Market-Editor`、GitHub リポジトリは `1-underestimate/marketr`（private）。
+調べたものを、手で、投稿できる形まで運ぶためのデスクトップアプリ。SNS のフィード、ブラウザ、Markdown のメモ、絵コンテの板が 1 つのウィンドウに並び、中身はすべて自分のフォルダの中のファイルになる。
 
-ローカル優先の軽いデスクトップアプリ。調べたページをボードにクリップして、短い動画やブランドコンテンツの脚本・絵コンテに落とす。
+![Story セクション: 左に絵コンテの板、右にメモ](site/assets/shots/story.png)
 
-Zed のように軽く、Obsidian 互換の Markdown メモ、ホワイトボード、内蔵ブラウザ（OS の WebView を埋め込んだペイン）を一画面にまとめる。SNS 予約投稿や本格的な画像・動画編集、AI エージェントは最初から作らない。必要になったら既存ツール（Typefully / Postiz / Buffer、Remotion / ffmpeg、Claude Code）と連携する。
+| | できること |
+| --- | --- |
+| **見る** | Instagram、X、TikTok などの本物のサイトを横に並べて見る。内蔵のブラウザでページを開く。ログインも操作も自分の手でする |
+| **取る** | Clip を押すと、選んだ文章とページのリンクが `clips/` の Markdown になる。同じ名前のファイルは上書きしない |
+| **組む** | メモを `[[リンク]]` でつなぎ、逆リンクとグラフで見る。板に絵コンテを描いて、横に台本を書く |
+| **出す** | 投稿を 1 度書いて、媒体ごとの版と文字数を合わせ、月の表で出す日を決める。投稿そのものは、Copy して自分の手でする |
+| **手元に残る** | 中身は、開いたフォルダの Markdown と JSON。同じフォルダを Obsidian でも Git でもそのまま使える。アプリは、押したとき以外は通信しない |
+| **軽い** | Rust と GPUI のネイティブアプリ。Web の部品（WebView）は、ブラウザと SNS の列にしか使わない |
+
+作らないもの: アプリがページを自動で操作して投稿すること、アカウントの自動操作、本格的な画像・動画編集、AI エージェント。必要になったら既存の道具（Postiz、Remotion / ffmpeg、Claude Code など）と一緒に使う。いまのアプリは投稿を送らない（Copy して、自分の手で投稿する）。
+
+**状態**: ベータ版。Windows でだけ動かしている。配布物はまだ無く、ソースからビルドする。名前は仮のもので、作業フォルダ名は `Market-Editor`、リポジトリ（`1-underestimate/marketr`）は非公開、ライセンスは未定。
+
+## すぐ試す
+
+```powershell
+cargo run -p app                 # 起動（初回のビルドは数分かかる）
+cargo run -p app -- --fresh      # 既定の並びで起動し、何も保存しない
+```
+
+要るもの（Windows、Rust、WebView2 ランタイム）と、最初の 5 分は [はじめる](docs/guide/getting-started.md) に。
+
+## ドキュメント
+
+| 読みたいこと | 文書 |
+| --- | --- |
+| 入れ方と、最初の 5 分 | [はじめる](docs/guide/getting-started.md) |
+| 画面の見方と、ビューごとの操作 | [使い方](docs/guide/usage.md) |
+| キーボードの操作 | [キーの一覧](docs/guide/shortcuts.md) |
+| 何がどこに保存されるか | [フォルダとファイル](docs/guide/files.md) |
+| コードの分かれ方と、データの流れ | [構造](docs/architecture.md) |
+| 開発に加わる | [CONTRIBUTING](CONTRIBUTING.md) |
+
+目次は [docs/README.md](docs/README.md)。この README の「今の状態」は、何が動いて何がまだ無いかの、いちばん細かい一覧です。
 
 ## ここが作業場所
 

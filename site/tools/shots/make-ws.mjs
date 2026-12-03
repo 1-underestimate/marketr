@@ -1,9 +1,16 @@
-// Builds the sample folder the app is photographed with. Run: node make-ws.mjs <out dir>
-import { mkdirSync, writeFileSync, rmSync } from "node:fs";
+// Builds the sample folder the app is photographed with (and that a newcomer can try the app on).
+//   node make-ws.mjs <out dir> [--force]
+// A folder that already has something in it is left alone, unless --force is given: then everything
+// in it is removed first. Never point --force at a folder of your own.
+import { existsSync, mkdirSync, readdirSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
-const out = process.argv[2];
-rmSync(out, { recursive: true, force: true });
+const args = process.argv.slice(2), force = args.includes("--force"), out = args.find((a) => !a.startsWith("--"));
+if (!out) { console.error("usage: node make-ws.mjs <out dir> [--force]"); process.exit(2); }
+if (existsSync(out) && readdirSync(out).length) {
+  if (!force) { console.error(`${out} is not empty. Give an empty or a new folder, or add --force to replace what is in it.`); process.exit(1); }
+  rmSync(out, { recursive: true, force: true });
+}
 const w = (rel, text) => {
   const p = join(out, rel);
   mkdirSync(join(p, ".."), { recursive: true });
