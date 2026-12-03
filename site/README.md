@@ -14,3 +14,10 @@ The page is the app: a copy of the app's window, ported from `crates/app`, that 
 - Check it without opening a browser window: `node tools/ui-check/site-shot.mjs site/index.html <out prefix> wait:1000 shot:flat` (headless Edge; prints page errors).
 
 Nothing is fetched from the network. Narrow screens and reduced motion get the window scaled to fit and the figures as still plates.
+
+## The landing (before the walk-through)
+
+- `landing.js`, `landing.css`, `points.js`: photographs of the app, worked on by the scroll. One card tilts flat (the scroll card), appears as a dot matrix (and is one again under the pointer), turns into the next photograph as a band of particles, and is cut into a grid whose cells turn over to show the parts. Then a wall of all the photographs. Tune the steps at the top of `landing.js`.
+- `assets/shots/*.png` and `shots.js` are made by `tools/shots.ps1` from the running app (a sample folder from `tools/shots/make-ws.mjs`): `pwsh site/tools/shots.ps1 -Exe <copy of app.exe> -Work <temp folder>`. Take them again when the app's look changes, and set `brand.js` to the version photographed.
+- `journey.js` now starts with the rift (a photograph torn open on the working copy; `RIFT`), and the board's squares turn over under the pointer and on a click (`turnSquares`).
+- Not yet looked at by the owner: every motion here. Checked only as still frames with `tools/ui-check/site-shot.mjs`.

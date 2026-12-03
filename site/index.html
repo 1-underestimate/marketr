@@ -18,8 +18,46 @@
 <link rel="stylesheet" href="tokens.css">
 <link rel="stylesheet" href="app.css">
 <link rel="stylesheet" href="journey.css">
+<link rel="stylesheet" href="landing.css">
 </head>
 <body>
+
+<!-- The landing: photographs of the app as it runs (assets/shots/, taken by
+     tools/shots.ps1). One card stays put while the scroll works on it: it
+     appears as a dot matrix, lies flat, turns into the next photograph as
+     particles, and is cut into its parts. Then a wall of the photographs. -->
+<div class="landing" id="landing">
+  <section class="shot-scene" id="shotScene">
+    <div class="pin" id="shotPin">
+      <header class="hero-head" id="heroHead">
+        <p class="hero-eyebrow" id="heroEyebrow"></p>
+        <h1 class="hero-title" data-i18n="hero.title"></h1>
+        <p class="hero-note" data-i18n="hero.note"></p>
+      </header>
+      <div class="hero-card" id="heroCard">
+        <div class="hero-frame" id="heroFrame"></div>
+        <div class="hero-screen" id="heroScreen"></div>
+        <div class="cells" id="cells" aria-hidden="true"></div>
+        <canvas class="hero-fx" id="heroFx" aria-hidden="true"></canvas>
+      </div>
+      <svg class="plate-line" id="plateLine" aria-hidden="true"><line/><rect width="6" height="6"/></svg>
+      <div class="plates-slot" id="plateSlot" aria-live="polite"></div>
+      <div class="scroll-cue hero-cue" id="heroCue" aria-hidden="true"><span data-i18n="cue"></span><i></i></div>
+    </div>
+  </section>
+
+  <section class="wall-scene" id="wallScene">
+    <div class="pin">
+      <div class="wall" id="wall" aria-hidden="true"></div>
+      <div class="wall-veil" aria-hidden="true"></div>
+      <div class="plate wall-plate" id="wallPlate">
+        <div class="cap-num" id="wallNum"></div>
+        <h2 class="cap-title" data-i18n="wall.title"></h2>
+        <p class="cap-body" data-i18n="wall.body"></p>
+      </div>
+    </div>
+  </section>
+</div>
 
 <!-- The page is the app. The stage stays put while the scroll drives a camera:
      flat window, then the window lifted into 3D and taken apart, one part at a
@@ -43,6 +81,8 @@
     </div>
     <div class="rig" id="rig">
       <div class="board" id="board" aria-hidden="true"></div>
+      <!-- Squares of the board that turn over under the pointer. -->
+      <div class="flips" id="flips" aria-hidden="true"></div>
       <div class="glow" id="glow" aria-hidden="true"></div>
       <div class="under" id="under" aria-hidden="true"></div>
       <!-- The app's window: built by app.js from the app's own tokens. -->
@@ -59,10 +99,15 @@
       <p class="cap-body" id="capBody"></p>
     </div>
 
-    <p class="margin-line" id="descriptor" data-i18n="descriptor"></p>
+    <p class="margin-line" id="descriptor" data-i18n="live"></p>
     <p class="margin-line problem" id="problem" data-i18n="problem"></p>
     <p class="margin-line closing" id="closing" data-i18n="closing"></p>
     <div class="scroll-cue" id="cue" aria-hidden="true"><span data-i18n="cue"></span><i></i></div>
+    <!-- The way in: a photograph of the app, torn down the middle, with the working copy behind it. -->
+    <div class="rift" id="rift" aria-hidden="true">
+      <div class="rift-side"><div class="rift-half"><i></i></div><svg class="rift-edge"><polyline class="glow" pathLength="1"/><polyline pathLength="1"/></svg></div>
+      <div class="rift-side"><div class="rift-half"><i></i></div><svg class="rift-edge"><polyline class="glow" pathLength="1"/><polyline pathLength="1"/></svg></div>
+    </div>
   </div>
 </main>
 
@@ -86,8 +131,11 @@
 
 <script src="brand.js"></script>
 <script src="i18n.js"></script>
+<script src="shots.js"></script>
 <script src="core.js"></script>
 <script src="icons.js"></script>
+<script src="points.js"></script>
+<script src="landing.js"></script>
 <script src="app.js"></script>
 <script src="journey.js"></script>
 <script src="assets/gallery/placeholder.js" onerror="this.remove()"></script>

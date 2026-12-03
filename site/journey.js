@@ -88,6 +88,7 @@
   var STAGGER = .075;     /* each layer starts to lift this much later than the one before */
   var HINGE = 15;         /* degrees a pane swings while it unfolds */
   var SLOT = { x: .05, y: .6 };   /* where the caption plate sits, as shares of the viewport */
+  var RIFT = .043;        /* the first share of the scroll: a photograph of the app, torn open on the working copy */
 
   var FLAT = { rx: 0, rz: 0, s: 1, px: 720, py: 450, tx: .5, ty: .478, lift: 0, rise: 0, persp: 4200 };
   function key(at, fig, o) { var k = { at: at, fig: fig }; for (var n in FLAT) k[n] = o && o[n] != null ? o[n] : FLAT[n]; return k; }
@@ -113,7 +114,53 @@
       stage.style.height = Math.ceil(H * fit + 24) + 'px';
       rig.style.transformOrigin = '0 0';
       rig.style.transform = 'translate(12px, 12px) scale(' + fit.toFixed(4) + ')';
+    } else cutRift();
+  }
+
+  /* ---------- the way in: a photograph of the app, torn down the middle ----------
+     The photograph lies exactly where the working copy lies behind it, in the
+     other theme. A crack runs down it, then the two sides swing apart. */
+  var rift = S.qs('#rift'), sides = S.qsa('.rift-side', rift), riftShown = -1;
+  function cutRift() {
+    if (!rift || !sides.length) return;
+    var n = 18, pts = [], seed = 9;
+    function r() { seed = (seed * 16807) % 2147483647; return seed / 2147483647 - .5; }
+    for (var i = 0; i <= n; i++) {
+      var t = i / n, amp = vw * (.008 + .026 * Math.sin(Math.PI * t));
+      pts.push([vw * (.54 - .08 * t) + r() * 2 * amp, i === 0 ? -60 : i === n ? vh + 60 : t * vh]);
     }
+    var edge = pts.map(function (q) { return q[0].toFixed(1) + 'px ' + q[1].toFixed(1) + 'px'; }).join(', ');
+    var line = pts.map(function (q) { return q[0].toFixed(1) + ',' + q[1].toFixed(1); }).join(' ');
+    var w = (W * fit).toFixed(1) + 'px ' + (H * fit).toFixed(1) + 'px', at = (FLAT.tx * vw - FLAT.px * fit).toFixed(1) + 'px ' + (FLAT.ty * vh - FLAT.py * fit).toFixed(1) + 'px';
+    sides.forEach(function (side, k) {
+      /* The left side reaches a pixel past the crack, so no line shows while it is shut. */
+      var cut = k ? edge : pts.map(function (q) { return (q[0] + 1).toFixed(1) + 'px ' + q[1].toFixed(1) + 'px'; }).join(', ');
+      S.qs('.rift-half', side).style.clipPath = 'polygon(' + (k ? '130% -60px, ' : '-30% -60px, ') + cut + (k ? ', 130% 130%' : ', -30% 130%') + ')';
+      var face = S.qs('i', side);
+      face.style.backgroundSize = w; face.style.backgroundPosition = at;
+      S.qsa('polyline', side).forEach(function (l) { l.setAttribute('points', line); });
+    });
+    riftShown = -1;
+  }
+  function faceRift() {
+    var dark = S.theme() !== 'dark';      /* the photograph is of the other theme than the page */
+    if (rift) rift.classList.toggle('dark', dark);
+    S.qsa('.rift-half i', rift).forEach(function (face) { face.style.backgroundImage = 'url("assets/shots/' + (dark ? 'story-dark' : 'story') + '.png")'; });
+  }
+  S.onTheme(faceRift);
+  faceRift();
+  function drawRift(raw) {
+    var o = S.clamp(raw / RIFT, 0, 1);
+    if (o === riftShown) return;
+    riftShown = o;
+    rift.style.visibility = o >= 1 ? 'hidden' : 'visible';
+    /* First the crack runs from the top to the bottom; then the sides part, the top first. */
+    var crack = S.smooth(0, .3, o), open = S.smooth(.22, 1, o), wide = open * open * vw * .64, turn = open * 9;
+    sides.forEach(function (side, k) {
+      var sign = k ? 1 : -1;
+      side.style.transform = 'translate3d(' + (sign * wide).toFixed(1) + 'px,' + (open * vh * .04).toFixed(1) + 'px,0) rotate(' + (sign * turn).toFixed(3) + 'deg)';
+      S.qsa('polyline', side).forEach(function (l) { l.style.strokeDashoffset = (1 - crack).toFixed(4); l.style.opacity = crack > 0 ? '' : '0'; });
+    });
   }
   function place(el) {          /* an element's place in the window's own plane, before any lean */
     var x = 0, y = 0, w = el.offsetWidth, h = el.offsetHeight;
@@ -360,13 +407,104 @@
   window.setInterval(function () { if (auraOn) auraStep(); }, 1900);
   win.addEventListener('click', function () { window.setTimeout(function () { if (auraOn) auraStep(); }, 60); });
 
+  /* ---------- the board answers the hand: its squares turn over ----------
+     A square of the board under the pointer turns over to an orange back and
+     takes its neighbours with it; a click sends a ring of them out; now and
+     then one turns by itself. Squares under the window stay put.
+     Tune: TILE (two cells of the grid), HOLD (how long a square stays turned). */
+  var flipsEl = S.qs('#flips'), TILE = 96, HOLD = 1100, MAXF = 200, flips = {}, flipPool = [], flipCount = 0;
+  var hand = { x: 0, y: 0, moved: false, cell: null }, idle = 0, aliveShown = -1;
+  var marks = [[0, 0], [W, 0], [W, H], [0, H]].map(function (m) {
+    var el = document.createElement('i');
+    el.style.cssText = 'position:absolute;left:0;top:0;width:0;height:0;pointer-events:none;transform:translate3d(' + m[0] + 'px,' + m[1] + 'px,-5px)';
+    rig.appendChild(el);
+    return el;
+  });
+  /* Where a point of the screen lies on the board, in the window's own pixels:
+     through the four corners of the window as the camera shows them now. */
+  function onBoard(sx0, sy0) {
+    var q = marks.map(function (el) { var r = el.getBoundingClientRect(); return [r.left, r.top]; });
+    var x0 = q[0][0], y0 = q[0][1], x1 = q[1][0], y1 = q[1][1], x2 = q[2][0], y2 = q[2][1], x3 = q[3][0], y3 = q[3][1];
+    var dx1 = x1 - x2, dx2 = x3 - x2, sx = x0 - x1 + x2 - x3, dy1 = y1 - y2, dy2 = y3 - y2, sy = y0 - y1 + y2 - y3;
+    var den = dx1 * dy2 - dx2 * dy1;
+    if (Math.abs(den) < 1e-6) return null;
+    var g = (sx * dy2 - dx2 * sy) / den, h = (dx1 * sy - sx * dy1) / den;
+    var a = x1 - x0 + g * x1, b = x3 - x0 + h * x3, c = x0, d = y1 - y0 + g * y1, e = y3 - y0 + h * y3, f = y0;
+    var G = d * h - e * g, Hh = b * g - a * h, I = a * e - b * d;
+    var w = G * sx0 + Hh * sy0 + I, ref = G * (x0 + x2) / 2 + Hh * (y0 + y2) / 2 + I;
+    if (Math.abs(w) < 1e-9 || w * ref <= 0) return null;       /* beyond the horizon */
+    return { x: ((e - f * h) * sx0 + (c * h - b) * sy0 + (b * f - c * e)) / w * W, y: ((f * g - d) * sx0 + (a - c * g) * sy0 + (c * d - a * f)) / w * H };
+  }
+  function flipAt(c, r, o) {
+    var x = c * TILE, y = r * TILE;
+    if (x + TILE > -14 && x < W + 14 && y + TILE > -14 && y < H + 14) return;      /* under the window */
+    if (Math.abs(x) > 9000 || Math.abs(y) > 9000) return;
+    var key = c + ':' + r, f = flips[key], now = performance.now();
+    if (f) {
+      f.until = Math.max(f.until, now + o.delay + o.hold);
+      if (o.hot) f.el.classList.add('hot');
+      if (f.state === 2) { f.state = 1; f.el.classList.add('on'); }
+      return;
+    }
+    if (flipCount >= MAXF) return;
+    var el = flipPool.pop();
+    if (!el) { el = document.createElement('div'); el.innerHTML = '<div class="ft-in"><i></i><i class="bk"></i></div>'; flipsEl.appendChild(el); }
+    el.className = 'ft' + (o.axis === 'x' ? ' x' : '') + (o.dir < 0 ? ' neg' : '') + (o.hot ? ' hot' : '');
+    el.style.transform = 'translate3d(' + x + 'px,' + y + 'px,-4px)';
+    el.style.display = '';
+    flips[key] = { el: el, at: now + o.delay, until: now + o.delay + o.hold, state: 0, gone: 0 };
+    flipCount++;
+  }
+  function turnSquares(alive, dt) {
+    if (Math.abs(alive - aliveShown) > .01) { aliveShown = alive; flipsEl.style.setProperty('--alive', alive.toFixed(2)); }
+    var now = performance.now();
+    for (var key in flips) {
+      var f = flips[key];
+      if (f.state === 0 && now >= f.at) { f.el.classList.add('on'); f.state = 1; }
+      else if (f.state === 1 && now >= f.until) { f.el.classList.remove('on'); f.state = 2; f.gone = now + 700; }
+      else if (f.state === 2 && now >= f.gone) { f.el.style.display = 'none'; flipPool.push(f.el); delete flips[key]; flipCount--; }
+    }
+    if (alive < .4) { hand.moved = false; hand.cell = null; return; }
+    if (hand.moved) {
+      hand.moved = false;
+      var b = onBoard(hand.x, hand.y);
+      if (b) {
+        var c = Math.floor(b.x / TILE), r = Math.floor(b.y / TILE), was = hand.cell;
+        if (!was || was[0] !== c || was[1] !== r) {
+          var dc = was ? c - was[0] : 1, dr = was ? r - was[1] : 0, axis = Math.abs(dc) >= Math.abs(dr) ? 'y' : 'x', dir = (axis === 'y' ? dc : -dr) < 0 ? -1 : 1;
+          hand.cell = [c, r];
+          flipAt(c, r, { delay: 0, hold: HOLD, hot: true, axis: axis, dir: dir });
+          [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(function (n, i) { flipAt(c + n[0], r + n[1], { delay: 80 + i * 30, hold: HOLD * .6, axis: axis, dir: dir }); });
+        }
+      }
+    }
+    /* Now and then a square somewhere on screen turns by itself. */
+    idle += dt;
+    if (idle > 1.5) {
+      idle = 0;
+      var s = onBoard(vw * (.08 + Math.random() * .84), vh * (.3 + Math.random() * .62));
+      if (s) flipAt(Math.floor(s.x / TILE), Math.floor(s.y / TILE), { delay: 0, hold: 1500, axis: Math.random() < .5 ? 'x' : 'y', dir: 1 });
+    }
+  }
+  /* A click on the board: a ring of squares goes out from it. */
+  stage.addEventListener('click', function (e) {
+    if (still || cam.lift < .4 || (e.target.closest && e.target.closest('.win'))) return;
+    var b = onBoard(e.clientX, e.clientY);
+    if (!b) return;
+    var c0 = Math.floor(b.x / TILE), r0 = Math.floor(b.y / TILE);
+    for (var dc = -6; dc <= 6; dc++) for (var dr = -6; dr <= 6; dr++) {
+      var d = Math.sqrt(dc * dc + dr * dr);
+      if (d <= 6.2) flipAt(c0 + dc, r0 + dr, { delay: d * 60, hold: 480 + (6.2 - d) * 50, hot: d < .5, axis: Math.abs(dc) >= Math.abs(dr) ? 'y' : 'x', dir: dc + dr < 0 ? -1 : 1 });
+    }
+  });
+
   /* ---------- the camera ---------- */
   var cam = key(0, -1), pointer = { x: 0, y: 0 }, clock = 0, showing = -1;
   /* The opening: 1 while the pieces are apart, 0 once they have come together. */
   var apart = 1;
   for (var c0 in FLAT) cam[c0] = APART[c0];
   var opening = new S.Spring(1, { stiffness: 22, damping: 8.5, precision: .002, onUpdate: function (v) { apart = v; } });
-  window.setTimeout(function () { opening.set(0); }, 380);
+  var opened = false;     /* the pieces come together while the rift opens */
   function target(p) {
     var a = KEYS[0], b = KEYS[KEYS.length - 1];
     for (var i = 0; i < KEYS.length - 1; i++) if (p >= KEYS[i].at && p <= KEYS[i + 1].at) { a = KEYS[i]; b = KEYS[i + 1]; break; }
@@ -374,13 +512,15 @@
     for (var n in FLAT) out[n] = S.lerp(a[n], b[n], t);
     return out;
   }
-  function progress() {
-    var top = journey.getBoundingClientRect().top, span = journey.offsetHeight - vh;
-    return span > 0 ? S.clamp(-top / span, 0, 1) : 0;
-  }
   function frame(dt) {
     clock += dt;
-    var p = progress(), goal = target(p), k = 1 - Math.exp(-dt * LAG);
+    var top = journey.getBoundingClientRect().top, span = journey.offsetHeight - vh;
+    if (top > vh * 1.4) return;                 /* the landing is on screen, not this */
+    var raw = span > 0 ? S.clamp(-top / span, 0, 1) : 0;
+    /* Everything below runs on what is left of the scroll once the rift has opened. */
+    var p = S.clamp((raw - RIFT) / (1 - RIFT), 0, 1), goal = target(p), k = 1 - Math.exp(-dt * LAG);
+    drawRift(raw);
+    if (!opened && raw > RIFT * .34) { opened = true; if (raw > RIFT * 2) opening.jump(0); else opening.set(0); }
     if (apart > .002 && p < .02) { var a = S.clamp(apart, 0, 1.2); for (var m in FLAT) goal[m] = S.lerp(goal[m], APART[m], a); k = 1; }
     for (var n in FLAT) cam[n] += (goal[n] - cam[n]) * k;
     /* The zoom-through: into the chip, kept under the same point of the screen as it grows. */
@@ -414,6 +554,7 @@
     rig.style.transform = 'translate3d(' + (cam.tx * vw - cam.px).toFixed(1) + 'px,' + (cam.ty * vh - cam.py).toFixed(1) + 'px,0) rotateX(' + rx.toFixed(3) + 'deg) rotateZ(' + rz.toFixed(3) + 'deg) scale(' + (fit * cam.s).toFixed(4) + ')';
     stage.style.perspective = cam.persp.toFixed(0) + 'px';
     board.style.opacity = glow.style.opacity = veil.style.opacity = alive.toFixed(3);
+    turnSquares(alive, dt);
     var flat = 1 - S.smooth(0, .5, cam.lift), early = p < .5;
     descriptor.style.opacity = early ? flat.toFixed(3) : '0';
     cue.style.opacity = early ? flat.toFixed(3) : '0';
@@ -509,6 +650,7 @@
   window.addEventListener('pointermove', function (e) {
     pointer.x = (e.clientX / Math.max(1, vw) - .5) * 2;
     pointer.y = (e.clientY / Math.max(1, vh) - .5) * 2;
+    hand.x = e.clientX; hand.y = e.clientY; hand.moved = true;
   }, { passive: true });
 
   S.applyLang();
