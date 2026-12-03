@@ -37,8 +37,8 @@ You are one of several implementers working at the same time on "Marktr", a loca
 
 ## What must never be built
 
-- No automatic posting, scheduling of posts, automatic messages, or anything that acts on a social account for the user. Planning and copying text for the user to post by hand is fine.
-- No paid API, no API key, no account, no telemetry, no network request of any kind from new code (the existing browser panes are the only thing that talks to the network).
+- Nothing goes out to a social account unless the user pressed a button for it and confirmed what goes where and when. Sending is built only in the lanes whose brief says so (`publish`: through the user's own Postiz; `post-flow`: opening a platform's official composer with the text filled in). Outside those: no posting, no scheduling. Never, anywhere: driving a web page to post, automatic messages or replies. Not part of any lane here: anything that gets past a site's bot checks.
+- No paid API, no API key of ours, no account, no telemetry, and no network request from new code except where a brief says so in so many words (the existing browser panes, and the `publish` lane's requests to the user's Postiz).
 - No secrets in files.
 - Nothing that deletes or overwrites a user's file except through the existing safe paths (`Workspace` in `crates/app-core`: confined to the open folder, no overwrite on create, trash instead of delete). A file the app cannot read is never written over.
 
