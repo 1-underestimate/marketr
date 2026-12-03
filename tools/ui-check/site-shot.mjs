@@ -7,10 +7,10 @@
 // Steps: "wait:ms", "y:pixels" (scroll to), "f:0.4" (scroll to that share of
 // the page), "shot:name", "click:x,y" (viewport pixels), "move:x,y",
 // "eval:javascript". Errors the page logs are printed at the end.
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, writeFileSync, rmSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const EDGE = [
@@ -102,7 +102,9 @@ try {
   if (preset.length) await send("Page.addScriptToEvaluateOnNewDocument", { source: preset.join(";") });
   const done = new Promise((r) => (loaded = r));
   await send("Page.navigate", { url });
-  await Promise.race([done, sleep(15000)]);
+  // The time limit must not hold the script open after the page has loaded
+  // (it used to: every run ended fifteen seconds late).
+  await Promise.race([done, new Promise((r) => setTimeout(r, 15000).unref())]);
   await sleep(600);
 
   const evaluate = (expression) => send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
@@ -139,7 +141,37 @@ try {
 } finally {
   console.log(problems.length ? `problems (${problems.length}):\n` + [...new Set(problems)].join("\n") : "no errors logged by the page");
   try { ws?.close(); } catch {}
-  edge.kill();
-  await sleep(400);
-  try { rmSync(profile, { recursive: true, force: true }); } catch {}
+  await closeBrowser();
+}
+
+// Edge hands the work to a second process and the one started here exits at
+// once, so killing our child stops nothing: every run used to leave a whole
+// browser behind (ten processes, half a gigabyte). Ask the browser itself to
+// close, then stop whatever still runs on this run's profile, then remove it.
+async function closeBrowser() {
+  const version = `http://127.0.0.1:${port}/json/version`;
+  try {
+    const info = await (await fetch(version)).json();
+    const browser = new WebSocket(info.webSocketDebuggerUrl);
+    await new Promise((ok, fail) => { browser.onopen = ok; browser.onerror = fail; });
+    browser.send(JSON.stringify({ id: 1, method: "Browser.close" }));
+  } catch {}
+  for (let i = 0; i < 20; i++) {
+    try { await fetch(version); } catch { break; }
+    await sleep(150);
+  }
+  try { edge.kill(); } catch {}
+  // The profile's folder name is random and only letters, digits and dashes,
+  // so it names this run's processes and nobody else's.
+  spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
+    `Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | ` +
+    `Where-Object { $_.CommandLine -like '*${basename(profile)}*' } | ` +
+    `ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`,
+  ], { stdio: "ignore" });
+  for (let i = 0; i < 10; i++) {
+    try { rmSync(profile, { recursive: true, force: true }); } catch {}
+    if (!existsSync(profile)) break;
+    await sleep(200);
+  }
+  if (existsSync(profile)) console.error("left behind:", profile);
 }

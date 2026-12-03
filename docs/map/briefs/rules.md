@@ -30,6 +30,7 @@ You are one of several implementers working at the same time on "Marktr", a loca
 - Anything that creates files: use a folder under `<lane>\.lane\scratch\` and open it with `--folder`. Never write into `Dummy-project\` (the owner's own files; reading is fine).
 - Screenshots go to `<lane>\.lane\shots\`. Read the ones you take. Keep within the number your brief allows.
 - Close every app copy you started before you finish.
+- A browser you start yourself for a check (a headless Edge for a page or a script) is yours to close, and killing the process you started does not close it: Edge hands the work to a second process and the first one exits. Close it through its debugging port (`Browser.close`), as `tools/ui-check/site-shot.mjs` does, and use that script instead of writing your own when it fits. Before you finish, run `pwsh tools/dev/stop-test-browsers.ps1`: it must say `No leftover test browsers.` for the profiles you made (twenty-four forgotten ones once took 14 GB of memory and 11 GB of disk from the owner's machine).
 
 ## Files many workers edit
 
