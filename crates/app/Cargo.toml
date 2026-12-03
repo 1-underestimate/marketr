@@ -24,6 +24,10 @@ futures = "0.3.34"
 # The user's UTC offset when a page is clipped, so a clip is dated by the
 # local clock. Already in the graph through GPUI; MIT OR Apache-2.0.
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
+# The Asset Library's thumbnails: a picture decoded and shrunk to a small
+# square. Already in the graph through GPUI, which turns on the formats;
+# MIT OR Apache-2.0.
+image = { version = "0.25.10", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 # The embedded browser (WebView2) of Browser panes; this workspace.

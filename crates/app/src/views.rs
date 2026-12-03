@@ -30,15 +30,15 @@ pub struct ViewState<'a> {
 
 pub fn render(kind: PaneKind, state: ViewState, cx: &App) -> AnyElement {
     match kind {
-        // The empty tab's chooser and the storyboard act on the shell, so
-        // the shell draws them (`shell/new_tab.rs`, `shell/storyboard.rs`);
-        // this is never shown.
-        PaneKind::Welcome | PaneKind::Storyboard => div().into_any_element(),
+        // The empty tab's chooser, the storyboard and the asset library act
+        // on the shell, so the shell draws them (`shell/new_tab.rs`,
+        // `shell/storyboard.rs`, `shell/asset_library.rs`); this is never
+        // shown.
+        PaneKind::Welcome | PaneKind::Storyboard | PaneKind::Assets => div().into_any_element(),
         PaneKind::Notes => notes(state, cx),
         PaneKind::Browser => browser(cx),
         PaneKind::Social => social(cx),
         PaneKind::Analytics => analytics(cx),
-        PaneKind::Assets => assets(cx),
         PaneKind::Calendar => calendar(cx),
         PaneKind::PostEditor => post_editor(cx),
         PaneKind::Converter => converter(cx),
@@ -375,32 +375,6 @@ fn analytics(cx: &App) -> AnyElement {
                 .child(slot("Sankey diagram", cx).flex_1().h_full()),
         )
         .child(slot("Audience", cx).w_full().h(px(72.)))
-        .into_any_element()
-}
-
-fn assets(cx: &App) -> AnyElement {
-    let row = || {
-        let mut row = h_flex().flex_1().gap_3();
-        for _ in 0..5 {
-            row = row.child(slot("Thumbnail", cx).flex_1().h_full());
-        }
-        row
-    };
-    page()
-        .child(view_heading(
-            PaneKind::Assets,
-            "Images and videos with thumbnails and tags",
-            cx,
-        ))
-        .child(
-            h_flex()
-                .gap_2()
-                .child(slot("Search", cx).flex_1().h(px(28.)).rounded_full())
-                .child(slot("Tags", cx).w(px(120.)).h(px(28.)).rounded_full()),
-        )
-        .child(row())
-        .child(row())
-        .child(row())
         .into_any_element()
 }
 

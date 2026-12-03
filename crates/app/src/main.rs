@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod applog;
+mod asset_library;
 mod assets;
 mod board_io;
 mod board_tools;
@@ -24,6 +25,7 @@ mod social;
 mod start;
 mod store;
 mod tabs;
+mod thumbnail;
 mod tree_io;
 mod tree_model;
 mod ui;

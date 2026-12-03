@@ -7,6 +7,7 @@ use gpui_kit::component::menu::AppMenuBar;
 use gpui_kit::*;
 
 use super::Shell;
+use super::asset_library;
 use super::board;
 use super::file_tree;
 use super::overlays;
@@ -90,6 +91,7 @@ pub fn register_actions(shell: &Entity<Shell>, window: AnyWindowHandle, cx: &mut
     overlays::bind_keys(cx);
     file_tree::bind_keys(cx);
     board::bind_keys(cx);
+    asset_library::bind_keys(cx);
 }
 
 /// Installs the menus; call again when a title that follows state changes.

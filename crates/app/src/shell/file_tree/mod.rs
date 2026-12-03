@@ -156,6 +156,12 @@ impl FileTree {
         self.folder.as_deref()
     }
 
+    /// Whether a folder is open, not only remembered after it could not
+    /// be opened.
+    pub fn is_open(&self) -> bool {
+        self.workspace.is_some()
+    }
+
     /// Once the folder being opened is shown: opens `expand` (and the
     /// folders above), and selects `select`. For start-up flags.
     pub fn reveal_when_open(&mut self, expand: Vec<RelPath>, select: Option<RelPath>) {
