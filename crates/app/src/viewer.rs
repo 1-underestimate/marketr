@@ -15,6 +15,7 @@ pub enum FileKind {
     Image,
     Video,
     Audio,
+    Pdf,
     Other,
 }
 
@@ -39,6 +40,7 @@ impl FileKind {
             FileKind::Image => "Image",
             FileKind::Video => "Video",
             FileKind::Audio => "Audio",
+            FileKind::Pdf => "PDF",
             FileKind::Other => "File",
         }
     }
@@ -54,7 +56,7 @@ impl FileKind {
 
     pub fn icon_path(self) -> &'static str {
         match self {
-            FileKind::Markdown | FileKind::Text => "icons/file-text.svg",
+            FileKind::Markdown | FileKind::Text | FileKind::Pdf => "icons/file-text.svg",
             FileKind::Image => "icons/file-image.svg",
             FileKind::Video => "icons/file-video-camera.svg",
             FileKind::Audio => "icons/file-music.svg",
@@ -80,6 +82,7 @@ pub fn classify(name: &str) -> FileKind {
         }
         "mp4" | "mov" | "mkv" | "webm" | "avi" | "m4v" => FileKind::Video,
         "mp3" | "wav" | "m4a" | "aac" | "flac" | "ogg" | "opus" => FileKind::Audio,
+        "pdf" => FileKind::Pdf,
         _ => FileKind::Other,
     }
 }
@@ -234,6 +237,7 @@ mod tests {
         assert_eq!(classify("photo.PNG"), FileKind::Image);
         assert_eq!(classify("central cee edit.mp4"), FileKind::Video);
         assert_eq!(classify("voice.m4a"), FileKind::Audio);
+        assert_eq!(classify("Report.PDF"), FileKind::Pdf);
         assert_eq!(classify("board.excalidraw"), FileKind::Other);
     }
 
@@ -266,6 +270,7 @@ mod tests {
             FileKind::Image,
             FileKind::Video,
             FileKind::Audio,
+            FileKind::Pdf,
             FileKind::Other,
         ] {
             assert_eq!(kind.pane(), PaneKind::Preview);

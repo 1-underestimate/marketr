@@ -21,6 +21,8 @@
 //!   [`clean_url`] and [`quote_markdown`] keep sign-ins and page markup out.
 //! - [`boards`]: the whiteboard of a folder as data (items, hit tests, undo)
 //!   and its JSON file.
+//! - [`walk_files`]: a capped walk of a folder for the files a caller picks
+//!   by name (the Asset Library's media).
 //!
 //! No GPUI or other UI dependency: the shell calls this from a background
 //! thread and renders the results.
@@ -34,6 +36,7 @@ mod path;
 mod platform;
 mod rules;
 mod text_file;
+mod walk;
 mod watch;
 mod workspace;
 
@@ -48,6 +51,7 @@ pub use notes::{
 pub use path::RelPath;
 pub use platform::plain_path;
 pub use text_file::{FileStamp, LineEnding, TextFile};
+pub use walk::{FoundFile, WalkLimits, Walked, walk_files};
 pub use watch::{Changes, WatchConfig, WatchEvent, Watcher};
 pub use workspace::{Entry, EntryKind, Workspace};
 

@@ -117,7 +117,7 @@ impl PaneKind {
             PaneKind::Browser => "Browse the web and clip what you find",
             PaneKind::Social => "Your feeds side by side, one per account",
             PaneKind::Analytics => "Results from every platform in one place",
-            PaneKind::Assets => "Images and videos with their tags",
+            PaneKind::Assets => "Find the folder's images, videos and PDFs",
             PaneKind::Calendar => "Plan posts on a month view",
             PaneKind::PostEditor => "One draft with a variant per platform",
             PaneKind::Converter => "Shrink or convert files for each site",
@@ -136,10 +136,10 @@ impl PaneKind {
             | PaneKind::Storyboard
             | PaneKind::Browser
             | PaneKind::Social
+            | PaneKind::Assets
             | PaneKind::Preview
             | PaneKind::Clips => true,
             PaneKind::Analytics
-            | PaneKind::Assets
             | PaneKind::Calendar
             | PaneKind::PostEditor
             | PaneKind::Converter => false,
@@ -1356,6 +1356,7 @@ mod tests {
                 PaneKind::Storyboard,
                 PaneKind::Browser,
                 PaneKind::Social,
+                PaneKind::Assets,
                 PaneKind::Preview,
                 PaneKind::Clips,
             ]
@@ -1364,7 +1365,6 @@ mod tests {
             sketches,
             [
                 PaneKind::Analytics,
-                PaneKind::Assets,
                 PaneKind::Calendar,
                 PaneKind::PostEditor,
                 PaneKind::Converter,

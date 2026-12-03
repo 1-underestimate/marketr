@@ -15,6 +15,7 @@
 //! layout in step.
 
 mod actions;
+mod asset_library;
 mod board;
 mod browser;
 mod chrome;
@@ -108,6 +109,8 @@ pub struct Shell {
     notes: notes::Notes,
     /// The boards and texts of Storyboard panes.
     storyboards: storyboard::Storyboards,
+    /// The Asset Library panes and the folder's media they list.
+    assets: asset_library::AssetPanes,
     /// The embedded browsers of Browser and SNS Columns panes.
     web: browser::Web,
     /// The SNS columns: which sites, in what order; saved.
@@ -209,6 +212,7 @@ impl Shell {
                     }
                     FileTreeEvent::DiskChanged => {
                         shell.index.update(cx, |index, cx| index.reload_soon(cx));
+                        shell.assets_disk_changed(cx);
                     }
                     FileTreeEvent::FolderChanged => {
                         let now = shell.file_tree.read(cx).folder().map(str::to_string);
@@ -266,6 +270,7 @@ impl Shell {
             graph: None,
             notes: notes::Notes::new(open_notes),
             storyboards: storyboard::Storyboards::default(),
+            assets: asset_library::AssetPanes::new(cx),
             web,
             social,
             social_selected: None,
@@ -713,6 +718,7 @@ impl Shell {
             self.swap_notes(section, drag.pane, pane);
             self.swap_storyboards(section, drag.pane, pane);
             self.swap_clips(section, drag.pane, pane);
+            self.swap_asset_views(section, drag.pane, pane);
             self.strips.swap(section, drag.pane, pane);
             cx.notify();
         }
@@ -782,6 +788,7 @@ impl Render for Shell {
         self.sync_notes(window, cx);
         self.sync_storyboards(window, cx);
         self.sync_clips(window, cx);
+        self.sync_assets(window, cx);
         self.sync_graph(cx);
         self.sync_browsers(window, cx);
         self.sync_strips(cx);
