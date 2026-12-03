@@ -168,6 +168,8 @@
     lens.x = e.offsetX / Math.max(1, screen.clientWidth); lens.y = e.offsetY / Math.max(1, screen.clientHeight); lens.on = e.pointerType !== 'touch';
   });
   screen.addEventListener('pointerleave', function () { lens.on = false; });
+  /* The card moves under a pointer that is still: the lens waits for the pointer to move again. */
+  window.addEventListener('scroll', function () { lens.on = false; }, { passive: true });
 
   /* ---------- sizes ---------- */
   var vw = 0, vh = 0, cw = 0, ch = 0, cx = 0, restY = 0, heroY = 0, PLATE = 300, M = 28, slotY = 0;

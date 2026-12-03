@@ -44,7 +44,7 @@
     /*   the lens: under the pointer the picture is a dot matrix again */
     '    float d = distance(vec2(p.x, p.y / uRatio), vec2(uLens.x, uLens.y / uRatio));',
     '    float f = (1. - smoothstep(uLens.z * .45, uLens.z, d)) * uLens.w;',
-    '    vRho = mix(rho, .2 + .16 * (1. - f) + .05 * sin(uTime * 3. + aRnd.y * 6.28), f);',
+    '    vRho = mix(rho, .31 + .1 * (1. - f) + .03 * sin(uTime * 3. + aRnd.y * 6.28), f);',
     '    vGround = max(uGround, f);',
     '    vAlpha = uLens.w > 0. && uGround < .5 ? f : 1.;',
     '    vCol = aCol0;',
