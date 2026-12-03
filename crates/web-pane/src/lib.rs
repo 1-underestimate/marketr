@@ -2,7 +2,7 @@
 //!
 //! Windows only for now (WebView2 through lb-wry). The pure rules (address
 //! parsing, navigation policy, profiles, visibility, shortcuts, settings,
-//! clips, overlays) have no platform code and carry the tests.
+//! clips, extracts, overlays) have no platform code and carry the tests.
 //!
 //! Host checklist:
 //! 1. Call [`init`] once.
@@ -21,6 +21,7 @@
 
 pub mod address;
 pub mod clip;
+pub mod extract;
 pub mod keys;
 pub mod lifecycle;
 pub mod local;
@@ -44,6 +45,7 @@ mod view;
 
 pub use address::{AddressAction, parse_address};
 pub use clip::Clip;
+pub use extract::{ExtractKind, Extracted};
 pub use keys::Shortcut;
 pub use local::{LocalFolder, LocalFolderError, LocalRefusal, MediaKind};
 pub use overlay::{OverlayKind, OverlayToken};
@@ -62,7 +64,7 @@ pub use native::{ClearData, DownloadOutcome};
 pub use registry::{check_profile, is_profile_open, profile_views, release_profile};
 #[cfg(windows)]
 pub use view::{
-    BrowserEvent, BrowserOptions, BrowserView, ClipPage, FocusAddress, GoBack, GoForward, KEY_CONTEXT, Reload,
+    BrowserEvent, BrowserOptions, BrowserView, CancelPick, ClipPage, FocusAddress, GoBack, GoForward, KEY_CONTEXT, Reload,
     ReservedShortcut, StopLoading, ViewState, init,
 };
 

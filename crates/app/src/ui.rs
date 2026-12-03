@@ -533,6 +533,18 @@ pub const CLIPS_EMPTY_ICON_SIZE: f32 = 28.;
 /// Widest an empty state's text gets, so it wraps into a short block.
 pub const CLIPS_EMPTY_MAX_WIDTH: f32 = 320.;
 
+// Extract: reading the page in a Browser pane into a clip note. The button
+// and its menu are the browser toolbar's own (web-pane); these are the
+// icons of the commands in the palette.
+/// Extract Text: the article as Markdown.
+pub const EXTRACT_TEXT_ICON: &str = "icons/scan-text.svg";
+/// Extract Links: every link on the page.
+pub const EXTRACT_LINKS_ICON: &str = "icons/link.svg";
+/// Extract Table: the page's tables.
+pub const EXTRACT_TABLE_ICON: &str = "icons/table.svg";
+/// Pick Similar Items: the items of a list the user points at.
+pub const EXTRACT_LIST_ICON: &str = "icons/square-dashed-mouse-pointer.svg";
+
 /// How panes and tabs move as they open and close: quick at first, then
 /// settling into place (a cubic ease-out). `t` and the result run 0 to 1.
 pub fn settle(t: f32) -> f32 {

@@ -88,6 +88,7 @@ mod on_windows {
     use crate::branding::APP_ID;
     use crate::clip_io;
     use crate::commands::Command;
+    use crate::extract_io;
     use crate::panes::PaneKind;
     use crate::persist::SavedPages;
     use crate::social::{self, Column, Move};
@@ -141,6 +142,26 @@ mod on_windows {
         /// The file it shows, as a path inside the folder.
         shown: String,
         _events: Subscription,
+    }
+
+    /// The note kind of what a page's extract script read.
+    fn note_kind(kind: web_pane::ExtractKind) -> app_core::ExtractKind {
+        match kind {
+            web_pane::ExtractKind::Text => app_core::ExtractKind::Text,
+            web_pane::ExtractKind::Links => app_core::ExtractKind::Links,
+            web_pane::ExtractKind::Table => app_core::ExtractKind::Table,
+            web_pane::ExtractKind::List => app_core::ExtractKind::List,
+        }
+    }
+
+    /// The page's extract script for a command's kind.
+    fn page_kind(kind: app_core::ExtractKind) -> web_pane::ExtractKind {
+        match kind {
+            app_core::ExtractKind::Text => web_pane::ExtractKind::Text,
+            app_core::ExtractKind::Links => web_pane::ExtractKind::Links,
+            app_core::ExtractKind::Table => web_pane::ExtractKind::Table,
+            app_core::ExtractKind::List => web_pane::ExtractKind::List,
+        }
     }
 
     /// The window's web views and what guards overlays against them.
@@ -845,6 +866,30 @@ mod on_windows {
             }
         }
 
+        /// Extract Text, Links, Table and Pick Similar Items (palette and the
+        /// Browser menu; no keys): reads the showing tab of the focused
+        /// Browser pane, as its toolbar's Extract button does. Elsewhere it
+        /// says there is no page to extract.
+        pub fn extract_focused_page(&mut self, kind: app_core::ExtractKind, cx: &mut Context<Self>) {
+            let active = self.sections.active();
+            let (section, pane) = (active.id, active.panes.focused());
+            let page = match active.panes.kind_of(pane) {
+                Some(PaneKind::Browser) => self
+                    .web
+                    .tabs
+                    .get(&(section, pane))
+                    .and_then(|tabs| self.web.panes.get(&(section, pane, tabs.active()))),
+                _ => None,
+            };
+            match page {
+                Some(page) => page.view.update(cx, |page, cx| page.extract(page_kind(kind), cx)),
+                None => self.show_status(
+                    "There is no page to extract here. Extract reads the page of a Browser pane.",
+                    cx,
+                ),
+            }
+        }
+
         /// Where a browser sits now (panes swap, so it is looked up).
         fn pane_of(&self, view: &Entity<BrowserView>) -> Option<(u32, u32)> {
             self.web
@@ -913,6 +958,17 @@ mod on_windows {
                 BrowserEvent::Clipped(clip) => self.on_clipped(clip, window, cx),
                 BrowserEvent::ClipFailed(reason) => {
                     overlays::notify_warning(format!("Could not clip the page: {reason}"), window, cx);
+                }
+                BrowserEvent::Extracted(extracted) => self.on_extracted(extracted, window, cx),
+                // Said where it is seen, without a notification that would
+                // freeze the pages.
+                BrowserEvent::ExtractFailed { reason, .. } => {
+                    let message = extract_io::failed_message(reason);
+                    self.log_warning(&message, cx);
+                    self.show_status(message, cx);
+                }
+                BrowserEvent::PickCancelled => {
+                    self.show_status("Picking was cancelled. Nothing was saved.", cx);
                 }
                 // The view shows these itself; the log keeps them.
                 BrowserEvent::NavigationRefused { url, reason } => {
@@ -1005,6 +1061,56 @@ mod on_windows {
                         format!("Could not save the clip: {reason}")
                     };
                     overlays::notify_warning(message, window, cx);
+                }
+            }
+        }
+
+        /// What a page's extract script read is saved as a clip note in the
+        /// open folder's `clips/`, off the UI thread, and opens in a Notes
+        /// pane beside the page.
+        fn on_extracted(&mut self, extracted: &web_pane::Extracted, window: &mut Window, cx: &mut Context<Self>) {
+            let Some(root) = self.file_tree.read(cx).folder().map(PathBuf::from) else {
+                let message = "Open a folder to save what you extract.";
+                self.log_info(message, cx);
+                self.show_status(message, cx);
+                return;
+            };
+            let at = UNIX_EPOCH + Duration::from_millis(extracted.extracted_at_ms);
+            let page = extract_io::Page {
+                url: extracted.url.clone(),
+                title: extracted.title.clone(),
+                at_ms: extracted.extracted_at_ms,
+                offset_minutes: clip_io::local_offset_minutes(at),
+            };
+            let (kind, json) = (note_kind(extracted.kind), extracted.json.clone());
+            let task = cx.background_spawn(async move { extract_io::save_into(&root, kind, &json, &page) });
+            cx.spawn_in(window, async move |this, cx| {
+                let outcome = task.await;
+                let _ = this.update_in(cx, |shell, window, cx| shell.extract_saved(outcome, window, cx));
+            })
+            .detach();
+        }
+
+        /// Says what became of an extract: saved (the status bar and the
+        /// log, and the note opens), nothing found (the same, nothing
+        /// saved), or not saved (a notification).
+        fn extract_saved(&mut self, outcome: extract_io::Outcome, window: &mut Window, cx: &mut Context<Self>) {
+            match outcome {
+                extract_io::Outcome::Saved { path, kind, count, cut, cleaned } => {
+                    let message = extract_io::saved_message(&path, kind, count, cut, cleaned);
+                    self.log_info(&message, cx);
+                    self.show_status(message, cx);
+                    self.index.update(cx, |index, cx| index.reload_soon(cx));
+                    self.clips_changed(cx);
+                    self.open_note(path, window, cx);
+                }
+                extract_io::Outcome::Nothing(message) => {
+                    self.log_info(&message, cx);
+                    self.show_status(message, cx);
+                }
+                extract_io::Outcome::Failed(reason) => {
+                    self.log_warning(format!("Could not save an extract: {reason}"), cx);
+                    overlays::notify_warning(format!("Could not save the extract: {reason}"), window, cx);
                 }
             }
         }
@@ -1319,6 +1425,10 @@ mod elsewhere {
 
         pub fn clip_focused_page(&mut self, cx: &mut Context<Self>) {
             self.show_status("There is no page to clip here.", cx);
+        }
+
+        pub fn extract_focused_page(&mut self, _kind: app_core::ExtractKind, cx: &mut Context<Self>) {
+            self.show_status("There is no page to extract here.", cx);
         }
 
         pub(in super::super) fn swap_browsers(&mut self, _section: u32, _a: u32, _b: u32) {}

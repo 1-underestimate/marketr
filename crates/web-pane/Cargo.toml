@@ -13,7 +13,8 @@ path = "src/lib.rs"
 gpui-kit = "0.11"
 # All of these are already in the workspace graph; MIT OR Apache-2.0.
 serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.154"
+# `raw_value`: a picked list is handed on as the page gave it, unparsed.
+serde_json = { version = "1.0.154", features = ["raw_value"] }
 url = "2.5.9"
 futures = "0.3.34"
 log = "0.4.35"

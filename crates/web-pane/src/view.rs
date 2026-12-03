@@ -22,6 +22,7 @@ use gpui_kit::*;
 use crate::address::{AddressAction, parse_address};
 use crate::clip::{Clip, build_clip};
 use crate::element::WebArea;
+use crate::extract::{self, ExtractKind, Extracted};
 use crate::icons;
 use crate::keys::{BROWSER_SHORTCUTS, BrowserKey, Shortcut, ShortcutError};
 use crate::layer::{Slot, Snapshot, WebLayer};
@@ -47,6 +48,8 @@ gpui_kit::actions!(
         StopLoading,
         /// Clip the page (title, URL, selected text).
         ClipPage,
+        /// End picking similar items, if the user is picking.
+        CancelPick,
     ]
 );
 
@@ -63,6 +66,8 @@ pub fn init(cx: &mut App) {
         KeyBinding::new("ctrl-r", Reload, Some(KEY_CONTEXT)),
         KeyBinding::new("alt-left", GoBack, Some(KEY_CONTEXT)),
         KeyBinding::new("alt-right", GoForward, Some(KEY_CONTEXT)),
+        // Passed on when no pick is waiting.
+        KeyBinding::new("escape", CancelPick, Some(KEY_CONTEXT)),
     ]);
 }
 
@@ -184,6 +189,13 @@ pub enum BrowserEvent {
     Closed,
     Clipped(Clip),
     ClipFailed(String),
+    /// An extract script answered with what it read (see [`extract`]).
+    Extracted(Extracted),
+    /// An extract could not run, or its answer could not be taken; `reason`
+    /// is a sentence part (`the page is still loading`).
+    ExtractFailed { kind: ExtractKind, reason: String },
+    /// Picking similar items ended without a pick (Escape, or Cancel pick).
+    PickCancelled,
     /// A reserved shortcut arrived from the page and was dispatched.
     ReservedShortcut(String),
     FocusChanged(bool),
@@ -199,7 +211,17 @@ pub enum BrowserEvent {
 
 const TOOLBAR_HEIGHT: f32 = 36.0;
 const MENU_WIDTH: f32 = 280.0;
+const EXTRACT_MENU_WIDTH: f32 = 240.0;
 const NOTICE_SECS: u64 = 8;
+
+/// An extract that was asked for and has not answered: the page as the
+/// user saw it when they asked.
+struct PendingExtract {
+    seq: u64,
+    kind: ExtractKind,
+    url: String,
+    title: String,
+}
 
 /// A browser pane: toolbar plus page.
 pub struct BrowserView {
@@ -221,6 +243,15 @@ pub struct BrowserView {
     notice: Option<(u64, SharedString)>,
     notice_seq: u64,
     toolbar_bounds: Rc<Cell<Bounds<Pixels>>>,
+    /// Where the Extract button is, for its menu.
+    extract_bounds: Rc<Cell<Bounds<Pixels>>>,
+    /// The open menu is the Extract menu (else the page menu).
+    extract_menu: bool,
+    /// The extract waiting for its answer; a pick waits for the user.
+    extracting: Option<PendingExtract>,
+    extract_seq: u64,
+    /// The last navigation failed: the page shown is an error page.
+    load_failed: bool,
     data_folder: Option<String>,
     asked_downloads: HashMap<u64, DownloadRequest>,
     focus: FocusHandle,
@@ -309,6 +340,11 @@ impl BrowserView {
             notice: None,
             notice_seq: 0,
             toolbar_bounds: Rc::new(Cell::new(Bounds::default())),
+            extract_bounds: Rc::new(Cell::new(Bounds::default())),
+            extract_menu: false,
+            extracting: None,
+            extract_seq: 0,
+            load_failed: false,
             data_folder: None,
             asked_downloads: HashMap::new(),
             focus,
@@ -555,6 +591,72 @@ impl BrowserView {
         }
     }
 
+    /// Read the page the user is looking at with the `kind` script; the
+    /// answer arrives as [`BrowserEvent::Extracted`] (or `ExtractFailed`).
+    /// Only a web page that has loaded is read, and only now: nothing else
+    /// is requested and nothing waits in the background. Picking similar
+    /// items waits for the user's click on the page (Escape, or asking for
+    /// it again, cancels). A newer request replaces one that is waiting.
+    pub fn extract(&mut self, kind: ExtractKind, cx: &mut Context<Self>) {
+        if kind == ExtractKind::List && self.is_picking() {
+            self.cancel_pick(cx);
+            return;
+        }
+        let refusal = if self.state != ViewState::Ready {
+            Some("the page is not open yet")
+        } else if self.options.local.is_some() {
+            Some("this view only shows files")
+        } else if self.loading {
+            Some("the page is still loading. Try again once it has loaded")
+        } else if self.load_failed {
+            Some("the page did not load")
+        } else if !extract::can_extract(&self.url) {
+            Some("only web pages can be extracted")
+        } else {
+            None
+        };
+        if let Some(reason) = refusal {
+            cx.emit(BrowserEvent::ExtractFailed { kind, reason: reason.into() });
+            return;
+        }
+        if self.is_picking() {
+            self.with_native(|n| n.cancel_pick());
+        }
+        self.extract_seq += 1;
+        let seq = self.extract_seq;
+        self.extracting = Some(PendingExtract { seq, kind, url: self.url.clone(), title: self.title.clone() });
+        let started = match kind {
+            ExtractKind::List => self.with_native(|n| {
+                n.run_pick(seq);
+                // So Escape reaches the page.
+                n.focus();
+            }),
+            _ => self.with_native(|n| n.run_extract(kind.script(), seq)),
+        };
+        if started.is_none() {
+            self.extracting = None;
+            cx.emit(BrowserEvent::ExtractFailed { kind, reason: "the page is not open yet".into() });
+        }
+        cx.notify();
+    }
+
+    /// Whether the user is picking similar items on the page now.
+    pub fn is_picking(&self) -> bool {
+        self.extracting.as_ref().is_some_and(|p| p.kind == ExtractKind::List)
+    }
+
+    /// End picking similar items; [`BrowserEvent::PickCancelled`] follows.
+    pub fn cancel_pick(&mut self, cx: &mut Context<Self>) {
+        if !self.is_picking() {
+            return;
+        }
+        if self.with_native(|n| n.cancel_pick()).is_none() {
+            self.extracting = None;
+            cx.emit(BrowserEvent::PickCancelled);
+        }
+        cx.notify();
+    }
+
     /// Keep the view hidden (or allow it again) regardless of painting.
     pub fn set_visible(&mut self, visible: bool, cx: &mut Context<Self>) {
         self.slot.wanted.set(visible);
@@ -651,13 +753,23 @@ impl BrowserView {
         if self.slot.menu.get().is_none() {
             let token = self.layer.begin_overlay(OverlayKind::Popup, None, window, cx);
             self.slot.menu.set(Some(token));
+            self.extract_menu = false;
             cx.notify();
+        }
+    }
+
+    /// The Extract button's menu: Text, Links, Table, Pick similar items.
+    pub fn open_extract_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.slot.menu.get().is_none() {
+            self.open_menu(window, cx);
+            self.extract_menu = true;
         }
     }
 
     pub fn close_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(token) = self.slot.menu.take() {
             self.layer.end_overlay(token, window);
+            self.extract_menu = false;
             cx.notify();
         }
     }
@@ -861,6 +973,12 @@ impl BrowserView {
             NativeEvent::LoadStarted { url, redirected } => {
                 self.security.navigation_started(redirected);
                 self.loading = true;
+                self.load_failed = false;
+                // What was asked of the page that is going away is dropped;
+                // a pick waiting on it is ended.
+                if self.extracting.take().is_some_and(|p| p.kind == ExtractKind::List) {
+                    self.with_native(|n| n.cancel_pick());
+                }
                 cx.emit(BrowserEvent::LoadingStarted(url));
             }
             NativeEvent::LoadFinished { ok, status } => {
@@ -870,6 +988,10 @@ impl BrowserView {
                 // 9 (CONNECTION_ABORTED) and 14 (OPERATION_CANCELED) mean a
                 // newer navigation or a refusal replaced this one.
                 let error = (!ok && status != 9 && status != 14).then(|| format!("web error status {status}"));
+                // Only a cancelled navigation (14) leaves the page that was
+                // there; anything else unsuccessful shows an error page, and
+                // that page's own reloads end aborted (9).
+                self.load_failed = !ok && status != 14;
                 cx.emit(BrowserEvent::LoadingFinished { ok, error });
             }
             NativeEvent::CertificateError { url, status } => {
@@ -988,6 +1110,32 @@ impl BrowserView {
                 }
                 Err(e) => cx.emit(BrowserEvent::ClipFailed(e)),
             },
+            NativeEvent::Extract { seq, devtools, result } => {
+                // An answer for a request that was replaced or dropped.
+                let Some(pending) = self.extracting.take_if(|p| p.seq == seq) else {
+                    return;
+                };
+                let kind = pending.kind;
+                let answer = result.and_then(|raw| if devtools { extract::devtools_value(&raw) } else { Ok(Some(raw)) });
+                match answer.and_then(|json| match json {
+                    Some(json) => extract::check_size(&json).map(|()| Some(json)),
+                    None => Ok(None),
+                }) {
+                    Ok(Some(json)) => {
+                        let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+                        cx.emit(BrowserEvent::Extracted(Extracted {
+                            kind,
+                            url: pending.url,
+                            title: pending.title,
+                            profile: self.options.profile.name.clone(),
+                            extracted_at_ms: now,
+                            json,
+                        }));
+                    }
+                    Ok(None) => cx.emit(BrowserEvent::PickCancelled),
+                    Err(reason) => cx.emit(BrowserEvent::ExtractFailed { kind, reason }),
+                }
+            }
             NativeEvent::ProcessFailed(kind) => {
                 self.loading = false;
                 self.show_notice("The page stopped working. Reload to try again.".into(), cx);
@@ -1068,6 +1216,7 @@ impl BrowserView {
             Security::None => None,
         };
         let bounds_cell = self.toolbar_bounds.clone();
+        let extract_cell = self.extract_bounds.clone();
         let icon_button =
             |id: &'static str, svg: &'static [u8]| Button::new(id).ghost().xsmall().icon(icons::icon(svg));
         h_flex()
@@ -1130,10 +1279,34 @@ impl BrowserView {
                     .on_click(cx.listener(|v, _, _, cx| v.clip(cx))),
             )
             .child(
+                div()
+                    .relative()
+                    .child(canvas(move |b, _, _| extract_cell.set(b), |_, _, _, _| {}).absolute().size_full())
+                    .child(
+                        Button::new("web-extract")
+                            .ghost()
+                            .xsmall()
+                            .icon(icons::icon(icons::EXTRACT))
+                            .label(if self.is_picking() { "Cancel pick" } else { "Extract" })
+                            .disabled(!ready)
+                            .on_click(cx.listener(|v, _, window, cx| {
+                                if v.is_picking() {
+                                    v.cancel_pick(cx);
+                                } else if v.slot.menu.get().is_some() && v.extract_menu {
+                                    v.close_menu(window, cx);
+                                } else {
+                                    v.close_menu(window, cx);
+                                    v.open_extract_menu(window, cx);
+                                }
+                            })),
+                    ),
+            )
+            .child(
                 icon_button("web-menu", icons::MENU).on_click(cx.listener(|v, _, window, cx| {
-                    if v.slot.menu.get().is_some() {
+                    if v.slot.menu.get().is_some() && !v.extract_menu {
                         v.close_menu(window, cx);
                     } else {
+                        v.close_menu(window, cx);
                         v.open_menu(window, cx);
                     }
                 })),
@@ -1250,6 +1423,47 @@ impl BrowserView {
                     .child(SharedString::from(format!("Profile: {}", self.options.profile.name)))
                     .child(div().text_color(muted).child(SharedString::from(format!("Data folder: {folder}")))),
             );
+        deferred(anchored().position(position).snap_to_window().child(menu)).with_priority(1).into_any_element()
+    }
+
+    /// The Extract button's menu, under the button: one row per kind, its
+    /// name and what it reads.
+    fn render_extract_menu(&self, token: crate::overlay::OverlayToken, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme();
+        let (tb, button) = (self.toolbar_bounds.get(), self.extract_bounds.get());
+        let position = point(button.origin.x, tb.origin.y + tb.size.height + px(2.));
+        let layer = self.layer.clone();
+        let (muted, hover) = (theme.muted_foreground, theme.list_hover);
+        let rows = ExtractKind::ALL.map(|kind| {
+            v_flex()
+                .id(SharedString::from(format!("web-extract-{}", kind.id())))
+                .px_2()
+                .py_1()
+                .rounded_md()
+                .cursor_pointer()
+                .hover(move |s| s.bg(hover))
+                .child(div().text_sm().whitespace_nowrap().child(kind.title()))
+                .child(div().text_xs().text_color(muted).whitespace_nowrap().child(kind.hint()))
+                .on_click(cx.listener(move |v, _, window, cx| {
+                    v.close_menu(window, cx);
+                    v.extract(kind, cx);
+                }))
+        });
+        let menu = v_flex()
+            .id("web-extract-popup")
+            .relative()
+            .w(px(EXTRACT_MENU_WIDTH))
+            .p_1()
+            .gap_0p5()
+            .bg(theme.popover)
+            .text_color(theme.popover_foreground)
+            .border_1()
+            .border_color(theme.border)
+            .rounded_md()
+            .shadow_md()
+            .on_mouse_down_out(cx.listener(|v, _, window, cx| v.close_menu(window, cx)))
+            .child(canvas(move |b, _, _| layer.update_overlay(token, b), |_, _, _, _| {}).absolute().size_full())
+            .children(rows);
         deferred(anchored().position(position).snap_to_window().child(menu)).with_priority(1).into_any_element()
     }
 
@@ -1382,7 +1596,9 @@ impl Render for BrowserView {
                         })),
                 )
         });
-        let menu = self.slot.menu.get().map(|token| self.render_menu(token, cx));
+        let menu = self.slot.menu.get().map(|token| {
+            if self.extract_menu { self.render_extract_menu(token, cx) } else { self.render_menu(token, cx) }
+        });
         // Records that this view painted in this frame; the layer ends the
         // menu of a view that did not.
         let (slot, layer) = (self.slot.clone(), self.layer.clone());
@@ -1398,6 +1614,13 @@ impl Render for BrowserView {
             .on_action(cx.listener(|v, _: &GoForward, _, cx| v.forward(cx)))
             .on_action(cx.listener(|v, _: &StopLoading, _, cx| v.stop(cx)))
             .on_action(cx.listener(|v, _: &ClipPage, _, cx| v.clip(cx)))
+            .on_action(cx.listener(|v, _: &CancelPick, _, cx| {
+                if v.is_picking() {
+                    v.cancel_pick(cx);
+                } else {
+                    cx.propagate();
+                }
+            }))
             .child(painted)
             .children(self.options.show_toolbar.then(|| self.render_toolbar(cx).into_any_element()))
             .child(self.render_progress(cx))

@@ -22,6 +22,10 @@ pub const STOP: &[u8] = stroke_svg!(r#"<path d="M6 6l12 12"/><path d="M18 6L6 18
 pub const LOCK: &[u8] =
     stroke_svg!(r#"<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>"#);
 pub const CLIP: &[u8] = stroke_svg!(r#"<path d="M7 3h10a1 1 0 0 1 1 1v17l-6-4-6 4V4a1 1 0 0 1 1-1z"/>"#);
+/// Corners of a frame around lines of text: reading the page into a note.
+pub const EXTRACT: &[u8] = stroke_svg!(
+    r#"<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 8h8"/><path d="M7 12h10"/><path d="M7 16h6"/>"#
+);
 pub const MENU: &[u8] =
     stroke_svg!(r#"<circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/>"#);
 
