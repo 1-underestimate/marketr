@@ -138,13 +138,14 @@ Rust のワークスペースで、クレートは 3 つ。
 手順の正本は `memory/next_session.md` の 6 節。要点:
 
 - ビルドした `app.exe` を**別の場所にコピー**して、コピーを動かす。`target/debug/app-live.exe` は持ち主が開いているもので、触らない。
-- `tools/ui-check/post.ps1` が、アプリの窓にだけクリック・ドラッグ・文字を送る。SendInput、SetCursorPos、SendKeys は使わない（持ち主のマウスとキーボードが動くから）。
+- `tools/ui-check/post.ps1` が、アプリの窓にだけクリック・ドラッグ（左と中ボタン）・ホイール・文字を送る。SendInput、SetCursorPos、SendKeys は使わない（持ち主のマウスとキーボードが動くから）。アプリのコピーは `tools/dev/build-copy.ps1` で作る。
 - いつも `--fresh`（保存を読まない・書かない、ブラウザは使い捨てのプロファイル）。
 - 起動の引数で状態を作る: `--folder <パス>`、`--section N`、`--run <コマンドの id>`（重ねられる）、`--theme light`、`--dock-bottom`、`--dock-right`、`--nav-expanded`、`--state-file <パス>`。
 - 最初のセクションは SNS の 3 サイトを読み込み、1GB 以上使う。関係ない確認は `--section 2` か `--run section.new` で避ける。
 - ファイルを作る確認は、試験用のフォルダで。
-- `--fresh` の使い捨てのブラウザのプロファイルは、一時フォルダの決まった名前に置かれる。**ページを出すアプリを 2 つ同時に起動すると、片方は WebView2 を作れない**。枝を並列で回すときは、起動するコマンドの環境で `TEMP` と `TMP` をその枝の中のフォルダに向ける。
-- **送れないもの**: 修飾キーつきのキー、ホイール、日本語入力。これらはテストで確かめ、報告に「画面では未確認」と書く。
+- `--fresh` の使い捨てのブラウザのプロファイルは、一時フォルダの決まった名前に置かれる。**ページを出すアプリを 2 つ同時に起動すると、片方は WebView2 を作れない**。枝を並列で回すときは、`post.ps1 -Temp <枝>/.lane/tmp` で、そのアプリだけ `TEMP` と `TMP` を枝の中のフォルダに向ける。
+- `post.ps1` は、`-AppArgs` に `--folder` が無ければ空の試験用フォルダを足す（無いとデバッグビルドは持ち主の `Dummy-project` を開く）。空白を含む引数は引用符で囲んで渡す。
+- **送れないもの**: 修飾キーつきのキー（Ctrl + ホイール、Shift + ホイールも）、日本語入力。GPUI は修飾キーを送られたメッセージからではなく本物のキーボードの状態（`GetKeyState`）から読むので、`wheel:x,y,delta,ctrl` の印は効かない。ホイールそのもの（`wheel`）と横のホイール（`hwheel`。Shift + ホイールと同じ横の動き）は送れる。送れないものはテストで確かめ、報告に「画面では未確認」と書く。
 - 撮った画像は自分で読む。暗いテーマ、明るいテーマ、小さいペインの 3 つは必ず見る。
 
 ### 正直に報告する
@@ -153,43 +154,77 @@ Rust のワークスペースで、クレートは 3 つ。
 
 ## 5. 並列の回し方
 
-同じ作業フォルダで 2 人が同時に書くと、片方の書きかけで、もう片方のビルドが壊れる。だから、**指示書 1 枚につき、枝と作業用の複製を 1 つ**。
+同じ作業フォルダで 2 人が同時に書くと、片方の書きかけで、もう片方のビルドが壊れる。だから、**指示書 1 枚につき、枝と作業用の複製を 1 つ**。手で打っていた手順は、どれも 1 度は間違えた（1 つの枝に作業者を 2 人起動して上書きし合った、枝どうしがコンパイルした中身を取り違えた、アプリ 2 つが使い捨てのプロファイルを取り合った、片付けない成果物で午後のうちにディスクが 16 GB 減った）。だから全部 `tools/lane/` と `tools/dev/` のスクリプトにした（一覧は `tools/README.md`）。どれも PowerShell 7 で、`-?` で使い方が出る。危ないときは何も変えずに断る（終了コード 2）。
 
 ```
 Market-Editor/                 本線（main）。取り込みとリリースだけ
   .worktrees/<枝の名前>/        その枝の作業用の複製（git worktree、ブランチ lane/<名前>）
+    .cargo/config.toml         その枝だけのビルドの設定（下の説明）。commit しない
     .lane/rules.md             全員共通の決まり（docs/map/briefs/rules.md の写し）
     .lane/brief.md             その枝の指示書
     .lane/app.exe              その枝でビルドした実行ファイルのコピー
-    .lane/shots/ scratch/      画面の画像、試験用のフォルダ
+    .lane/shots/ scratch/ tmp/ 画面の画像、試験用のフォルダ、その枝のアプリと作業者の一時フォルダ
+    .lane/worker.log  report.md  worker.pid   作業者の出力、最後の報告、プロセス番号（run.ps1）
+    .lane/runs/<時刻>/         前の回の出力
 ```
 
-作り方:
+### 枝を作る
 
-```bash
-git worktree add .worktrees/<名前> -b lane/<名前>
-mkdir -p .worktrees/<名前>/.lane/shots .worktrees/<名前>/.lane/scratch
-cp docs/map/briefs/rules.md  .worktrees/<名前>/.lane/rules.md
-cp docs/map/briefs/<名前>.md .worktrees/<名前>/.lane/brief.md
-
-# ビルドの成果物を、この枝だけのものにする（下の説明を読む）。数字は枝ごとに変える
-mkdir -p .worktrees/<名前>/.cargo
-cat > .worktrees/<名前>/.cargo/config.toml <<'EOF'
-[profile.dev.package.app]
-codegen-units = 250
-[profile.dev.package.app-core]
-codegen-units = 250
-[profile.dev.package.web-pane]
-codegen-units = 250
-EOF
+```powershell
+pwsh tools/lane/new.ps1 -Name <名前>        # 指示書は docs/map/briefs/<名前>.md。-Brief <ファイル>、-From <起点> で変える
 ```
 
-- **ビルドの置き場は共有する**: どの複製でも `CARGO_TARGET_DIR=<本線>/target` を付けて cargo を実行する。大きい依存（GPUI）を作り直さずに済む。ビルドは順番待ちになる（`Blocking waiting for file lock` は正常）。
-- **枝ごとの `.cargo/config.toml` を必ず置く**（上のコマンド）。cargo は、ワークスペースのクレートの成果物の名前を、ワークスペースからの相対パスで決める。だから、置き場を共有しただけだと、どの複製の `app-core` も同じ名前になり、ほかの枝がビルドした中身を「新しいからそのまま使える」と判断して黙って使う（2026-12-03 に実際に起きた）。この設定は、3 つのクレートにだけ枝ごとに違う値（`codegen-units`。250、249、248…と、本線の既定 256 以外で重ならない数）を与えて、成果物の名前を枝ごとに分ける。依存は共有のまま。このファイルは commit しない（`.cargo/` は `.git/info/exclude` に入れてある。新しく clone した所では入れ直す）。
-- `target/debug/app.exe` は最後にビルドした枝のものに替わるので、**ビルドとコピーを 1 つのコマンドで**行い、コピーだけを動かす。
+これがすること（どれも、なぜ要るかと一緒に）:
+
+- `.worktrees/<名前>` に、`main` から切ったブランチ `lane/<名前>` の複製を作る。フォルダかブランチ（手元か origin）が既にあれば断る。前の枝の成果を上書きしないため。
+- `.lane/shots`、`scratch`、`tmp` を作り、決まりと指示書を写す。
+- **枝ごとの `.cargo/config.toml` を書く**。cargo は、ワークスペースのクレートの成果物の名前を、ワークスペースからの相対パスで決める。だから、置き場を共有しただけだと、どの複製の `app-core` も同じ名前になり、ほかの枝がビルドした中身を「新しいからそのまま使える」と判断して黙って使う（2026-12-03 に実際に起きた）。この設定は、3 つのクレートにだけ枝ごとに違う値（`codegen-units`）を与えて、成果物の名前を枝ごとに分ける。依存は共有のまま。値は、ほかの全部の複製の設定を読んで、250 から下へ、まだ誰も使っていない数を選ぶ（本線の既定 256 は使わない）。分けるのは `dev` の成果物（`cargo test` も含む）だけで、`--release` は分かれない。
+- `.git/info/exclude` に `.worktrees/`、`.lane/`、`.cargo/` があることを確かめ、無ければ足す（`.gitignore` にもある）。`.cargo/config.toml` を commit しないため。
+- 最後に、フォルダ、選んだ値、作業者に渡す 1 行を出す。
+
+### 作業者を走らせる
+
+```powershell
+pwsh tools/lane/run.ps1 -Name <名前> -Tool claude|grok|opencode|codex [-Model <id>]
+```
+
+- 作業者を 1 人、窓なし・確認なしで起動する。**その枝に生きている作業者がいれば断る**。同時に 2 つ起動しても、片方は断られる（枝ごとの鍵のファイル）。
+- 渡す言葉は決まった 1 行。作業者の環境は、`CARGO_TARGET_DIR` が本線の `target`、`TEMP` と `TMP` が `.lane/tmp`（アプリのブラウザのプロファイルも、ここに分かれる）。起動したセッションの変数（`CLAUDECODE` など）と、従量課金になる API キー（`ANTHROPIC_API_KEY`、`OPENAI_API_KEY`、`XAI_API_KEY`）は渡さない。どの道具も、サインインしたサブスクリプションで動く。
+- 出力は `.lane/worker.log`（エラーの出力は `worker.err.log`）、プロセス番号は `.lane/worker.pid`、最後の報告は `.lane/report.md`（opencode だけは最後の報告を分けて出せないので、`worker.log` を読む）。終わると `.lane/worker.exit` に終了コード。前の回の出力は `.lane/runs/<時刻>/` に移す。
+- 止める: `taskkill /T /F /PID <run.ps1 が出した番号>`。
+- 道具ごとの起動のしかたは `lanes.md` の 5 節。試すだけなら `-DryRun`（本物の代わりに、待って 1 行書く代役が走る。鍵、ログ、報告は本物と同じ）。
+
+### 見る
+
+```powershell
+pwsh tools/lane/status.ps1
+```
+
+枝ごとに、ブランチ、最後のコミット、コミットしていないファイルの数、`main` より進んだコミットの数、取り込み済みか、作業者が生きているか、`.lane` の大きさ。最後にドライブの空き。何も変えない（git の索引の更新もしない）。
+
+### ビルドと確かめ（作業者も、取り込む人も）
+
+```powershell
+pwsh tools/dev/check.ps1 [-Lane <名前>]                      # cargo test -p app-core、cargo test -p app、cargo check -p app
+pwsh tools/dev/build-copy.ps1 [-Lane <名前>] -To <フォルダ>     # ビルドして app.exe をコピー
+```
+
+- **ビルドの置き場は共有する**: どちらも `CARGO_TARGET_DIR=<本線>/target` を付けて、枝のフォルダで cargo を実行する（cargo は `.cargo/config.toml` を実行したフォルダから読む）。大きい依存（GPUI）を作り直さずに済む。ビルドは順番待ちになる（`Blocking waiting for file lock` は正常。スクリプトは「待っている」と 1 行だけ出す）。`check.ps1` は結果の行と、警告・失敗だけを出す。
+- 枝の `.cargo/config.toml` が無ければ、どちらも断る。
+- `target/debug/app.exe` は最後にビルドした枝のものに替わる。`build-copy.ps1` は、ビルドの直後にコピーし、cargo がその横に残す記録（`target/debug/app.d`）が自分の木の `crates/app/src/main.rs` を指しているかを、コピーの前と 1 秒後に確かめる。違えばビルドし直す（cargo は自分の木の物を置き直すだけ）。コピーだけを動かす。
+- コンパイラの版は、まだ固定していない（この機械は rustc 1.98.0 の `stable`）。`rust-toolchain.toml` で固定する案は持ち主の判断待ち: 入れると、最初の cargo で rustup がその版を新しく取りにいき（数百 MB）、依存の作り直しが起きるかもしれない。入れるなら、ほかに何も走っていないときに、それだけの commit で。
 - 作業者は git を変えない（commit も push もしない）。枝の保存と取り込みは、取り込む人がする。
 - 同時に走らせる数の目安は 5〜6。ビルドの順番待ちと、画面確認のメモリ（アプリ 1 つで数百 MB、SNS を出すと 1GB 以上）が上限を決める。
 - **同じファイルを大きく触る枝を、同時に走らせない**。組み合わせの目安は `lanes.md`。
+
+### ディスクと眠り
+
+- 共有の `target` は、枝 1 本ごとに数 GB ずつ増える（枝ごとの `app`・`app-core`・`web-pane` の成果物と、コンパイラの増分キャッシュ `target/debug/incremental/`）。2026-12-03 の午後には 16 GB 減った。`pwsh tools/lane/clean-target.ps1` が、消してよい物（6 時間触られていない増分キャッシュと、1 日経った `target/ui-check/`・`target/delegate/` のフォルダ）と、消したあとの大きさを見せる。ビルドが走っていないときに `-Apply` で消す（cargo か rustc が動いていれば断る）。`app-live.exe`、作った実行ファイル、依存、`target` の外には触らない。空きは `status.ps1` の最後の行で見る。
+- 作業者が走っている間、**PC を眠らせない**（眠ると作業者もビルドも止まる）。電源の設定は変えずに、`tools/dev/awake.ps1` を動かしておく。作業者が生きている間だけ、Windows に「眠らないで」と頼む（PowerToys Awake と同じ仕組み）。作業者がいなくなるか、スクリプトが終われば元どおり。画面は消えてもよい。ふたを閉じる・スリープを選ぶと、それでも眠る。
+
+```powershell
+Start-Process pwsh -WindowStyle Hidden -ArgumentList '-NoProfile -File tools/dev/awake.ps1'   # -Hours 8 で時間を決めても
+```
 
 ### 共有ファイルがぶつかったとき
 
@@ -203,19 +238,19 @@ EOF
 
 枝が「終わった」と報告してきたら、取り込む人は次の順に進める。1 つでも通らなければ、取り込まずに、足りない点を書いて作業者に返す。
 
-1. **報告を読む**。できなかった所、確かめていない所、指示書にない判断を拾う。
+1. **報告を読む**（`run.ps1` で起動したなら `.lane/report.md`）。できなかった所、確かめていない所、指示書にない判断を拾う。
 2. **差分を読む**（`git -C .worktrees/<名前> diff` と、新しいファイル）。7 節の観点で。
-3. 複製の中で**テストとビルド**を自分で走らせる。
-4. **画面を自分で見る**。作業者の画像を読み、いちばん大事な流れを 1 つ、自分でも動かす。
-5. 枝に**コミット**する（`git -C .worktrees/<名前> add -A`、`.lane/` は無視される）。
+3. 複製の中で**テストとビルド**を自分で走らせる: `pwsh tools/dev/check.ps1 -Lane <名前>`、`pwsh tools/dev/build-copy.ps1 -Lane <名前> -To .worktrees/<名前>/.lane`。
+4. **画面を自分で見る**。作業者の画像を読み、いちばん大事な流れを 1 つ、そのコピーで自分でも動かす（`post.ps1`、ページを出すなら `-Temp`）。
+5. 枝に**保存**する: `pwsh tools/lane/save.ps1 -Name <名前> -Message "<何をなぜ>"`。全部をステージし（`.lane/` と `.cargo/` は入れない）、コミットして `lane/<名前>` を push する。作業者が生きている間は断る。これで、複製が消えても成果は残る。
 6. 本線で `git merge --no-ff lane/<名前>`。ぶつかったら 5 節の決まりで解く。
-7. 本線で**テストとビルド**。ほかの枝と合わさって壊れていないか、取り込んだ機能を画面で 1 回見る。
+7. 本線で**テストとビルド**（`pwsh tools/dev/check.ps1`、`pwsh tools/dev/build-copy.ps1 -To target/ui-check/main`）。ほかの枝と合わさって壊れていないか、取り込んだ機能を画面で 1 回見る。
 8. `README.md` の「今の状態」、`memory/decisions.md`（判断したこと）、`docs/map/lanes.md`（その枝を「取り込み済み」に）、必要なら `features.md` を直す。
 9. 版を上げて（ルートの `Cargo.toml`。末尾を 1 つ）、コミット、同じ番号のタグ、push。
 10. 持ち主に新しい版を渡すときだけ、`app-live.exe` を入れ替える（穏やかに閉じる → コピー → 起動）。
-11. 使い終わった複製を片付ける（`git worktree remove .worktrees/<名前>`、枝は残してよい）。
+11. 使い終わった複製を片付ける: `pwsh tools/lane/done.ps1 -Name <名前>`。取り込み済みで、コミットしていない物が無いときだけ消す（ブランチは残す）。作業者や、枝の中のアプリのコピーが動いていれば断る。ときどき `pwsh tools/lane/clean-target.ps1`。
 
-取り込みは 1 度に 1 本。本線の作業フォルダは、いつもきれいにしておく。
+取り込みは 1 度に 1 本。本線の作業フォルダは、いつもきれいにしておく。全体の様子は `pwsh tools/lane/status.ps1`。
 
 ## 7. レビューの観点
 
@@ -299,5 +334,5 @@ EOF
 8. **確認用のアプリを閉じ忘れる**。終わる前に全部閉じる。
 9. **「空きが無い」「フォルダが無い」を忘れる**。小さいペイン、フォルダを開いていない状態、明るいテーマで必ず見る。
 10. **PowerShell のパイプに `Select-Object -First` を付ける**。`post.ps1` が途中で止まる。
-11. **見ていないのに「確かめた」と書く**。修飾キーとホイールは送れない。そう書く。
+11. **見ていないのに「確かめた」と書く**。修飾キー（Ctrl + ホイールも）は送れない。そう書く。
 12. **範囲を広げる**。ついでの作り直しは、別の枝の仕事を壊す。気づいた問題は、直さずに報告に書く。

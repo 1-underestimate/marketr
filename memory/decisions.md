@@ -274,3 +274,11 @@
 - 取り込みは始めなかった。理由: サブスクリプションの終わりまで 30 分を切っていて、途中で切れると本線に半分マージされた状態が残る。空きメモリも 0.5 GB で、ビルドが回らない。
 - 代わりに、`docs/map/lanes.md` に、順番、枝ごとの注意、途中で切れても本線が壊れない取り込み方（別の複製で `integrate/<名前>` を作り、最後に本線を早送りするだけ）、PC の世話を書いた。作業役の報告は `docs/map/reports/` に写した（`post-flow` と `publish` の報告は 4,900 文字あたりで切れて届いたまま）。
 - 根の `flow_tests.rs`（0 バイト、未追跡）は、`post-flow` の作業役が置き場所を間違えた跡と見て消した（v0.3.40 のとき）。
+
+## 2026-12-04 朝: `devtools` を取り込んだ（v0.3.42-beta）
+
+- 入ったもの: `tools/lane/`（`new`、`run`、`status`、`save`、`done`、`clean-target`）、`tools/dev/`（`check`、`build-copy`、`awake`）、`tools/README.md`、`post.ps1` の追加（`-Temp`、空白入りの引数、`--folder` の自動付け、`mdrag`、`wheel`）。`build.md` と `rules.md` は、手打ちのコマンドをスクリプトに置き換えた。
+- やり方: 別の複製（`integrate/devtools`）でマージし、本線は最後に早送りしただけ。ぶつかった所は無い。Rust を触らない枝なので、ビルドとテストは回していない（空きメモリ 0.5 GB）。
+- 確かめたこと: 消す・止める行を全部読んだ（`clean-target.ps1` は `target` の中の 3 か所だけ、`app-live.exe` を含むフォルダは外す、ビルド中は断る。`done.ps1` は `.worktrees/<名前>` だけ、未マージ・未コミットは `-Force` が無ければ断る）。`status.ps1` を実際に走らせて、いまの 8 つの複製が正しく出るのを見た。
+- 確かめていないこと: `run.ps1` で本物の作業役を起動すること（作業役も代役でしか試していない）、`clean-target.ps1 -Apply`、`post.ps1` の新しいステップ（作業役の報告では動いた）。
+- 外したもの: `rust-toolchain.toml`。入れると最初の cargo で rustup が版を取り直す。持ち主が決める。

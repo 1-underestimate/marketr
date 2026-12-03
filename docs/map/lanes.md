@@ -6,7 +6,7 @@
 
 本線は v0.3.40-beta（`08e9485`）。作業用の複製は `.worktrees/<名前>/`、ブランチは `lane/<名前>`、指示書は `briefs/<名前>.md`。
 
-**いま止まっている所: 実装が終わって保存した枝が 5 本、取り込みを待っている。走っている作業役も、取り込み役もいない。** 続きは 2 節の順番で、1 本ずつ取り込む。5 本とも push 済みなので、複製が無くても `origin/lane/<名前>` から取り込める。作業役の報告は [`reports/`](reports/) に写してある（複製の `.lane/report.md` と同じもの）。
+**いま止まっている所: 実装が終わって保存した枝が 4 本（`convert`、`extract`、`post-flow`、`publish`）、取り込みを待っている。走っている作業役も、取り込み役もいない。** 続きは 2 節の順番で、1 本ずつ取り込む。4 本とも push 済みなので、複製が無くても `origin/lane/<名前>` から取り込める。作業役の報告は [`reports/`](reports/) に写してある（複製の `.lane/report.md` と同じもの）。
 
 | 枝 | 中身 | 作り手 | 状態 |
 |---|---|---|---|
@@ -17,7 +17,7 @@
 | `board2` | 板の図形、大きさ変更、画像とメモのカード、複数の板 | Claude Opus | 取り込み済み（2026-12-03、v0.3.39-beta。複製は消してよい） |
 | `convert` | Convert / Compress（ffmpeg。Flect の大きさと画質の決まり、個人情報のメタデータを落とす、アプリが落ちても ffmpeg を残さない） | Claude Opus | **保存済み、取り込み待ち**（`lane/convert` `9d5094d`、v0.3.30 から切った。5,400 行） |
 | `extract` | 開いているページから、本文・リンク・表・似た並びを抜き出してメモにする | Claude Opus | **保存済み、取り込み待ち**（`lane/extract` `5de0e2e`） |
-| `devtools` | 枝を回すスクリプト（`tools/lane/`、`tools/dev/`）、`post.ps1` の追加 | Claude Opus | **保存済み、取り込み待ち**（`lane/devtools` `b79803e`。`rust-toolchain.toml` は取り込みで外す: 持ち主の判断待ち） |
+| `devtools` | 枝を回すスクリプト（`tools/lane/`、`tools/dev/`）、`post.ps1` の追加 | Claude Opus | 取り込み済み（2026-12-04、v0.3.42-beta。`rust-toolchain.toml` は外した: 持ち主の判断待ち。複製は消してよい） |
 | `post-flow` | 投稿の流れ: キャンペーン、添えるファイル、最初のリプライ、リンクの印の掃除と UTM、出す前のチェック、レビュー、もう一度計画 | Claude Opus | **保存済み、取り込み待ち**（`lane/post-flow` `86cfad7`、v0.3.37 から切った。作業役が画面で見ていない: Open all、承認の確認、SNS の列で開く経路。報告は末尾が欠けている） |
 | `publish` | Postiz へ渡して、いますぐ・決めた時刻に出す | Claude Opus | **保存済み、取り込み待ち**（`lane/publish` `cd40ba7`、v0.3.37 から切った。**本物の Postiz では確かめていない**。報告は末尾が欠けている） |
 | `docs` | 使う人向けのガイド（`docs/guide/`）、構造（`docs/architecture.md`）、`CONTRIBUTING.md`、README の冒頭（指示書は無い。持ち主がその場で頼んだ） | Claude Fable | 取り込み済み（2026-12-03、v0.3.38-beta） |
@@ -39,15 +39,15 @@
 
 取り込み済み: `fix1`、`clips`、`assets`、`posts`、`board2`（と、別のセッションの `site`、`docs`）。
 
-**残りの順番（2026-12-04）: `convert` → `extract` → `devtools` → `post-flow` → `publish`。** それぞれで気を付けること:
+**残りの順番（2026-12-04）: `convert` → `extract` → `post-flow` → `publish`。**（`devtools` は v0.3.42-beta で取り込んだ。ぶつかった所は無かった。Rust を触らないので、ビルドは要らなかった。） それぞれで気を付けること:
 
 1. **`convert`**: いちばん古い所（v0.3.30）から切ってあるので、上の段落に書いた変更の全部に会う。`crates/app/Cargo.toml` に `windows-sys` が足されている（持ち主は了承済み）。`THIRD_PARTY_NOTICES.md` が新しく入る（Flect の決まりを写した出どころ）。ffmpeg はユーザーが自分で入れたものを呼ぶ（同梱しない）。
 2. **`extract`**: `crates/web-pane` にページの中で動く JS（`src/extract/*.js`）が入る。読むだけで、ページを操作しない・ログインの中身を外へ出さない、が越えてはいけない線（報告に書いてある）。レビューでは、その線を先に見る。
-3. **`devtools`**: Rust は触っていない。`rust-toolchain.toml` は外して取り込む。`docs/map/briefs/rules.md` は本線にも 1 行足してある（確認用のブラウザを閉じる決まり、v0.3.40）ので、両方を残す。`tools/dev/` には本線の `stop-test-browsers.ps1` が先にある（ぶつからない）。枝の `tools/ui-check/site-shot.mjs` は古いので、本線の版を残す。
+3. （`devtools` は取り込み済み。）
 4. **`post-flow`**: `publish` と同じファイルを触るので、必ず先に。`app-core/src/posts.rs` に状態 `review` と `scheduled`、`campaign` / `assets` / `from`、`### Reply`、`## Review`。設定に「Posts need approval before they go out」。取り込みの画面確認では、作業役が見ていない 3 つ（Open all、承認の確認ダイアログ、SNS の列で開く経路）を見る。
 5. **`publish`**: `post-flow` のあと。重なる所: `posts.rs` の `Scheduled`（両方が足した。1 つにする）、`shell/post_doc.rs`、`shell/posts.rs`、`shell/calendar.rs`、`shell/settings.rs`、`shell/mod.rs`、`ui.rs`。`windows-sys` は `convert` の分と機能（features）の和を取る。`overlays.rs` に `confirm_with`、`open_form`、`close_form` が増える。キーは Windows の資格情報にだけ置く: 差分に、キーをファイル・ログ・エラー文へ書く経路が無いことを確かめる。**本物の Postiz では誰も確かめていない**ので、README には「まだ本物で確かめていない」と書き、持ち主に最初の手順（接続のテスト → 遠い日時に 1 チャンネルだけ予約 → Refresh → Unschedule → そのあと Post now）を渡す。
 
-5 本を入れ終えたら、3 節の波へ進む。
+4 本を入れ終えたら、3 節の波へ進む。
 
 ぶつかる所の見当: `panes.rs` の `is_built` と、その 2 つの一覧を名指しするテスト（どの枝も 1〜2 個の種類を動かす）、`ui.rs` の定数のかたまり、`views.rs` の下絵の削除、`shell/tiles.rs` の `render_pane`、`shell/mod.rs` の欄。どれも「両方を残す」で解ける（`build.md` の 5 節）。`shell/browser.rs` は `fix1` と `clips` の両方が触る（別の関数）。
 
@@ -58,7 +58,7 @@
 | 波 | 枝 | 同時に走らせない相手 |
 |---|---|---|
 | 2 | `fix2`（消えるのを止める。`briefs/fix-2-data.md`）。`extract` は実装済みで、取り込み待ち | `fix2` と `fix3` は同じファイルを触る |
-| 3 | `fix3`（手触り）、`carry`（運ぶ）、結果と Analytics（手で数字を書く、CSV で出す。指示書はまだ無い。設計は `features.md`） | `carry` は 2 節の 5 本が入ってから。手で投稿する流れは `post-flow` で実装済み |
+| 3 | `fix3`（手触り）、`carry`（運ぶ）、結果と Analytics（手で数字を書く、CSV で出す。指示書はまだ無い。設計は `features.md`） | `carry` は 2 節の 4 本が入ってから。手で投稿する流れは `post-flow` で実装済み |
 | 4 | `first-run`（初回と言葉、メニュー）、板のひな形、玄関 | `first-run` は `commands.rs` を広く触る。コマンドを足す枝と分ける |
 | 5 | `design-pass`（見た目の段） | **単独で**。ほぼ全部の画面ファイルを触る |
 | 6 | 日本語 | 言葉が落ち着いてから。単独で |
@@ -74,14 +74,16 @@
 
 地図と指示書は、どの道具・どのモデルでも使えるように書いてある。回し方は同じ。
 
-1. 複製を作り、決まりと指示書を置く（`build.md` の 5 節のコマンド）。
-2. 作業者を、その複製を作業フォルダにして、画面なしで起動する。渡す言葉は 1 行:
+1. 複製を作り、決まりと指示書を置く: `pwsh tools/lane/new.ps1 -Name <名前>`（`build.md` の 5 節）。
+2. 作業者を、その複製を作業フォルダにして、画面なしで起動する: `pwsh tools/lane/run.ps1 -Name <名前> -Tool <道具> [-Model <id>]`。その枝に生きている作業者がいれば断る。渡す言葉は決まった 1 行:
    `Read .lane/rules.md, then .lane/brief.md, and carry out the brief from start to finish. Finish with the report the rules ask for.`
-   - Grok: `grok -p "<上の 1 行>" --cwd .worktrees/<名前> --permission-mode acceptEdits`（先に `grok login`）
-   - Claude Code（別のモデルの口でも）: 作業フォルダをその複製にして、同じ 1 行。
-   - ほかの道具（opencode、codex など）も、非対話のモードで同じ 1 行。
-   - どの道具でも、cargo を呼ぶシェルに `CARGO_TARGET_DIR=<本線>/target` を渡す。
-3. 取り込む役（いちばん判断力のあるモデルを当てる）が、`build.md` の 6〜7 節で取り込む。
+   `CARGO_TARGET_DIR`（本線の `target`）と `TEMP`/`TMP`（`.lane/tmp`）は `run.ps1` が渡す。出力は `.lane/worker.log`、最後の報告は `.lane/report.md`。道具ごとに `run.ps1` が組み立てるコマンド（2026-12-03、この機械のそれぞれの `--help` から。本物の作業者ではまだ試していない。代役 `-DryRun` でだけ試した）:
+   - `-Tool claude`: `claude -p "<1 行>" --model opus --permission-mode acceptEdits --allowedTools Read,Edit,Write,Glob,Grep,Bash,PowerShell --permission-prompts none --output-format stream-json --verbose`。作業フォルダは起動した場所。`-Model` を付けなければ Opus（ワーカーは Opus）。
+   - `-Tool grok`: `grok -p "<1 行>" --cwd <複製> --always-approve --output-format plain`（先に `grok login`）。以前ここに書いていた `--permission-mode acceptEdits` は編集しか自動で通さないので、cargo を呼ぶシェルの確認に答える人がいない（見込み。試してはいない）。だから、全部の実行を通す `--always-approve`。
+   - `-Tool codex`: `codex exec -C <複製> -s workspace-write --add-dir <本線>/target -o .lane/report.md "<1 行>"`。`exec` は非対話のモードで、確認の設定を持たない（`codex exec --help`）。編集とコマンドは codex の砂場（作業フォルダと `target` だけ書ける）の中。砂場の中でアプリの画面確認まで動くかは、まだ分からない。
+   - `-Tool opencode`: `opencode run --dir <複製> --auto "<1 行>"`（`-Model` は `provider/model` の形）。最後の報告だけを分けて出す方法が無いので、`worker.log` を読む。
+   - 作業者には、従量課金になる API キー（`ANTHROPIC_API_KEY`、`OPENAI_API_KEY`、`XAI_API_KEY`）を渡さない。どの道具もサインインしたサブスクリプションで動く。
+3. 取り込む役（いちばん判断力のあるモデルを当てる）が、`build.md` の 6〜7 節で取り込む（`save.ps1` で枝に保存、`done.ps1` で片付け）。
 
 ### 取り込みを、途中で切れても本線が壊れない形でやる
 
@@ -100,13 +102,13 @@ git commit; git push origin integrate/<名前>
 git merge --ff-only integrate/<名前>; git tag v<版>; git push origin main v<版>
 ```
 
-`devtools` を取り込んだあとは、複製を作る・作業役を起動する・保存する・片付ける、が `tools/lane/*.ps1` になる（それまでは `build.md` の 5 節の手打ち）。
+複製を作る・作業役を起動する・状態を見る・保存する・片付ける、は `tools/lane/*.ps1`（`tools/README.md`）。テストは `tools/dev/check.ps1`、アプリの複製は `tools/dev/build-copy.ps1`。`run.ps1` は、本物の作業役ではまだ試していない（代役でだけ）。最初の 1 本は様子を見る。
 
 ### PC の世話
 
 - **確認用のブラウザの閉じ残り**: `pwsh tools/dev/stop-test-browsers.ps1` で数え、`-Apply` で止める（持ち主の Edge には触らない）。波の合間に 1 回見る。
-- **ディスク**: 共有の `target` は枝 1 本ごとに数 GB 増える。空きが 40 GB を切ったら、`target/debug/incremental/` の古いもの（1 日以上前）を消す。`devtools` を取り込んだあとは `tools/lane/clean-target.ps1`。`target/debug/app-live.exe`（持ち主が使っている複製）は消さない。
+- **ディスク**: 共有の `target` は枝 1 本ごとに数 GB 増える。空きが 40 GB を切ったら、`pwsh tools/lane/clean-target.ps1` で見て、`-Apply` で消す（ビルドが走っているあいだは断る）。`target/debug/app-live.exe`（持ち主が使っている複製）は消さない。
 - **メモリ**: 16 GB の機械で、持ち主のブラウザが 7 GB ほど使っていることがある。空きが 2 GB を切っていたら、ビルドする作業役は 1 本にする。
-- **眠り**: 1 時間さわらないと眠る設定。無人で回すあいだは眠らせない（`devtools` の `tools/dev/awake.ps1`。設定は変えない）。
+- **眠り**: 1 時間さわらないと眠る設定。無人で回すあいだは眠らせない（`tools/dev/awake.ps1`。設定は変えない）。
 
 力の弱いモデルに出すときの順番: まず `fix` の束（小さく、テストで確かめられる）。次に、自分のファイルが中心の機能（`convert`、板のひな形）。共有ファイルを広く触るもの（`first-run`、`design-pass`、日本語）と、ファイルの形式や安全に関わるもの（`extract`、`fix2`）は、力のあるモデルに。取り込みは、弱いモデルに任せきりにしない。
