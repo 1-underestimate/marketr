@@ -25,8 +25,14 @@ impl Shell {
     /// what can happen.
     pub fn toggle_developer_mode(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.developer_mode {
+            let extensions = self.extensions_running();
             self.set_developer_mode(false, cx);
-            overlays::notify_info("Developer mode is off.".to_string(), window, cx);
+            let message = if extensions {
+                "Developer mode is off. Your extensions are switched off; reload open pages to clear what they changed."
+            } else {
+                "Developer mode is off."
+            };
+            overlays::notify_info(message.to_string(), window, cx);
             return;
         }
         let shell = cx.weak_entity();
@@ -53,6 +59,8 @@ impl Shell {
             self.docks.show_panel(developer::PANEL_ID);
             self.find_tools(cx);
         }
+        // Extensions run only while it is on.
+        self.extensions_developer_mode_changed(cx);
         cx.notify();
     }
 

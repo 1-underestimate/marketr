@@ -16,6 +16,7 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 use crate::docks::{DockSide, Docks};
+use crate::extensions::SavedExtension;
 use crate::panes::{MAX_PANES, Node, PaneKind, PaneTree, SplitAxis};
 use crate::sections::{MAX_SECTIONS, Section, Sections};
 use crate::social::Columns;
@@ -82,6 +83,11 @@ pub struct SavedState {
     pub open_notes: Vec<SavedNotes>,
     /// The pages open in each Browser pane.
     pub open_pages: Vec<SavedPages>,
+    /// The user's extension folders (Developer mode), with their switches.
+    /// Not written while the list is empty, so a file without extensions is
+    /// the same as before the list existed.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub extensions: Vec<SavedExtension>,
     pub sections: Vec<SavedSection>,
 }
 
@@ -218,6 +224,8 @@ pub struct Layout {
     pub open_notes: Vec<SavedNotes>,
     /// The pages to open again, per Browser pane.
     pub open_pages: Vec<SavedPages>,
+    /// The user's extension folders and their switches.
+    pub extensions: Vec<SavedExtension>,
 }
 
 impl Default for Layout {
@@ -240,6 +248,7 @@ impl Default for Layout {
             social: Columns::default(),
             open_notes: Vec::new(),
             open_pages: Vec::new(),
+            extensions: Vec::new(),
         }
     }
 }
@@ -267,6 +276,7 @@ impl Layout {
             social: &self.social,
             open_notes: self.open_notes.clone(),
             open_pages: self.open_pages.clone(),
+            extensions: self.extensions.clone(),
         })
     }
 }
@@ -295,6 +305,7 @@ pub struct LayoutView<'a> {
     pub social: &'a Columns,
     pub open_notes: Vec<SavedNotes>,
     pub open_pages: Vec<SavedPages>,
+    pub extensions: Vec<SavedExtension>,
 }
 
 /// The layout as it is saved. Sizes are rounded so that a value that only
@@ -352,6 +363,7 @@ pub fn capture(view: &LayoutView) -> SavedState {
             .collect(),
         open_notes: view.open_notes.clone(),
         open_pages: view.open_pages.clone(),
+        extensions: view.extensions.clone(),
         sections,
     }
 }
@@ -495,7 +507,30 @@ pub fn parse(text: &str) -> Restored {
         }
         Some(_) => issues.push(Issue::BadPart("open_pages")),
     }
+    match root.get("extensions") {
+        None => {}
+        Some(Value::Array(entries)) => {
+            layout.extensions = entries.iter().filter_map(parse_extension).collect();
+        }
+        Some(_) => issues.push(Issue::BadPart("extensions")),
+    }
     Restored { layout, issues }
+}
+
+/// One extension folder. An entry of the wrong shape, or whose folder is not
+/// a full path, is skipped. A missing switch is off: nothing runs that the
+/// user did not switch on.
+fn parse_extension(value: &Value) -> Option<SavedExtension> {
+    let object = value.as_object()?;
+    let folder = object.get("folder")?.as_str()?;
+    if folder.is_empty() || folder.chars().any(char::is_control) || !std::path::Path::new(folder).is_absolute() {
+        return None;
+    }
+    let on = object.get("on").and_then(Value::as_bool).unwrap_or(false);
+    Some(SavedExtension {
+        folder: folder.to_string(),
+        on,
+    })
 }
 
 /// One pane's open notes. An entry of the wrong shape, or without a usable
@@ -1214,6 +1249,61 @@ mod tests {
             assert!(!restored.layout.posts_need_approval, "{bad}");
             assert_eq!(restored.issues, vec![Issue::BadPart("posts_need_approval")], "{bad}");
         }
+    }
+
+    #[test]
+    fn extension_folders_load_back_and_a_file_without_them_is_as_before() {
+        let folder = |name: &str| {
+            if cfg!(windows) {
+                format!("C:\\Users\\me\\{name}")
+            } else {
+                format!("/home/me/{name}")
+            }
+        };
+        // A file from before the list (v0.3.50): nothing listed, nothing
+        // repaired, and saving it again writes no new key.
+        let before = parse("{\"version\":1,\"developer_mode\":true}");
+        assert!(before.layout.extensions.is_empty());
+        assert_eq!(before.issues, vec![]);
+        let text = to_json(&before.layout.capture());
+        let value: Value = serde_json::from_str(&text).unwrap();
+        assert!(value.get("extensions").is_none(), "{text}");
+        // Written and read back, in order, with their switches.
+        let mut layout = Layout::default();
+        layout.extensions = vec![
+            SavedExtension { folder: folder("x-score"), on: true },
+            SavedExtension { folder: folder("名前 (2)"), on: false },
+        ];
+        let (saved, restored) = round_trip(&layout);
+        assert_eq!(restored.issues, vec![]);
+        assert_eq!(restored.layout.extensions, layout.extensions);
+        assert_eq!(saved.extensions, layout.extensions);
+        let value: Value = serde_json::from_str(&to_json(&saved)).unwrap();
+        assert_eq!(value["extensions"][0]["on"], true);
+        // Entries of the wrong shape are skipped; a missing switch is off.
+        let text = format!(
+            "{{\"version\":1,\"extensions\":[7,{{\"folder\":\"relative/x\",\"on\":true}},{{\"on\":true}},\
+             {{\"folder\":\"\"}},{{\"folder\":{}}}]}}",
+            serde_json::to_string(&folder("kept")).unwrap()
+        );
+        let mixed = parse(&text);
+        assert_eq!(mixed.issues, vec![]);
+        assert_eq!(mixed.layout.extensions, vec![SavedExtension { folder: folder("kept"), on: false }]);
+        // Not a list: none, and reported.
+        let bad = parse("{\"version\":1,\"extensions\":{}}");
+        assert!(bad.layout.extensions.is_empty());
+        assert_eq!(bad.issues, vec![Issue::BadPart("extensions")]);
+    }
+
+    #[test]
+    fn a_key_this_build_does_not_know_is_ignored() {
+        // How an older build reads a file that has the extension list: a
+        // part it does not know changes nothing else and repairs nothing.
+        let mut value: Value = serde_json::from_str(&to_json(&changed_layout().capture())).unwrap();
+        value["extensions_of_a_later_build"] = serde_json::json!([{ "folder": "C:/x", "on": true }]);
+        let restored = parse(&value.to_string());
+        assert_eq!(restored.issues, vec![]);
+        assert_eq!(restored.layout.capture(), changed_layout().capture());
     }
 
     #[test]

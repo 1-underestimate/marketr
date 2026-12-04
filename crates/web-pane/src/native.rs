@@ -137,10 +137,18 @@ pub(crate) struct Shared {
     /// A locked view's navigation that started muted and is not yet paused
     /// (its WebView2 navigation id).
     pub quiet_navigation: Cell<Option<u64>>,
+    /// The extension whose own pages this view may show (its popup);
+    /// fixed for the life of the view. `None` refuses every extension page.
+    pub extension_scope: Option<String>,
 }
 
 impl Shared {
-    pub fn new(settings: BrowserSettings, reserved: Vec<Shortcut>, lock: Option<LocalFolder>) -> Rc<Self> {
+    pub fn new(
+        settings: BrowserSettings,
+        reserved: Vec<Shortcut>,
+        lock: Option<LocalFolder>,
+        extension_scope: Option<String>,
+    ) -> Rc<Self> {
         let zoom = settings.default_zoom;
         Rc::new(Self {
             settings: RefCell::new(settings),
@@ -153,13 +161,15 @@ impl Shared {
             placeholders: RefCell::new(Vec::new()),
             lock,
             quiet_navigation: Cell::new(None),
+            extension_scope,
         })
     }
 
-    /// The top-level navigation rule: http(s) for a normal view, media files
-    /// of its folder for a locked one.
+    /// The top-level navigation rule: http(s) for a normal view (and the
+    /// pages of the extension it was opened for), media files of its folder
+    /// for a locked one.
     pub fn check_navigation(&self, url: &str) -> Result<(), Refusal> {
-        navigation_rule(self.lock.as_ref().map(|l| l.host.as_str()), url)
+        navigation_rule(self.lock.as_ref().map(|l| l.host.as_str()), self.extension_scope.as_deref(), url)
     }
 
     /// Whether the navigation that became the download of `url` came from
@@ -195,7 +205,8 @@ pub(crate) fn start_environment(data_dir: &Path, launch: &Launch) -> impl Future
         }
         // A second process may not share this folder (it gets an error, not a hang).
         options.set_exclusive_user_data_folder_access(true);
-        options.set_are_browser_extensions_enabled(false);
+        // Part of the launch: a folder is never opened with the other value.
+        options.set_are_browser_extensions_enabled(launch.extensions);
         options.set_enable_tracking_prevention(true);
     }
     let handler = CreateCoreWebView2EnvironmentCompletedHandler::create(Box::new(move |result, env| {
@@ -311,6 +322,7 @@ pub(crate) async fn create(args: CreateArgs, shared: Rc<Shared>, tx: Tx) -> Resu
     let title_tx = tx.clone();
     let nav_tx = tx.clone();
     let locked_host = shared.lock.as_ref().map(|l| l.host.clone());
+    let scope = shared.extension_scope.clone();
     let mut builder = wry::WebViewBuilder::new()
         .with_environment(args.env)
         .with_visible(false)
@@ -325,7 +337,7 @@ pub(crate) async fn create(args: CreateArgs, shared: Rc<Shared>, tx: Tx) -> Resu
         .with_document_title_changed_handler(move |title| {
             let _ = title_tx.unbounded_send(NativeEvent::Title(title));
         })
-        .with_navigation_handler(move |url| match navigation_rule(locked_host.as_deref(), &url) {
+        .with_navigation_handler(move |url| match navigation_rule(locked_host.as_deref(), scope.as_deref(), &url) {
             Ok(()) => true,
             Err(refusal) => {
                 let _ = nav_tx.unbounded_send(NativeEvent::Refused { url, refusal });
@@ -355,10 +367,10 @@ pub(crate) async fn create(args: CreateArgs, shared: Rc<Shared>, tx: Tx) -> Resu
     Ok(web)
 }
 
-fn navigation_rule(locked_host: Option<&str>, url: &str) -> Result<(), Refusal> {
+fn navigation_rule(locked_host: Option<&str>, scope: Option<&str>, url: &str) -> Result<(), Refusal> {
     match locked_host {
         Some(host) => local::check_local_navigation(host, url).map_err(Refusal::Local),
-        None => policy::check_navigation(url),
+        None => crate::extension::check_scoped_navigation(scope, url),
     }
 }
 
@@ -1248,6 +1260,12 @@ impl NativeWeb {
 
     pub fn user_data_folder(&self) -> Option<String> {
         user_data_folder(&self.webview.environment())
+    }
+
+    /// The extension calls of this view's profile (every view of the
+    /// profile has the same extensions).
+    pub fn extension_profile(&self) -> Result<crate::ext_native::ExtProfile, crate::extension::ExtensionError> {
+        crate::ext_native::profile_of(&self.core)
     }
 
     // -------------------------------------------------------------- settings

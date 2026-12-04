@@ -2,8 +2,8 @@
 //! WebView2 user data folder, so it has its own cookies and storage and its own
 //! browser process group.
 //!
-//! WebView2 fixes the launch arguments (proxy, language) when the folder's
-//! browser process starts. Opening the same folder again with different
+//! WebView2 fixes the launch arguments (proxy, language, whether extensions
+//! run) when the folder's browser process starts. Opening the same folder again with different
 //! arguments hangs creation in lb-wry, so [`ProfileTable`] refuses it with a
 //! typed error before anything is created.
 
@@ -67,11 +67,17 @@ pub struct Profile {
     /// `None` uses the system language.
     #[serde(default)]
     pub language: Option<String>,
+    /// Run the user's browser extensions in this profile (WebView2's
+    /// AreBrowserExtensionsEnabled). Off by default. An extension can read
+    /// and change every page of the profile, so a host keeps views of local
+    /// files in a profile without it.
+    #[serde(default)]
+    pub extensions: bool,
 }
 
 impl Profile {
     pub fn new(name: impl Into<String>, data_dir: impl Into<PathBuf>) -> Self {
-        Self { name: name.into(), data_dir: data_dir.into(), proxy: None, language: None }
+        Self { name: name.into(), data_dir: data_dir.into(), proxy: None, language: None, extensions: false }
     }
 
     pub fn with_proxy(mut self, proxy: Proxy) -> Self {
@@ -81,6 +87,11 @@ impl Profile {
 
     pub fn with_language(mut self, language: impl Into<String>) -> Self {
         self.language = Some(language.into());
+        self
+    }
+
+    pub fn with_extensions(mut self, on: bool) -> Self {
+        self.extensions = on;
         self
     }
 
@@ -97,7 +108,7 @@ impl Profile {
         {
             return Err(ProfileError::BadLanguage(lang.clone()));
         }
-        Ok(Launch { proxy: self.proxy.clone(), language: self.language.clone() })
+        Ok(Launch { proxy: self.proxy.clone(), language: self.language.clone(), extensions: self.extensions })
     }
 }
 
@@ -106,6 +117,9 @@ impl Profile {
 pub struct Launch {
     pub proxy: Option<Proxy>,
     pub language: Option<String>,
+    /// Whether the folder's browser runs extensions (an environment option,
+    /// not a browser argument).
+    pub extensions: bool,
 }
 
 impl Launch {
@@ -127,7 +141,12 @@ impl fmt::Display for Launch {
             Some(p) => format!("{:?} {}:{}", p.kind, p.host, p.port),
             None => "none".into(),
         };
-        write!(f, "proxy {proxy}, language {}", self.language.as_deref().unwrap_or("system"))
+        write!(
+            f,
+            "proxy {proxy}, language {}, extensions {}",
+            self.language.as_deref().unwrap_or("system"),
+            if self.extensions { "on" } else { "off" }
+        )
     }
 }
 
@@ -247,6 +266,11 @@ impl ProfileTable {
     pub fn is_open(&self, key: &str) -> bool {
         self.open.contains_key(key)
     }
+
+    /// The launch a folder was opened with, while it is open.
+    pub fn launch_of(&self, key: &str) -> Option<&Launch> {
+        self.open.get(key).map(|(_, launch)| launch)
+    }
 }
 
 #[cfg(test)]
@@ -288,6 +312,13 @@ mod tests {
         }
         let lang = Profile::new("A3", dir("a")).with_language("ja-JP");
         assert!(matches!(claim(&mut t, &lang), Err(ProfileError::LaunchMismatch { .. })));
+        // Extensions on and off are different launches of a folder too.
+        match claim(&mut t, &Profile::new("A4", dir("a")).with_extensions(true)) {
+            Err(ProfileError::LaunchMismatch { existing, requested, .. }) => {
+                assert!(existing.ends_with("extensions off") && requested.ends_with("extensions on"), "{existing} / {requested}");
+            }
+            other => panic!("expected a mismatch, got {other:?}"),
+        }
         // After release the folder can start again with new arguments.
         t.release(&dir_key(&dir("a")));
         assert!(t.check(&dir_key(&dir("a")), &clash).is_ok());
@@ -329,6 +360,23 @@ mod tests {
         ));
         // Nothing was claimed by the failures.
         assert!(!t.is_open(&dir_key(&dir("p"))));
+    }
+
+    #[test]
+    fn extensions_are_part_of_the_launch() {
+        let mut t = ProfileTable::default();
+        let on = Profile::new("E", dir("e")).with_extensions(true);
+        assert!(on.launch().unwrap().extensions && !Profile::new("F", dir("f")).launch().unwrap().extensions);
+        assert_eq!(claim(&mut t, &on).unwrap(), Claim::New);
+        assert_eq!(claim(&mut t, &on.clone()).unwrap(), Claim::Shared);
+        assert!(t.launch_of(&dir_key(&dir("e"))).is_some_and(|l| l.extensions));
+        assert!(t.launch_of(&dir_key(&dir("f"))).is_none());
+        assert!(matches!(claim(&mut t, &on.clone().with_extensions(false)), Err(ProfileError::LaunchMismatch { .. })));
+        // The browser arguments do not change: it is an environment option.
+        assert_eq!(on.launch().unwrap().browser_arguments(), "--disable-features=msWebOOUI,msPdfOOUI");
+        // A profile saved before the field existed loads with extensions off.
+        let old: Profile = serde_json::from_str(r#"{"name": "Old", "data_dir": "C:/x"}"#).unwrap();
+        assert!(!old.extensions);
     }
 
     #[test]

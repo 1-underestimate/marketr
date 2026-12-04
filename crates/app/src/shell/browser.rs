@@ -843,10 +843,10 @@ mod on_windows {
             window: &mut Window,
             cx: &mut Context<Self>,
         ) {
-            let Some(folder) = self.web.profile_dir.clone() else {
+            let Some(profile) = self.browsing_profile(cx) else {
                 return;
             };
-            let mut options = BrowserOptions::new(Profile::new(PROFILE_NAME, folder));
+            let mut options = BrowserOptions::new(profile);
             options.settings.home_page = HOME_PAGE.into();
             // Pages that follow the preference match the app's theme.
             options.settings.color_scheme = color_scheme(cx);
@@ -891,6 +891,25 @@ mod on_windows {
                     _events: events,
                 },
             );
+        }
+
+        /// The browsing profile's data folder (Browser panes and SNS
+        /// columns); `None` when the system names no place for app data.
+        pub(in super::super) fn browsing_profile_dir(&self) -> Option<PathBuf> {
+            self.web.profile_dir.clone()
+        }
+
+        /// The browsing profile as its views open it: with the user's
+        /// extensions when its browser runs them (`shell/extensions.rs`).
+        pub(in super::super) fn browsing_profile(&self, cx: &mut App) -> Option<Profile> {
+            let folder = self.web.profile_dir.clone()?;
+            let extensions = self.browsing_starts_with_extensions(cx);
+            Some(Profile::new(PROFILE_NAME, folder).with_extensions(extensions))
+        }
+
+        /// Every open view of the browsing profile.
+        pub(in super::super) fn browsing_views(&self) -> Vec<Entity<BrowserView>> {
+            self.web.panes.values().map(|pane| pane.view.clone()).collect()
         }
 
         /// Whether the page is a column of an SNS Columns pane.
@@ -1059,6 +1078,7 @@ mod on_windows {
                 BrowserEvent::ProcessFailed(code) => {
                     self.log_error(format!("A browser process failed (code {code})"), cx);
                 }
+                BrowserEvent::ExtensionsLoaded(report) => self.extensions_loaded(report.clone(), cx),
                 _ => {}
             }
         }

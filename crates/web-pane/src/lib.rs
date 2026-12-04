@@ -18,9 +18,13 @@
 //!
 //! A view can also be locked to one local folder ([`BrowserOptions::local`])
 //! to preview the user's video, audio, images and PDFs; see [`local`].
+//!
+//! A profile can run the user's own unpacked extensions
+//! ([`Profile::extensions`], [`set_profile_extensions`]); see [`extension`].
 
 pub mod address;
 pub mod clip;
+pub mod extension;
 pub mod extract;
 pub mod keys;
 pub mod lifecycle;
@@ -32,6 +36,8 @@ pub mod settings;
 
 #[cfg(windows)]
 mod element;
+#[cfg(windows)]
+mod ext_native;
 #[cfg(windows)]
 mod icons;
 #[cfg(windows)]
@@ -45,6 +51,7 @@ mod view;
 
 pub use address::{AddressAction, parse_address};
 pub use clip::Clip;
+pub use extension::{ExtensionError, ExtensionInfo, ExtensionManifest, ExtensionReport, WantedExtension};
 pub use extract::{ExtractKind, Extracted};
 pub use keys::Shortcut;
 pub use local::{LocalFolder, LocalFolderError, LocalRefusal, MediaKind};
@@ -61,7 +68,10 @@ pub use layer::WebLayer;
 #[cfg(windows)]
 pub use native::{ClearData, DownloadOutcome};
 #[cfg(windows)]
-pub use registry::{check_profile, is_profile_open, profile_views, release_profile};
+pub use registry::{
+    ExtensionChange, check_profile, extension_report, is_profile_open, profile_runs_extensions, profile_views,
+    release_profile, set_profile_extensions,
+};
 #[cfg(windows)]
 pub use view::{
     BrowserEvent, BrowserOptions, BrowserView, CancelPick, ClipPage, FocusAddress, GoBack, GoForward, KEY_CONTEXT, Reload,

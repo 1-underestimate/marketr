@@ -703,6 +703,7 @@ mod tests {
             social: &layout.social,
             open_notes: Vec::new(),
             open_pages: Vec::new(),
+            extensions: Vec::new(),
         };
         let saved = capture(&view);
         assert_eq!(saved.version, SCHEMA_VERSION);

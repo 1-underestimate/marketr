@@ -168,6 +168,7 @@ impl Shell {
             social: &self.social,
             open_notes: self.saved_notes(cx),
             open_pages: self.saved_pages(cx),
+            extensions: self.extensions.saved(),
         })
     }
 

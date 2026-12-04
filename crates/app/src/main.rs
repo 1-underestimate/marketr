@@ -19,6 +19,7 @@ mod convert_run;
 mod convert_size;
 mod developer;
 mod docks;
+mod extensions;
 mod extract_io;
 mod fuzzy;
 mod graph_layout;
@@ -171,6 +172,9 @@ fn main() {
                     if start.developer {
                         shell.set_developer_mode(true, cx);
                     }
+                    // Extension folders for this run only (Developer mode
+                    // on for the run).
+                    shell.add_run_extensions(&start.extensions, cx);
                     if let Some(mode) = start.theme {
                         shell.set_theme(mode, window, cx);
                     }
