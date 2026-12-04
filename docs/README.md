@@ -33,9 +33,9 @@ No feature breaks these.
 
 1. **Light.** It starts at once and answers the moment you type. The heavy part (a WebView) is used only for the browser and the social columns.
 2. **Made for hands.** The strength is not AI. It is that a person can touch things directly and make something.
-3. **Files are the truth.** What you make is Markdown and JSON in the folder you opened, readable without the app. The app does not talk to the network unless you press something (today, the only thing that does is the browser showing a page you opened).
+3. **Files are the truth.** What you make is Markdown and JSON in the folder you opened, readable without the app. The app does not talk to the network unless you press something (the browser showing a page you opened, and your own Postiz when you press a button for it).
 
-Not built: the app driving a web page to post for you, automatic replies or direct messages, automated operation of an account, paid APIs built in. Today the app does not send posts at all: you copy the text and post it yourself. The rules themselves are in [CLAUDE.md](../CLAUDE.md), under 「禁止事項」.
+Not built: the app driving a web page to post for you, automatic replies or direct messages, automated operation of an account, paid APIs built in. The app sends a post only to a Postiz you connected yourself, after you press Post now or Schedule... and confirm what goes where and when; otherwise you post by hand from each platform's own page. Nobody has checked the Postiz path against a real Postiz yet ([first steps](guide/usage.md#posting-through-your-own-postiz)). The rules themselves are in [CLAUDE.md](../CLAUDE.md), under 「禁止事項」.
 
 ## Status
 

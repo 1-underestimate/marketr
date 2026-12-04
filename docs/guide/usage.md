@@ -253,7 +253,7 @@ A board to draw on, and a text area beside it. The board is the app's own: no We
 
 A post is a Markdown file in `posts/` in your folder. You write it once, fit it to each platform and choose the day it goes out.
 
-**The app does not post, schedule or notify by itself.** It gets everything ready; you press Post. Copy puts the text on the clipboard, and Open shows the platform's own page for writing a post (with the text already in it where the platform allows); you read it there and press the platform's Post button yourself. The app never types into or clicks on a page.
+**The app posts nothing by itself.** It gets everything ready; you press Post. Copy puts the text on the clipboard, and Open shows the platform's own page for writing a post (with the text already in it where the platform allows); you read it there and press the platform's Post button yourself. The app never types into or clicks on a page. If you connect your own Postiz, the app can also hand it a post, but only when you press Post now or Schedule... and confirm what goes where and when (see [Posting through your own Postiz](#posting-through-your-own-postiz)).
 
 ### Post Draft
 
@@ -282,7 +282,7 @@ The list of posts and a search on the left, the chosen post on the right (a narr
 
 X, Threads and Bluesky take the text in the address of their page; Instagram, TikTok and YouTube do not (Instagram opens its home page, TikTok and YouTube their upload pages), so paste the text there. A text too long for an address, or one with a link that carries a password, a key or a token, is not put in the address: the page opens empty and the text goes on the clipboard instead.
 
-**Settings → Posts → "Posts need approval before they go out"** (off by default): when it is on, Open all and Mark as posted ask first unless the post is Ready.
+**Settings → Posts → "Posts need approval before they go out"** (off by default): when it is on, Open all, Mark as posted, Post now and Schedule... ask first unless the post is Ready.
 
 Under the text you see the count against the limit (as `397 / 280`) and the number of hashtags. Past the limit the colour changes and the tab gets a dot. Nothing is cut and nothing stops you.
 
@@ -296,6 +296,39 @@ Under the text you see the count against the limit (as `397 / 280`) and the numb
 
 Changes are saved by themselves after half a second. Only the lines that changed are rewritten in the file.
 
+### Posting through your own Postiz
+
+[Postiz](https://postiz.com) is a scheduling service you run yourself or subscribe to. It holds the connections to your accounts (X, Threads, Bluesky, LinkedIn and more) and keeps the schedule. Once you connect it, the app can hand it a post, now or at a time you choose; Postiz posts it then, and the app does not need to be open.
+
+> **Nobody has checked this against a real Postiz yet.** It was built from Postiz's public API documentation and checked only against a small stand-in on this computer. Try it first in the order below, with a post that does no harm if it goes out.
+
+**First steps, in this order:**
+
+1. Settings → Posting: your Postiz address and API key (in Postiz: Settings, Public API), Connect..., read the notice and confirm. Then Test connection: your channels should be listed.
+2. Take a post for one platform only (X, for example). Schedule... it far in the future (next month) and confirm. In Postiz's own calendar, check that it is there at the right time, with the right text and account.
+3. Back in the app, Refresh: it should say "waiting for its time".
+4. Unschedule, and check in Postiz that it is gone.
+5. Only then use Post now.
+
+| To | Do |
+|---|---|
+| Connect | Settings → Posting: the address (cloud: `https://api.postiz.com/public/v1`; your own: `https://<your domain>/api/public/v1`, or `http://localhost:5000/api/public/v1` on this computer) and the key, then Connect.... Before the first key a notice says what connecting means. The address and the key are kept in Windows' Credential Manager and nowhere else (not in a file, the saved layout or the Log). Remove deletes them |
+| See your channels | Test connection (Settings), or Load channels in a post. Nothing is asked of Postiz at start-up or in the background |
+| See where a post goes | The Postiz row of a post (only while connected): each of the post's platforms with the channel it will use. Several accounts on one platform: click the chip for the next. Channels of platforms the app does not know (Bluesky, LinkedIn and others): click to add them to this post |
+| Send it now | Post now. A confirmation lists each channel with the length of its text, when, what "Before it goes out" found and what is not included; its button names the action ("Post to 3 channels now") |
+| Send it later | Schedule...: a day and a time on your clock (not in the past), then the same confirmation ("Schedule for Dec 15, 12:00") |
+| Ask whether it went out | Refresh: per channel, out, waiting for its time, or refused by the platform with its reason. When every channel is out, the post becomes posted |
+| Take a scheduled post back | Unschedule (asks first): it is deleted in Postiz, and the post is ready again |
+| Move a scheduled post | Drag its chip to another day on the calendar: the app asks whether to move it in Postiz too, and does both or neither |
+
+- Only what Postiz accepted is written into the post's file: the status (posted or scheduled), `scheduled:` and `postiz:` (see [the files](files.md#posts)). A channel Postiz refuses shows its reason, and the others still go.
+- A post that went out before asks before it is sent again. A scheduled post is not sent again: unschedule it or move it.
+- Some platforms need settings the app cannot fill (Instagram: post or story; YouTube: who can see it; TikTok: who can watch; Reddit, Pinterest and others). They are listed as "needs options set in Postiz" and not sent. A platform that needs a picture or a video is not sent without one. X goes with "Replies: everyone", which Postiz requires; the confirmation says so.
+- **A post's files and first replies do not go through Postiz yet.** The confirmation lists them under "Not included". Add them in Postiz, or post that one by hand.
+- The app counts its requests to stay under Postiz's limit (30 an hour, the lower of the two figures in Postiz's documentation) and says when the next one can go.
+- Requests use HTTPS (plain HTTP only to this computer), never follow a redirect, and are made only when you press one of the buttons above.
+- Without a connection the row is not there, and Post Draft works as before.
+
 ### Content Calendar
 
 A month (weeks start on Monday). Previous / Today / Next move through the months.
@@ -305,6 +338,7 @@ A month (weeks start on Monday). Previous / Today / Next move through the months
 - Click a chip and the post opens in Post Draft.
 - Click an empty part of a day and a new draft for that date is started.
 - Drag a chip to another day and the day changes (only the `date` line of the file is rewritten).
+- A post scheduled in Postiz carries a small clock. Dragging it to another day asks whether to move it in Postiz too; without a connection it does not move.
 - Posts without a date are listed under "No date" beside the month. You can drag from there to a day and from a day to there.
 
 ## The command palette
@@ -327,6 +361,8 @@ The gear in the title bar, or <kbd>Ctrl</kbd>+<kbd>,</kbd>.
 | Stretch section tabs | The section chips share the whole row |
 | Names in the navigation rail | The rail shows names next to the icons |
 | View buttons in the navigation rail | The rail has a button for each view (without them, only Files and New Tab) |
+| Posting | Your Postiz address and API key, Test connection and the channels it found (see [Posting through your own Postiz](#posting-through-your-own-postiz)). The address and the key live in Windows' Credential Manager, not with the other settings |
+| Posts need approval before they go out | Open all, Mark as posted, Post now and Schedule... ask first unless the post is Ready |
 | Developer mode | Features for experts. Off by default; turning it on first explains what can happen |
 
 All of them are saved and stay the same the next time you start.

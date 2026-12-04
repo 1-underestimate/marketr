@@ -11,11 +11,11 @@ A desktop app for carrying what you looked up, by hand, to the shape of a post. 
 | **See** | Put real sites such as Instagram, X and TikTok side by side. Open pages in the built-in browser. You log in and you act |
 | **Keep** | Press Clip and the selected text and the page's link become Markdown in `clips/`. Press Extract and the page's article, its links, its tables or one list on it become a note the same way. A file of the same name is never replaced |
 | **Compose** | Link notes with `[[links]]` and see them as backlinks and a graph. Draw a storyboard (lines, shapes, text), place clips and images on it as note cards and pictures, and write the script beside it |
-| **Send out** | Write a post once, fit a version and its length to each platform, and choose its day on a month. The posting itself you do by hand, with Copy |
+| **Send out** | Write a post once, fit a version and its length to each platform, and choose its day on a month. Post it by hand from each platform's own page, or hand it to your own Postiz, now or at a set time, after a confirmation of what goes where and when |
 | **Keep it yours** | What you make is Markdown and JSON in the folder you opened. The same folder works in Obsidian and in Git as it is. The app does not talk to the network unless you press something |
 | **Light** | A native app in Rust and GPUI. The web part (a WebView) is used only for the browser and the social columns |
 
-Not built: the app driving a web page to post for you, automated operation of an account, serious image or video editing, an AI agent. Where those are needed it works beside existing tools (Postiz, Remotion / ffmpeg, Claude Code and the like). Today the app does not send posts: you copy the text and post it yourself.
+Not built: the app driving a web page to post for you, automated operation of an account, serious image or video editing, an AI agent. Where those are needed it works beside existing tools (Postiz, Remotion / ffmpeg, Claude Code and the like). The app sends a post only to a Postiz you connected yourself, and only when you press Post now or Schedule... and confirm. **That path has not yet been checked against a real Postiz by anyone**: see [the usage guide](docs/guide/usage.md#posting-through-your-own-postiz) for the first steps to try.
 
 **Status**: beta. It runs on Windows only so far. There is no installer yet: you build it from source. The name is provisional, and the repository (`1-underestimate/marketr`) is private. It is licensed under MIT or Apache-2.0, at your option ([License](#license)).
 
@@ -85,7 +85,7 @@ Third parties:
 
 ## 今の状態
 
-GPUI（GPUI Kit 経由）のネイティブアプリ。殻、ファイルツリー、メモ、ブラウザ、SNS の列、メディアの表示、Storyboard（自前の描く板とテキスト欄。図形、画像、メモの付箋、いくつもの板）、クリップ（Browser と SNS の列から。一覧は Clips のビュー）、ページからの抜き出し（Browser の Extract。本文・リンク・表・似た並びをメモに）、Asset Library（フォルダの画像・動画・音声・PDF のサムネイルの一覧）、Post Draft と Content Calendar（投稿を 1 度書いて媒体ごとに合わせ、出す日を月の表で決める。各媒体の公式の投稿画面を文面入りで開き、Post を押すのは人）が動く。クリップしたページは、付箋として板に置ける。構造化した脚本・絵コンテはまだ無い（2026-12-04、v0.3.48-beta。v0.3.48 で、投稿の流れが入った: キャンペーン、添えるファイル、最初のリプライ、リンクの共有の印の掃除と UTM、出す前のチェック、媒体ごとの手順の行（Copy text → Open X → Copy reply → Show files → Mark as posted）、Open all、Ask for review と Approve、設定「Posts need approval before they go out」、Plan again（下の「Post Draft と Content Calendar」）。取り込み待ちの枝は残り 2 本（Convert、Postiz）。v0.3.47 は記録だけ: Extract の「似たものを選ぶ」を、ページの上のクリックまで画面で確かめた。v0.3.46 で、Browser のツールバーに Extract が入った: 見ているページの本文、リンク、表、似た並びを、`clips/` のメモにする（下の「ページからの抜き出し」）。v0.3.45 は記録だけ: コミットの名義を 1-underestimate にした（履歴も書き換えた。古いコミット番号は使えない）。v0.3.43 は文書だけ（「結果と Analytics」の指示書、取り込み待ちの枝がどこでぶつかるかの表）。v0.3.42 は道具だけ: 枝を回すスクリプト（`tools/lane/`、`tools/dev/`。説明は `tools/README.md`）。状態と続け方は `docs/map/lanes.md`。v0.3.41 は文書だけ。v0.3.40 は道具だけ: 確認用の Edge を閉じ残さない。v0.3.39 で板に図形・大きさ変更・画像と付箋・いくつもの板が入った。v0.3.38 は文書だけ、v0.3.36 で Post Draft と Content Calendar が本物になった。これからの方向と作り方は `docs/map/README.md`）。
+GPUI（GPUI Kit 経由）のネイティブアプリ。殻、ファイルツリー、メモ、ブラウザ、SNS の列、メディアの表示、Storyboard（自前の描く板とテキスト欄。図形、画像、メモの付箋、いくつもの板）、クリップ（Browser と SNS の列から。一覧は Clips のビュー）、ページからの抜き出し（Browser の Extract。本文・リンク・表・似た並びをメモに）、Asset Library（フォルダの画像・動画・音声・PDF のサムネイルの一覧）、Post Draft と Content Calendar（投稿を 1 度書いて媒体ごとに合わせ、出す日を月の表で決める。各媒体の公式の投稿画面を文面入りで開き、Post を押すのは人。または、自分でつないだ Postiz に、押して確認した投稿を渡す）が動く。クリップしたページは、付箋として板に置ける。構造化した脚本・絵コンテはまだ無い（2026-12-04、v0.3.49-beta。v0.3.49 で、自分の Postiz から出せるようになった: Settings → Posting でつなぎ、投稿の Postiz の行から `Post now` と `Schedule...`、予約の `Unschedule` と `Refresh`、カレンダーの時計の印とドラッグで動かす（下の「自分の Postiz から出す」）。**本物の Postiz では、まだ誰も確かめていない**（代役でだけ）。取り込み待ちの枝は残り 1 本（Convert）。v0.3.48 で、投稿の流れが入った: キャンペーン、添えるファイル、最初のリプライ、リンクの共有の印の掃除と UTM、出す前のチェック、媒体ごとの手順の行（Copy text → Open X → Copy reply → Show files → Mark as posted）、Open all、Ask for review と Approve、設定「Posts need approval before they go out」、Plan again（下の「Post Draft と Content Calendar」）。v0.3.47 は記録だけ: Extract の「似たものを選ぶ」を、ページの上のクリックまで画面で確かめた。v0.3.46 で、Browser のツールバーに Extract が入った: 見ているページの本文、リンク、表、似た並びを、`clips/` のメモにする（下の「ページからの抜き出し」）。v0.3.45 は記録だけ: コミットの名義を 1-underestimate にした（履歴も書き換えた。古いコミット番号は使えない）。v0.3.43 は文書だけ（「結果と Analytics」の指示書、取り込み待ちの枝がどこでぶつかるかの表）。v0.3.42 は道具だけ: 枝を回すスクリプト（`tools/lane/`、`tools/dev/`。説明は `tools/README.md`）。状態と続け方は `docs/map/lanes.md`。v0.3.41 は文書だけ。v0.3.40 は道具だけ: 確認用の Edge を閉じ残さない。v0.3.39 で板に図形・大きさ変更・画像と付箋・いくつもの板が入った。v0.3.38 は文書だけ、v0.3.36 で Post Draft と Content Calendar が本物になった。これからの方向と作り方は `docs/map/README.md`）。
 
 | 部分 | 状態 |
 | --- | --- |
@@ -101,8 +101,9 @@ GPUI（GPUI Kit 経由）のネイティブアプリ。殻、ファイルツリ�
 | テーマ（オレンジの白と、オレンジの黒） | 動く（切り替えは保存される） |
 | Developer mode | 外部ツールが入っているかを見るところまで |
 | Storyboard（描く板: ペン、四角・楕円・直線・矢印、文字、選択と移動と大きさ変更、消しゴム、取り消し、拡大縮小、画像とメモの付箋、いくつもの板。横にテキスト欄） | 動く |
-| Post Draft（`posts/` の投稿、媒体ごとの版、文字数とハッシュタグの数、Copy、自動保存。キャンペーン、添えるファイル、最初のリプライ、リンクの掃除と UTM、出す前のチェック、手で出す行、Open all、レビュー、Plan again） | 動く（アプリは投稿・予約・通知をしない。公式の投稿画面を開くか Copy して、Post は人が押す） |
-| Content Calendar（月の表、チップのドラッグで日付を変える、日付の無い投稿、キャンペーンの絞り込み） | 動く |
+| Post Draft（`posts/` の投稿、媒体ごとの版、文字数とハッシュタグの数、Copy、自動保存。キャンペーン、添えるファイル、最初のリプライ、リンクの掃除と UTM、出す前のチェック、手で出す行、Open all、レビュー、Plan again） | 動く（アプリは自分から投稿しない。公式の投稿画面を開くか Copy して、Post は人が押す） |
+| 自分の Postiz から出す（Settings → Posting、Test connection、投稿の Postiz の行、Post now、Schedule...、Unschedule、Refresh、カレンダーで予約を動かす） | 動く。ただし**本物の Postiz では誰も確かめていない**（127.0.0.1 の代役とテストだけ）。添えるファイルと最初のリプライは、まだ Postiz に渡らない |
+| Content Calendar（月の表、チップのドラッグで日付を変える、日付の無い投稿、キャンペーンの絞り込み、予約の時計の印） | 動く |
 | Analytics、Convert / Compress のビュー。AI、Collab、Terminal、Convert Queue のパネル | 枠だけ（プレースホルダー） |
 | 構造化した脚本・絵コンテ、板の書き出し、ブラウザの拡張機能 | まだ無い |
 
@@ -276,7 +277,7 @@ Browser、Notes、SNS Columns のペインは、タブの帯に複数のタブ�
 ### Post Draft と Content Calendar（投稿の下書きと計画）
 
 - 投稿は、開いたフォルダの `posts/` にある Markdown のファイル。frontmatter に `type: post`、`title`、`status`（`idea` / `draft` / `review` / `ready` / `scheduled` / `posted`）、`date`（`YYYY-MM-DD`）、`platforms`（`[x, instagram]`）、任意で `campaign`、`assets`（フォルダの中のパスの一覧）、`from`（元にしたメモやクリップ）。本文の最初の媒体の見出し（か `## Review`）までが元の文で、`## X`、`## Instagram` などの見出しの下が、その媒体の版。媒体の見出しの下の `### Reply` からが、その媒体の最初のリプライ。`## Review` は見た人のメモで、アプリは読むだけ。版の無い媒体は元の文を使う。Obsidian でもそのまま読み書きできる。形の詳細は `docs/guide/files.md`。
-- **アプリは投稿も予約も通知もしない。** Copy で文をクリップボードに入れるか、Open で各媒体の公式の投稿画面を開き（X・Threads・Bluesky は文面入り）、Post はユーザーが押す。アプリはページに文字を打たず、ボタンを押さず、媒体の API を呼ばない。開くのはユーザーが Open を押したときだけ。
+- **アプリは自分から投稿しない。** Copy で文をクリップボードに入れるか、Open で各媒体の公式の投稿画面を開き（X・Threads・Bluesky は文面入り）、Post はユーザーが押す。アプリはページに文字を打たず、ボタンを押さず、媒体の API を呼ばない。開くのはユーザーが Open を押したときだけ。もう 1 つの道は、ユーザーが自分でつないだ Postiz に渡すこと（下の「自分の Postiz から出す」）。これも、ユーザーが押して、何がどこへいつ出るかの確認を進めたときだけ。
 - Post Draft のビュー（新しいタブの選ぶ画面、左のナビゲーション、Post メニュー、パレット。Content Calendar は Post メニューと View メニュー）: 左に投稿の一覧（変更の新しい順、状態の点、日付）、検索（題・本文・ファイル名）、New draft。右に選んだ投稿: 題、状態の 4 つのボタン、日付（日付ピッカー、月曜始まり。× で日付を外す）、媒体の切り替え（Instagram、X、TikTok、Threads、YouTube）、元の文と、オンにした媒体ごとのタブ。版の無い媒体のタブは元の文を灰色で見せ、「Write a version for X」で元の文から版を作る。版があれば「Use the base text」で版を消して元の文に戻す（消した版はその回の間だけ覚えていて、もう一度 Write を押すと戻る）。
 - 文の下に、文字数と上限（`397 / 280`）とハッシュタグの数。超えると警告の色になり、タブに点が付く。切らず、止めない。数え方: X は重みつき（漢字・かな・全角は 2、URL は長さによらず 23、絵文字は 2）で 280、Instagram は 2,200 字とタグ 30、TikTok は 2,200、Threads は 500、YouTube は 1 行目を題（100）、残りを説明（5,000）。文字は人が見る 1 文字（書記素）で数える。上限は `crates/app-core/src/posts/count.rs` の表にあり、各サービスが変えたら手で直す。
 - Copy: いま見ているタブの最終の文をクリップボードへ入れ、ステータスバー（5 秒）と Log パネルで知らせる。Mark as posted: 状態を posted にし、日付が無ければ今日にする。
@@ -287,9 +288,23 @@ Browser、Notes、SNS Columns のペインは、タブの帯に複数のタブ�
   - リンク: 共有ボタンが付ける印（`igshid`、`si`、`fbclid`、`gclid`、X の `s`・`t` など 17 種）があると、文の下に「This link carries a mark that tells Instagram who shared it.」と出て、`Clean` で印だけを外す（Ctrl+Z で戻る）。キャンペーンのある投稿では、媒体のタブに `Add UTM`: リンクごとに前と後を見せ、「Add the tags」でその媒体の文とリプライにだけ `utm_source=<媒体>&utm_medium=social&utm_campaign=<名前>` を付ける（`utm_` が既にあるリンクはそのまま）。
   - 「Before it goes out」: 上限超え、日付なし、フォルダに無いファイル、印のあるリンク、パスワード・キー・トークンを持つリンク、30 日以内に同じ媒体へ出した同じ文。止めない。Ready にすると件数をステータスバーで知らせる。
   - 媒体のタブの行: `Copy text` → `Open X`（セクションに SNS の列があれば、その媒体の列を前に出して投稿画面へ。無ければ Browser のタブ）→ `Copy reply` → `Show files`（最初のファイルを選んでエクスプローラー）→ `Mark as posted`。`Open all`: 選んだ媒体ぜんぶの投稿画面を Browser のタブで開き、最初の媒体の文をクリップボードへ。X・Threads・Bluesky は文面をアドレスに入れて開く。Instagram はトップ、TikTok と YouTube はアップロードの画面。長すぎる文と、秘密を持つリンクのある文はアドレスに入れず、クリップボードへ（`--fresh` ではクリップボードに書かない）。
-  - `Ask for review`: 状態を review にし、`exports/review/<投稿の名前>.md` を書く（上書きしない。番号を足す）。`Approve` で ready。投稿の `## Review` は読み取り専用で出る。設定「Posts need approval before they go out」（既定オフ、保存される）をオンにすると、Ready でない投稿の `Open all` と `Mark as posted` の前に確認が出る。
+  - `Ask for review`: 状態を review にし、`exports/review/<投稿の名前>.md` を書く（上書きしない。番号を足す）。`Approve` で ready。投稿の `## Review` は読み取り専用で出る。設定「Posts need approval before they go out」（既定オフ、保存される）をオンにすると、Ready でない投稿の `Open all`、`Mark as posted`、`Post now`、`Schedule...` の前に確認が出る（v0.3.49 から Postiz の 2 つも）。
   - posted の投稿の `Plan again...`: 日を選び（最初は 7 日後）、同じ文・リプライ・ファイル・キャンペーンで新しい下書き（`from:` が元を指す）を作って開く。
-  - 状態の色: review は紫、scheduled は青（scheduled のボタンは、その状態の投稿でだけ出る。付けるのは `publish` の枝）。
+  - 状態の色: review は紫、scheduled は青（scheduled のボタンは、その状態の投稿でだけ出る。付けるのは Postiz から予約したとき）。
+- 自分の Postiz から出す（v0.3.49、枝 `publish`）。**本物の Postiz では、まだ誰も確かめていない。** Postiz の公開 API の文書（2026-12-03 に作業役、2026-12-04 に取り込み役が読んだ）から作り、127.0.0.1 で待ち受ける代役とテストでだけ確かめた。持ち主が最初に試す順番:
+  1. Settings → Posting にアドレス（クラウドは `https://api.postiz.com/public/v1`、自前は `https://<ドメイン>/api/public/v1`）とキー（Postiz の Settings → Public API）を入れ、`Connect...` → 説明を読んで `Connect`。続けて `Test connection` で自分のチャンネルが並ぶかを見る。
+  2. 媒体を 1 つだけ（X だけなど）にした投稿で `Schedule...` → 来月など遠い日時 → 確認の `Schedule for ...`。Postiz のカレンダーで、時刻・文・アカウントが正しいかを見る。
+  3. アプリで `Refresh` →「waiting for its time」と出るか。
+  4. `Unschedule` → Postiz から消えたかを Postiz で見る。
+  5. ここまで通ってから `Post now`。
+  - つなぐ: Settings → Posting（アドレス、キーはパスワードの欄。最初のキーの前に、何が起きるかの説明を確認する。保存後は「Set」と `Remove` だけ）。アドレスとキーは Windows の資格情報マネージャー（汎用の資格情報 `Marktr Postiz`）にだけ置き、ファイル・`state.json`・Log には書かない。`--fresh` と `--state-file` の起動では資格情報マネージャーに書かず、メモリにだけ持つ。
+  - 投稿の Postiz の行（つないでいるときだけ。手で出す行の上）: 媒体ごとに使うチャンネル（同じ媒体に複数あればクリックで次へ）、アプリが知らない媒体のチャンネル（Bluesky など。クリックでその投稿に足す）、送らない媒体とその理由（チャンネルが無い、画像か動画が要る、「needs options set in Postiz」）。`Post now` と `Schedule...`（日と時刻。過去は不可）は、チャンネルごとの文字数、いつ、「Before it goes out」が見つけたこと（件数と文）、「Not included」（送らない媒体、添えるファイル、最初のリプライ）を並べた確認を通してから送る。ボタンは「Post to 3 channels now」「Schedule for Dec 15, 12:00」。
+  - 受け付けられたものだけをファイルに書く: 状態（posted か scheduled）、`date`、`scheduled:`、`postiz: [...]`。拒否されたチャンネルは理由つきで行の下に出て、ほかは出る。前に出した投稿は送り直す前に聞く。予約済みの投稿は送り直さない（Unschedule か、カレンダーで動かす）。
+  - `Refresh`: チャンネルごとに out / waiting for its time / 媒体が拒否（理由）/ Postiz に無い。全部出ていれば posted にする。`Unschedule`: 聞いてから Postiz で消し、記録を消して ready に戻す（Postiz に既に無いものは消えたとみなす）。カレンダー: 予約済みの投稿のチップに時計の印。別の日へドラッグすると「Move it in Postiz too?」と聞き、先に新しい時刻で作り、古いものを消す。どちらかが失敗したら作ったものを消して戻す。つないでいなければ動かさない。
+  - 送らないもの: Instagram（投稿かストーリーか）、YouTube（公開範囲）、TikTok（見られる人など）、Reddit・Pinterest など、アプリが埋められない必須の設定を持つ媒体。公開範囲は推測しない。X には Postiz が必須にしている「Replies: everyone」を付ける（確認に出る）。**投稿に添えたファイルと最初のリプライは、まだ Postiz に渡らない**（確認の「Not included」に出る）。
+  - 通信: Windows の WinHTTP。HTTPS だけ（HTTP は localhost と 127.0.0.1 だけ）、時間の上限（30 秒、アップロードは 300 秒）、答えは 4 MB まで、リダイレクトはたどらない（止められなければ送らない）、UI スレッドの外。起きるのは `Test connection`・`Load channels`・確認を進めた送信・`Unschedule`・`Refresh`・カレンダーで動かす確認のときだけ（起動時、時間ごと、投稿を開いたときには何もしない）。Postiz の上限（1 時間 30 回。文書の 2 つの数の少ないほう）をアプリで数え、足りなければ送らずに次の時刻を言う。Log にはキーも投稿の文も書かない。
+  - 画面で確かめたこと（v0.3.49 の取り込み。`--fresh`、試験用のフォルダ、127.0.0.1 の代役）: 最初のキーの前の説明、`Test connection` の 7 チャンネル（無効なもの、投稿ごとに選ぶものの印）、投稿の行、Reddit を足すと「needs options set in Postiz」、3 チャンネルへの `Post now` の確認と、Threads だけ拒否された結果（ほかは出て、ファイルには受け付けた 2 つの id だけ）、送り直しの確認、`Refresh`（out / waiting for its time）、`Schedule...` の欄と確認、予約、`Unschedule`（Postiz に既に無いものも）、カレンダーの時計の印とドラッグで動かす（作る → 古いのを消す、ファイルは新しい日と id）、承認の設定で `Post now` と `Schedule...` の前に `Open all` と同じ確認、確認の中の「Before it goes out」（秘密のリンク、フォルダに無いファイル）と「Not included」（ファイル、X のリプライ）、明るいテーマ、約 315×245 のペイン（行が折り返し、ホイールで届く）、つないでいないとき（行が無い、手で出す行、カレンダーで普通の投稿は動き、予約済みは動かない）。代役が受け取ったもの: `Authorization` はキーそのもの（`Bearer` なし）で、キーはほかのどこにも無い。本文は確認に出た文と同じ。
+  - 誰も確かめていないこと: 本物の Postiz（クラウドも自前も）、HTTPS の経路と証明書、本物の資格情報マネージャーへの保存（試験は `--fresh` なので書かない。保存・読み出し・削除の往復は `--ignored` のテストだけ）、プロキシ越しの通信、ファイルのアップロード（つないでいないので、まだ使われない）、回数の上限に当たったときの知らせ、`Remove`、夏時間のある時間帯での予約（テストだけ）。
 - 保存: 変更の 0.5 秒後と、終了時に自動で保存する。変わった行だけを書き換え、知らないキー、ほかの見出し、ユーザーの文、改行の種類と BOM はそのまま残す。`type: post` でないファイルは一覧に出さず、書かない。未保存が無いときに外でファイルが変わると読み直す。未保存があるときは帯で「Load the file」と「Keep mine」を選ぶ（黙って上書きしない）。ツリーでの改名・移動・ごみ箱についていく。
 - 新しい下書きは、題か本文を打つまでファイルを作らない（日付・状態・媒体の切り替えだけでは作らない）。ファイルを作るのは、題の欄を離れたとき・Enter のとき、または本文を打って 0.5 秒後。ファイル名は題から（`Launch teaser.md`、重なれば `Launch teaser 2.md`、題が無ければ `Untitled post.md`）。あとで題を変えても、ファイル名は変わらない（ツリーで改名できる）。
 - 狭いペイン（幅 600 未満）では、一覧と編集のどちらかを出し、「Posts」のボタンで一覧に戻る。一覧は見えている行だけ描く。

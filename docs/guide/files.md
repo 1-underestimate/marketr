@@ -137,6 +137,7 @@ Looks good. Shorten the X text a little.
 
 - `status` is one of `idea`, `draft`, `review` (waiting for someone's yes), `ready`, `scheduled` (handed to a service that sends it later), `posted`. `date` is the day it goes out (`YYYY-MM-DD`). `platforms` lists where.
 - Optional: `campaign` (a name the posts that belong together share), `assets` (files of the folder that go with the post, as paths inside the folder; they are referred to, never copied), `from` (the note or clip the post was made from). Each is written only when it has a value.
+- Written by the app once your Postiz accepted the post (see [Posting through your own Postiz](usage.md#posting-through-your-own-postiz)), at the end of the frontmatter: `scheduled: 2026-12-15T12:00:00+09:00` (when it goes or went out, on your clock with its offset) and `postiz: [id, ...]` (the ids Postiz gave it, one per channel that accepted it). Unschedule takes both out again. No key and no address are ever written into a post.
 - Everything before the first platform heading (`## X`, `## Instagram` and so on) or `## Review` is the base text; what is under a platform heading is that platform's own version. A platform without a version uses the base text.
 - Under a platform heading, `### Reply` starts the first reply on that platform; it runs to the next `##` heading. A platform section with only a reply (as Instagram above) posts the base text.
 - `## Review` holds a reviewer's notes. The app shows them read-only and never rewrites them.
@@ -187,6 +188,7 @@ What the app does to your files stays inside these limits.
 |---|---|
 | `%APPDATA%\marktr\state.json` | Sections and panes and their sizes, the notes and Browser tabs that were open, the last folder, the theme, the order of the social columns, the switches of Settings |
 | `%LOCALAPPDATA%\marktr\browser\profiles\main\` | Logins and cookies of Browser and SNS Columns. They belong to this app alone and are separate from your everyday browser |
+| Windows' Credential Manager, a generic credential named `Marktr Postiz` | Your Postiz address (as the user name) and API key (as the secret), once you connect Postiz. Settings → Posting → Remove deletes it; so does deleting it in Windows' Credential Manager. A run with `--fresh` or `--state-file` keeps them in memory only |
 
 - The app starts even if `state.json` is damaged: only the damaged part goes back to the default, and a file it could not use is copied to `state.json.bak`.
 - To start again from the default layout, close the app and delete `state.json`. Your notes and clips are not affected.
@@ -200,4 +202,9 @@ What the app does to your files stays inside these limits.
 
 ## When the app talks to the network
 
-Today the app does not contact anything by itself. It sends no usage data and does not check for updates. The only thing that talks to the network is a page you opened in Browser or SNS Columns (the part that shows pages is Windows' WebView2). The contents of your notes, clips and boards are never sent anywhere.
+The app does not contact anything by itself. It sends no usage data and does not check for updates. Two things talk to the network:
+
+- A page you opened in Browser or SNS Columns (the part that shows pages is Windows' WebView2).
+- Your own Postiz, once you connected it, and only when you press Test connection, Load channels, Post now or Schedule... (after confirming), Unschedule or Refresh, or confirm moving a scheduled post on the calendar. What goes is the post's text for each channel and the platform's settings; the key goes only in the `Authorization` header. HTTPS only (plain HTTP only to this computer), and a redirect is never followed.
+
+The contents of your notes, clips and boards are never sent anywhere.

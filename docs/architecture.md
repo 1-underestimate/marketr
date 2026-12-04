@@ -36,6 +36,8 @@ flowchart LR
   STATE[("state.json<br>the layout")]
   PROFILE[("the browser's<br>profile")]
   NET(("the web"))
+  CRED[("Windows Credential<br>Manager")]
+  POSTIZ(("the user's<br>Postiz"))
 
   SHELL --> LOGIC
   SHELL --> CORE
@@ -45,12 +47,14 @@ flowchart LR
   LOGIC --> STATE
   WEB --> PROFILE
   WEB --> NET
+  LOGIC -. "publish/: only on a press" .-> POSTIZ
+  LOGIC --> CRED
 ```
 
 How to read it:
 
 - **Only `app-core` touches files.** It never leaves the folder that was opened.
-- **Today only `web-pane` talks to the network**, and only to show a page the user opened.
+- **Two parts talk to the network.** `web-pane`, only to show a page the user opened; and `app`'s `publish/http.rs`, only to the user's own Postiz and only when the user presses a button for it (and, to send a post, confirms what goes where and when).
 - **`app` has two layers.** Pure logic that can be tested without a window (`src/*.rs`), and thin views that put it on screen (`src/shell/`).
 
 ## What is in the repository
@@ -89,7 +93,7 @@ marketr/
 
 Dependencies go one way: `app` → `app-core`, `app` → `web-pane`. `app-core` and `web-pane` do not know each other.
 
-Outside crates are kept few. The main ones: `gpui-kit` for drawing, `notify` for watching files, `ignore` for ignore rules, `trash` for the Recycle Bin, `lb-wry` and `webview2-com` for the WebView, `serde_json` for JSON. All are under permissive licences (MIT, Apache-2.0 or CC0).
+Outside crates are kept few. The main ones: `gpui-kit` for drawing, `notify` for watching files, `ignore` for ignore rules, `trash` for the Recycle Bin, `lb-wry` and `webview2-com` for the WebView, `serde_json` for JSON, `windows-sys` for Windows' own HTTP client (WinHTTP) and the Credential Manager. All are under permissive licences (MIT, Apache-2.0 or CC0).
 
 ## `app-core`: files and what is in them
 
@@ -103,7 +107,7 @@ Outside crates are kept few. The main ones: `gpui-kit` for drawing, `notify` for
 | `clips.rs` | Clips: cleaning the address, writing to Markdown and reading back, saving without replacing |
 | `extract.rs`, `extract/` | Page extracts: reading the page script's JSON leniently and writing it as Markdown (the article, links, tables, picked items) with the clips' escaping and address cleaning, cut at 1 MB; saved as a clip with `extract:` |
 | `boards.rs`, `boards/` | Boards: items, hit testing, the undo history, the JSON format |
-| `posts.rs`, `posts/` | Posts (Markdown in `posts/`): the base text and a version per platform, the first replies, campaign, files and source, writing back only what changed, how each platform counts characters. `links.rs` (share marks in links, campaign tags), `compose.rs` (each platform's own page for writing a post, in one table), `checks.rs` (what to look at before a post goes out), `review.rs` (the file Ask for review writes to `exports/review/`) |
+| `posts.rs`, `posts/` | Posts (Markdown in `posts/`): the base text and a version per platform, the first replies, campaign, files and source, writing back only what changed, how each platform counts characters. `links.rs` (share marks in links, campaign tags), `compose.rs` (each platform's own page for writing a post, in one table), `checks.rs` (what to look at before a post goes out), `review.rs` (the file Ask for review writes to `exports/review/`), `sent.rs` (where a post went: `scheduled:` and `postiz:`, written only after Postiz accepted it) |
 
 What lives here is the file formats themselves. For the formats, read [Folders and files](guide/files.md).
 
@@ -128,6 +132,7 @@ What lives here is the file formats themselves. For the formats, read [Folders a
 | `asset_library.rs`, `thumbnail.rs` | Listing, searching and sorting assets; shrinking thumbnails and holding them. The limits for decoding a picture (a board's images go through here too) |
 | `post_plan.rs` | What Post Draft and Content Calendar show: the table of platforms, search, how a day and a count read, how many posts fit in a day of the calendar |
 | `post_flow.rs` | A post's way out: the folder's campaigns and the campaign filter, the sentences for share marks and findings, what the status bar says after a platform's page opens, when a post asks first before it goes out |
+| `publish.rs`, `publish/` | Posting through the user's own Postiz: what goes to which channel with which platform settings (a privacy setting is never guessed), the time on the user's clock, the hourly limit counted here, the confirmation's list, sending, unscheduling, moving and the state of posts, all against a `Postiz` trait (tests use a fake). `api.rs` (the public API's requests and answers as types), `http.rs` (WinHTTP: HTTPS only but to this machine, time and size limits, no redirect followed, the key only in `Authorization`), `key.rs` (the address and key in the Credential Manager; in memory for `--fresh` and `--state-file`) |
 | `social.rs`, `viewer.rs` | The table of social sites, telling kinds of file apart |
 | `fuzzy.rs`, `graph_layout.rs`, `applog.rs` | Fuzzy matching, laying out the graph, the log |
 
@@ -145,6 +150,7 @@ What lives here is the file formats themselves. For the formats, read [Folders a
 | `board/`, `storyboard.rs` | The board you draw on, and the Storyboard tab |
 | `clips.rs`, `asset_library.rs` | The Clips and Asset Library views |
 | `post_draft.rs`, `post_doc.rs`, `post_doc/flow.rs`, `calendar.rs` | Post Draft (the list, and the one post that is open, with its way out: campaign, files, replies, links, checks, the rows that take it out by hand, review, Plan again) and Content Calendar |
+| `publish.rs`, `publish_view.rs` | Posting through Postiz on screen: the shared state (`Publishing`, a global), what Post now, Schedule..., Unschedule, Refresh and a calendar move do, the Postiz row of a post, the confirmation, the schedule form, Settings → Posting |
 | `saving.rs` | Saving the layout |
 
 ## `web-pane`: the embedded browser
@@ -215,6 +221,7 @@ The UI thread touches neither the disk nor heavy computation.
 | Saving the layout | Another thread |
 | Scanning for assets, shrinking thumbnails (two at a time) | Another thread, only while the pane is showing |
 | Showing pages | WebView2's own processes |
+| Requests to Postiz, reading and writing its key | In the background, one at a time, only after a press |
 
 When background work comes back, it is applied only after checking that the screen is still looking at the same thing (so the listing of the previous folder never shows up after you switched folders).
 
@@ -228,7 +235,7 @@ In short, these seven. The reasons and the models to copy are in [`map/build.md`
 4. **Never damage the user's files.** No overwriting, the Recycle Bin instead of deletion, what cannot be read is left alone, unknown items are written back and not dropped.
 5. **Draw only what is in view.** Long lists (the tree, Clips, assets) draw only the rows on screen.
 6. **An id never changes.** A view's `id` and a command's `id` are in saved layouts, so once chosen they stay.
-7. **No talking to the network unasked.** The only thing that does is the browser showing a page the user opened. When sending a post is added, it hands over only what the user pressed and confirmed, to a service the user connected. Outside programs are called only if the user installed them.
+7. **No talking to the network unasked.** Two things do: the browser showing a page the user opened, and posting through the user's own Postiz, which hands over only what the user pressed and confirmed (nothing at start-up, on a timer or in the background). The key lives in Windows' Credential Manager, never in a file or the Log. Outside programs are called only if the user installed them.
 
 ## Where to start when adding something
 
@@ -250,7 +257,7 @@ cargo test -p app -p app-core -p web-pane   # pure logic, the disk, the browser 
 cargo check -p app                          # add no warnings
 ```
 
-- Tests use no window, no network and no outside program. Disk tests run in temporary folders.
+- Tests use no window, no network and no outside program. Disk tests run in temporary folders. The WinHTTP client's tests talk to a listener on `127.0.0.1` that the test itself starts; the test that touches the real Credential Manager is ignored unless asked for (`cargo test -p app -- --ignored credential_manager`).
 - The screen is checked with [`tools/ui-check/post.ps1`](../tools/ui-check/post.ps1). It sends clicks and keys only to the app's own window, so the mouse and keyboard of whoever is using the machine do not move. Always pass `--fresh` and `--folder`, with a folder made for the test.
 - The website is checked with [`tools/ui-check/site-shot.mjs`](../tools/ui-check/site-shot.mjs) (a headless Edge that takes pictures).
 

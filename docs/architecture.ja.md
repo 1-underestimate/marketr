@@ -36,6 +36,8 @@ flowchart LR
   STATE[("state.json<br>画面の並び")]
   PROFILE[("ブラウザの<br>プロファイル")]
   NET(("Web"))
+  CRED[("Windows の<br>資格情報マネージャー")]
+  POSTIZ(("ユーザーの<br>Postiz"))
 
   SHELL --> LOGIC
   SHELL --> CORE
@@ -45,12 +47,14 @@ flowchart LR
   LOGIC --> STATE
   WEB --> PROFILE
   WEB --> NET
+  LOGIC -. "publish/: 押したときだけ" .-> POSTIZ
+  LOGIC --> CRED
 ```
 
 読み方:
 
 - **ファイルに触るのは `app-core` だけ。** 開いたフォルダの外には出ません。
-- **いま通信するのは `web-pane` だけ。** それも、ユーザーが開いたページを表示するためだけです。
+- **通信するのは 2 か所。** `web-pane` は、ユーザーが開いたページを表示するためだけ。`app` の `publish/http.rs` は、ユーザー自身の Postiz へ、ユーザーがそのためのボタンを押したときだけ（投稿を送るときは、何がどこへいつ出るかの確認を進めたあと）。
 - **`app` の中は 2 層。** 窓が無くてもテストできる純ロジック（`src/*.rs`）と、それを画面にする薄いビュー（`src/shell/`）。
 
 ## リポジトリの中
@@ -89,7 +93,7 @@ marketr/
 
 依存は一方向です: `app` → `app-core`、`app` → `web-pane`。`app-core` と `web-pane` は、互いを知りません。
 
-外のクレートは少なく保っています。主なものは、描画の `gpui-kit`、ファイル監視の `notify`、無視規則の `ignore`、ごみ箱の `trash`、WebView の `lb-wry` と `webview2-com`、JSON の `serde_json` です（どれも、MIT、Apache-2.0、CC0 のような緩いライセンス）。
+外のクレートは少なく保っています。主なものは、描画の `gpui-kit`、ファイル監視の `notify`、無視規則の `ignore`、ごみ箱の `trash`、WebView の `lb-wry` と `webview2-com`、JSON の `serde_json`、Windows 自身の HTTP クライアント（WinHTTP）と資格情報マネージャーの `windows-sys` です（どれも、MIT、Apache-2.0、CC0 のような緩いライセンス）。
 
 ## `app-core`: ファイルと、その中身
 
@@ -103,7 +107,7 @@ marketr/
 | `clips.rs` | クリップ: URL の掃除、Markdown への書き出しと読み戻し、上書きしない保存 |
 | `extract.rs`、`extract/` | ページの抜き出し: ページのスクリプトが返す JSON を寛容に読み、クリップと同じエスケープと URL の掃除で Markdown（本文、リンク、表、選んだ項目）にする。1MB で切る。`extract:` 付きのクリップとして保存 |
 | `boards.rs`、`boards/` | 板: 項目、当たり判定、取り消しの履歴、JSON の形式 |
-| `posts.rs`、`posts/` | 投稿（`posts/` の Markdown）: 元の文と媒体ごとの版、最初のリプライ、キャンペーン・添えるファイル・元にしたもの、変わった所だけを書き戻す、媒体ごとの文字数の数え方。`links.rs`（リンクの共有の印、キャンペーンのタグ）、`compose.rs`（各媒体の公式の投稿画面。1 つの表）、`checks.rs`（出す前に見ること）、`review.rs`（Ask for review が `exports/review/` に書くファイル） |
+| `posts.rs`、`posts/` | 投稿（`posts/` の Markdown）: 元の文と媒体ごとの版、最初のリプライ、キャンペーン・添えるファイル・元にしたもの、変わった所だけを書き戻す、媒体ごとの文字数の数え方。`links.rs`（リンクの共有の印、キャンペーンのタグ）、`compose.rs`（各媒体の公式の投稿画面。1 つの表）、`checks.rs`（出す前に見ること）、`review.rs`（Ask for review が `exports/review/` に書くファイル）、`sent.rs`（投稿がどこへ出たか: `scheduled:` と `postiz:`。Postiz が受け付けたあとにだけ書く） |
 
 ここにあるものは、ファイルの形式そのものです。形式については [フォルダとファイル](guide/files.ja.md) を読んでください。
 
@@ -128,6 +132,7 @@ marketr/
 | `asset_library.rs`、`thumbnail.rs` | 素材の一覧・検索・並び、サムネイルの縮小と置き場。画像を展開するときの上限（板の画像もここを通る） |
 | `post_plan.rs` | 投稿の下書きとカレンダーが見せるもの: 媒体の表、検索、日付と数の読み方、カレンダーの 1 日に入る数 |
 | `post_flow.rs` | 投稿を出すまで: フォルダのキャンペーンとその絞り込み、共有の印と「出す前に見ること」の文、投稿画面を開いたあとのステータスバーの文、出す前に確認するかどうか |
+| `publish.rs`、`publish/` | ユーザー自身の Postiz から出す: どのチャンネルへ、媒体のどの設定で出すか（公開範囲は推測しない）、ユーザーの時計での時刻、1 時間の上限をアプリで数える、確認の一覧、送る・取り消す・動かす・状態を読む。どれも `Postiz` のトレイト越し（テストは偽物）。`api.rs`（公開 API の要求と答えの型）、`http.rs`（WinHTTP: このコンピューターの中を除いて HTTPS だけ、時間と大きさの上限、リダイレクトはたどらない、キーは `Authorization` にだけ）、`key.rs`（アドレスとキーを資格情報マネージャーに置く。`--fresh` と `--state-file` ではメモリだけ） |
 | `social.rs`、`viewer.rs` | SNS のサイトの表、ファイルの種類の判定 |
 | `fuzzy.rs`、`graph_layout.rs`、`applog.rs` | あいまい一致、グラフの配置、ログ |
 
@@ -145,6 +150,7 @@ marketr/
 | `board/`、`storyboard.rs` | 描く板と、Storyboard のタブ |
 | `clips.rs`、`asset_library.rs` | Clips と Asset Library のビュー |
 | `post_draft.rs`、`post_doc.rs`、`post_doc/flow.rs`、`calendar.rs` | Post Draft（一覧と、開いている 1 つの投稿。出すまでの部分: キャンペーン、ファイル、リプライ、リンク、チェック、手で出す行、レビュー、Plan again）と Content Calendar |
+| `publish.rs`、`publish_view.rs` | Postiz から出す画面: 共有の状態（`Publishing`、グローバル）、Post now・Schedule...・Unschedule・Refresh・カレンダーで動かすときの動き、投稿の Postiz の行、確認、予約の欄、Settings → Posting |
 | `saving.rs` | 並びの保存 |
 
 ## `web-pane`: 埋め込みブラウザ
@@ -215,6 +221,7 @@ UI スレッドは、ディスクにも重い計算にも触りません。
 | 並びの保存 | 別スレッド |
 | 素材の走査、サムネイルの縮小（同時に 2 枚） | 別スレッド。ペインが出ている間だけ |
 | ページの表示 | WebView2 のプロセス |
+| Postiz への要求、そのキーの読み書き | バックグラウンドで 1 つずつ。押したあとだけ |
 
 裏の仕事の結果が戻ってきたときは、まだ同じ対象を見ているかを確かめてから反映します（フォルダを替えたあとに、前のフォルダの一覧が画面に出ない、ということです）。
 
@@ -228,7 +235,7 @@ UI スレッドは、ディスクにも重い計算にも触りません。
 4. **ユーザーのファイルを壊さない。** 上書きしない、消さずにごみ箱へ、読めないものは触らない、知らない項目は消さずに書き戻す。
 5. **見える分だけ描く。** 長い一覧（ツリー、Clips、素材）は、画面に入る行だけを描く。
 6. **id は変えない。** ビューの `id`、コマンドの `id` は保存した並びに入っているので、一度決めたら変えない。
-7. **勝手に通信しない。** 通信するのは、ユーザーが開いたページを表示するブラウザだけ。投稿を送る機能を足すときも、ユーザーが自分でつないだサービスへ、押して確認したものだけを渡す。外部のプログラムは、ユーザーが自分で入れたものだけを呼ぶ。
+7. **勝手に通信しない。** 通信するのは 2 つ: ユーザーが開いたページを表示するブラウザと、ユーザー自身の Postiz から出す機能。後者は、ユーザーが押して確認したものだけを渡す（起動時、時間ごと、裏では何もしない）。キーは Windows の資格情報マネージャーに置き、ファイルにも Log にも書かない。外部のプログラムは、ユーザーが自分で入れたものだけを呼ぶ。
 
 ## 何かを足すときの入口
 
@@ -250,7 +257,7 @@ cargo test -p app -p app-core -p web-pane   # 純ロジック、ディスク、�
 cargo check -p app                          # 警告を増やさない
 ```
 
-- テストは、窓もネットワークも外のプログラムも使いません。ディスクの試験は一時フォルダで行います。
+- テストは、窓もネットワークも外のプログラムも使いません。ディスクの試験は一時フォルダで行います。WinHTTP のクライアントのテストは、テスト自身が `127.0.0.1` に立てた受け口と話します。本物の資格情報マネージャーに触るテストは、頼んだときだけ走ります（`cargo test -p app -- --ignored credential_manager`）。
 - 画面は、[`tools/ui-check/post.ps1`](../tools/ui-check/post.ps1) で確かめます。アプリの窓にだけクリックとキーを送るので、使っている人のマウスとキーボードは動きません。必ず `--fresh` と `--folder` を付けて、試験用のフォルダで行います。
 - ウェブサイトは、[`tools/ui-check/site-shot.mjs`](../tools/ui-check/site-shot.mjs)（ヘッドレスの Edge）で撮って確かめます。
 
