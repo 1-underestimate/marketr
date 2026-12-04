@@ -152,7 +152,7 @@ impl Render for SettingsView {
                 "Posts",
                 vec![row(
                     "Posts need approval before they go out",
-                    "Mark as posted and Open all ask first unless the post is Ready.",
+                    "Mark as posted, Open all, Post now and Schedule ask first unless the post is Ready.",
                     switch("settings-posts-approval", "Posts need approval before they go out", values.posts_need_approval)
                         .on_click(on_shell(|shell, on, _, cx| shell.set_posts_need_approval(on, cx)))
                         .into_any_element(),

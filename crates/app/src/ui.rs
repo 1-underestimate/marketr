@@ -649,8 +649,10 @@ pub const PUBLISH_FOUND_MAX_HEIGHT: f32 = 132.;
 /// The schedule form, and its time field.
 pub const PUBLISH_FORM_WIDTH: f32 = 360.;
 pub const PUBLISH_TIME_WIDTH: f32 = 88.;
-/// Tallest the confirmation's list of channels gets; more scrolls.
-pub const PUBLISH_CONFIRM_MAX_HEIGHT: f32 = 260.;
+/// Tallest the confirmation's list of channels gets; more scrolls. Room
+/// for three channels, what "Before it goes out" finds and what is not
+/// included, without hiding the last lines.
+pub const PUBLISH_CONFIRM_MAX_HEIGHT: f32 = 420.;
 
 // The mark on a view that is still a sketch: a pill right of its title.
 /// Between the title and the mark.
