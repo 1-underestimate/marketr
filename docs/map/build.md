@@ -246,7 +246,7 @@ Start-Process pwsh -WindowStyle Hidden -ArgumentList '-NoProfile -File tools/dev
 5. 枝に**保存**する: `pwsh tools/lane/save.ps1 -Name <名前> -Message "<何をなぜ>"`。全部をステージし（`.lane/` と `.cargo/` は入れない）、コミットして `lane/<名前>` を push する。作業者が生きている間は断る。これで、複製が消えても成果は残る。
 6. 本線で `git merge --no-ff lane/<名前>`。ぶつかったら 5 節の決まりで解く。
 7. 本線で**テストとビルド**（`pwsh tools/dev/check.ps1`、`pwsh tools/dev/build-copy.ps1 -To target/ui-check/main`）。ほかの枝と合わさって壊れていないか、取り込んだ機能を画面で 1 回見る。
-8. `README.md` の「今の状態」、`memory/decisions.md`（判断したこと）、`docs/map/lanes.md`（その枝を「取り込み済み」に）、必要なら `features.md` を直す。使い方やキーやファイルの形が変わったら、ガイドも直す（`docs/guide/` と `docs/architecture.md`。英語の `*.md` と日本語の `*.ja.md` の両方）。
+8. `README.md` の「今の状態」、`memory/decisions.md`（判断したこと）、`docs/map/lanes.md`（その枝を「取り込み済み」に）、必要なら `features.md` を直す。使い方やキーやファイルの形が変わったら、ガイドも直す（`docs/guide/` と `docs/architecture.md`。英語の `*.md` と日本語の `*.ja.md` の両方）。`docs/guide/` のページはアプリに組み込まれ、Guide のビュー（F1）で読まれるので、ガイドの直しはアプリの版と一緒に出る。ページを足す・消す・名前を変えるときは、`crates/app/src/guide.rs` の表 `PAGES`（順番と、英語と日本語の題）も直す。表とフォルダが合わないと、テストが落ちる。ページの中の別のページへのリンクは名前だけ（`usage.md#見出し`）、ウェブは `https://` だけ。画像は代替テキストになり、HTML の画像や参照の形の画像（`![alt][name]`）はテストが断る（ページが勝手に通信しないため）。
 9. 版を上げて（ルートの `Cargo.toml`。末尾を 1 つ）、コミット、同じ番号のタグ、push。
 10. 持ち主に新しい版を渡すときだけ、`app-live.exe` を入れ替える（穏やかに閉じる → コピー → 起動）。
 11. 使い終わった複製を片付ける: `pwsh tools/lane/done.ps1 -Name <名前>`。取り込み済みで、コミットしていない物が無いときだけ消す（ブランチは残す）。作業者や、枝の中のアプリのコピーが動いていれば断る。ときどき `pwsh tools/lane/clean-target.ps1`。

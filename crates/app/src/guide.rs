@@ -731,6 +731,51 @@ mod tests {
         shown(&PAGES[page], lang).text
     }
 
+    #[test]
+    fn no_page_holds_a_picture_the_renderer_would_load() {
+        // The renderer loads `![alt](file)`, `![alt][name]` and HTML media.
+        // The first becomes its alt text; the others must not be in a page,
+        // so that nothing in the guide makes a request by itself.
+        for page in &PAGES {
+            for lang in Lang::ALL {
+                let name = page.file(lang);
+                for (_, line, in_code) in lines(&shown(page, lang).text) {
+                    if in_code {
+                        continue;
+                    }
+                    let text = outside_code_spans(line).replace("\\!", "").to_ascii_lowercase();
+                    assert!(!text.contains("!["), "{name}: {line}");
+                    for tag in ["<img", "<image", "<picture", "<video", "<audio", "<source", "<iframe", "<object", "<embed", "<svg"] {
+                        assert!(!text.contains(tag), "{name}: {line}");
+                    }
+                }
+            }
+        }
+        assert_eq!(outside_code_spans("a `<img src=x>` b ``![c](d)`` e"), "a  b  e");
+    }
+
+    /// `line` without its code spans, for the test.
+    fn outside_code_spans(line: &str) -> String {
+        let bytes = line.as_bytes();
+        let (mut out, mut at, mut copied) = (String::new(), 0, 0);
+        while at < bytes.len() {
+            if bytes[at] != b'`' {
+                at += 1;
+                continue;
+            }
+            let run = bytes[at..].iter().take_while(|byte| **byte == b'`').count();
+            match code_span_end(bytes, at, run) {
+                Some(end) => {
+                    out.push_str(&line[copied..at]);
+                    (at, copied) = (end, end);
+                }
+                None => at += run,
+            }
+        }
+        out.push_str(&line[copied..]);
+        out
+    }
+
     /// The addresses of `[text](address)` links outside code, for the test.
     fn link_addresses(text: &str) -> Vec<String> {
         let mut out = Vec::new();
