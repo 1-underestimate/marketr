@@ -45,7 +45,9 @@ web-pane = { path = "../web-pane" }
 # ends ffmpeg and ffprobe with the app (`tied_child.rs`). Already in the
 # graph; MIT OR Apache-2.0. Approved for the app crate by the owner
 # (2026-12-03).
-windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Networking_WinHttp", "Win32_Security", "Win32_Security_Credentials", "Win32_System_JobObjects", "Win32_System_Threading"] }
+# Windows' "Animation effects" switch is read at start-up with the
+# WindowsAndMessaging feature (`shell/frame_motion.rs`); no new package.
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Networking_WinHttp", "Win32_Security", "Win32_Security_Credentials", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
 
 [dev-dependencies]
 # Temporary folders for the file tree's disk tests. Already in the graph

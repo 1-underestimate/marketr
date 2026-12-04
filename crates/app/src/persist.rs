@@ -18,6 +18,7 @@ use serde_json::{Map, Value};
 use crate::docks::{DockSide, Docks};
 use crate::extensions::SavedExtension;
 use crate::guide::Lang;
+use crate::motion::Animations;
 use crate::panes::{MAX_PANES, Node, PaneKind, PaneTree, SplitAxis};
 use crate::sections::{MAX_SECTIONS, Section, Sections};
 use crate::social::Columns;
@@ -78,6 +79,8 @@ pub struct SavedState {
     /// The language the reader chose for the guide: `"en"`, `"ja"`, or
     /// `null` to follow the system's.
     pub guide_language: Option<Lang>,
+    /// Whether things move: `"system"` (as Windows says), `"on"` or `"off"`.
+    pub animations: Animations,
     pub file_tree: SavedFileTree,
     pub docks: SavedDocks,
     pub window: Option<SavedWindow>,
@@ -236,6 +239,8 @@ pub struct Layout {
     /// The guide's language as the reader chose it; `None` (the system's)
     /// until they do.
     pub guide_language: Option<Lang>,
+    /// Whether things move; as the system says until the file says else.
+    pub animations: Animations,
     pub file_tree_visible: bool,
     pub file_tree_width: f32,
     pub docks: Docks,
@@ -270,6 +275,7 @@ impl Default for Layout {
             post_clip_buttons: true,
             theme: ThemeMode::Dark,
             guide_language: None,
+            animations: Animations::FollowSystem,
             file_tree_visible: true,
             file_tree_width: ui::SIDEBAR_WIDTH,
             docks: Docks::new(),
@@ -301,6 +307,7 @@ impl Layout {
             post_clip_buttons: self.post_clip_buttons,
             theme: self.theme,
             guide_language: self.guide_language,
+            animations: self.animations,
             file_tree_visible: self.file_tree_visible,
             file_tree_width: self.file_tree_width,
             docks: &self.docks,
@@ -335,6 +342,7 @@ pub struct LayoutView<'a> {
     pub theme: ThemeMode,
     /// The guide's language as the reader chose it.
     pub guide_language: Option<Lang>,
+    pub animations: Animations,
     pub file_tree_visible: bool,
     pub file_tree_width: f32,
     pub docks: &'a Docks,
@@ -380,6 +388,7 @@ pub fn capture(view: &LayoutView) -> SavedState {
         post_clip_buttons: view.post_clip_buttons,
         theme: view.theme,
         guide_language: view.guide_language,
+        animations: view.animations,
         file_tree: SavedFileTree {
             visible: view.file_tree_visible,
             width: round_size(view.file_tree_width),
@@ -511,6 +520,13 @@ pub fn parse(text: &str) -> Restored {
             Some(lang) => layout.guide_language = Some(lang),
             None => issues.push(Issue::BadPart("guide_language")),
         },
+    }
+    // Missing: as the system says; a name this version does not know too.
+    if let Some(value) = root.get("animations") {
+        match value.as_str().and_then(Animations::from_id) {
+            Some(choice) => layout.animations = choice,
+            None => issues.push(Issue::BadPart("animations")),
+        }
     }
     if let Some(tree) = object_at(root, "file_tree", &mut issues) {
         layout.file_tree_visible = bool_at(tree, "visible", true, &mut issues);
@@ -1088,6 +1104,7 @@ mod tests {
         layout.developer_mode = true;
         layout.theme = ThemeMode::Light;
         layout.guide_language = Some(Lang::Ja);
+        layout.animations = Animations::Off;
         layout.file_tree_visible = false;
         layout.file_tree_width = 300.;
         layout.docks.show_panel("collab");
@@ -1303,6 +1320,7 @@ mod tests {
         assert_eq!(back.sections_fill, !ui::SECTION_TABS_FILL);
         assert_eq!(back.theme, ThemeMode::Light);
         assert_eq!(back.guide_language, Some(Lang::Ja));
+        assert_eq!(back.animations, Animations::Off);
         assert_eq!(back.file_tree_width, 300.);
         assert_eq!(back.docks, layout.docks);
         assert_eq!(back.window, layout.window);
@@ -1342,6 +1360,33 @@ mod tests {
         layout.theme = ThemeMode::Light;
         let value: Value = serde_json::from_str(&to_json(&layout.capture())).unwrap();
         assert_eq!(value["theme"], "light");
+    }
+
+    #[test]
+    fn the_animations_setting_loads_back_and_follows_the_system_until_chosen() {
+        // Missing: as the system says, quietly.
+        let missing = parse("{\"version\":1}");
+        assert_eq!(missing.layout.animations, Animations::FollowSystem);
+        assert_eq!(missing.issues, vec![]);
+        for choice in Animations::ALL {
+            let restored = parse(&format!("{{\"version\":1,\"animations\":\"{}\"}}", choice.id()));
+            assert_eq!(restored.layout.animations, choice);
+            assert_eq!(restored.issues, vec![]);
+        }
+        // A name this version does not know, or not a name: as the system
+        // says, and reported.
+        for bad in ["\"fast\"", "\"Off\"", "\"\"", "false", "0", "null", "[]"] {
+            let restored = parse(&format!("{{\"version\":1,\"animations\":{bad}}}"));
+            assert_eq!(restored.layout.animations, Animations::FollowSystem, "{bad}");
+            assert_eq!(restored.issues, vec![Issue::BadPart("animations")], "{bad}");
+        }
+        // Written as the name.
+        let mut layout = Layout::default();
+        let value: Value = serde_json::from_str(&to_json(&layout.capture())).unwrap();
+        assert_eq!(value["animations"], "system");
+        layout.animations = Animations::On;
+        let value: Value = serde_json::from_str(&to_json(&layout.capture())).unwrap();
+        assert_eq!(value["animations"], "on");
     }
 
     #[test]

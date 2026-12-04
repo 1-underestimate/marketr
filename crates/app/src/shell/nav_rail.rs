@@ -64,8 +64,11 @@ impl Shell {
         }
         let guide = NavEntry::Guide;
         let guide_on = guide.is_on(focused, self.file_tree_visible);
-        v_flex()
-            .w(px(ui::nav_width(nav.is_expanded())))
+        // While it widens or narrows, the rail keeps its wide layout and its
+        // edge uncovers or covers the names; the icons never move.
+        let open = self.rail_gliding();
+        let rail = v_flex()
+            .w(px(ui::nav_width(nav.is_expanded() || open.is_some())))
             .h_full()
             .flex_none()
             .items_start()
@@ -74,7 +77,20 @@ impl Shell {
             .gap(px(ui::NAV_ENTRY_GAP))
             .child(toggle)
             .child(list)
-            .child(self.render_nav_entry(guide, guide_on, cx))
+            .child(self.render_nav_entry(guide, guide_on, cx));
+        match open {
+            Some(open) => {
+                let (narrow, wide) = (ui::nav_width(false), ui::nav_width(true));
+                div()
+                    .flex_none()
+                    .h_full()
+                    .overflow_hidden()
+                    .w(px(narrow + (wide - narrow) * open))
+                    .child(rail)
+                    .into_any_element()
+            }
+            None => rail.into_any_element(),
+        }
     }
 
     /// One rail entry: a square icon button when collapsed, a full-width
@@ -94,7 +110,7 @@ impl Shell {
                     .w(px(ui::NAV_ICON_SIZE))
                     .h(px(ui::NAV_ICON_SIZE)),
             )
-            .when(self.nav.is_expanded(), |this| {
+            .when(self.rail_names(), |this| {
                 this.child(
                     div()
                         .min_w_0()

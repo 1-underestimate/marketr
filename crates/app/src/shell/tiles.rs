@@ -269,7 +269,7 @@ impl Shell {
     }
 
     /// A pane: a rounded card with a browser-like tab on top.
-    fn render_pane(
+    pub(super) fn render_pane(
         &self,
         section: u32,
         id: u32,
@@ -328,7 +328,7 @@ impl Shell {
             .rounded_b(ui::card_inner_radius())
             .when(own_row, |body| body.rounded_t(ui::card_inner_radius()))
             .overflow_hidden()
-            .child(content);
+            .child(self.page_frame(section, id, kind, content, cx));
 
         let card = v_flex()
             .size_full()

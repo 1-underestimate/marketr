@@ -163,6 +163,7 @@ impl Shell {
             post_clip_buttons: self.post_clip_buttons,
             theme: self.theme,
             guide_language: self.guide_language,
+            animations: self.motion.setting,
             file_tree_visible: self.file_tree_visible,
             file_tree_width: self.file_tree_width(cx),
             docks: &self.docks,
