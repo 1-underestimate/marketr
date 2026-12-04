@@ -178,7 +178,13 @@ pub fn probe(ffprobe: &Path, file: &Path) -> Result<Probe, String> {
         let last = text.lines().map(str::trim).rfind(|line| !line.is_empty());
         return Err(last.unwrap_or("ffprobe could not read it.").to_string());
     }
-    convert::parse_probe(&String::from_utf8_lossy(&output.stdout))
+    let mut probe = convert::parse_probe(&String::from_utf8_lossy(&output.stdout))?;
+    // ffprobe 8.1 gives no size for some pictures (a JPEG with a % in its
+    // name): the file's own size, then.
+    if probe.bytes.is_none() {
+        probe.bytes = std::fs::metadata(file).ok().map(|meta| meta.len());
+    }
+    Ok(probe)
 }
 
 /// One job, as the runner needs it.
