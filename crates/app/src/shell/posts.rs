@@ -598,6 +598,13 @@ impl Shell {
         calendars.extend(first.map(|pane| ((section, b), pane)));
         calendars.extend(second.map(|pane| ((section, a), pane)));
     }
+
+    /// A pane moved to another section and has a new id there: its open
+    /// post or its month goes with it.
+    pub(super) fn move_posts(&mut self, from: crate::pane_state::PaneKey, to: crate::pane_state::PaneKey) {
+        crate::pane_state::move_pane(&mut self.posts.drafts, from, to);
+        crate::pane_state::move_pane(&mut self.posts.calendars, from, to);
+    }
 }
 
 impl Shell {

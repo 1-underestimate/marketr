@@ -11,7 +11,7 @@ use gpui_kit::component::{
     button::{Button, ButtonVariants as _},
     h_flex,
     input::Input,
-    menu::{ContextMenuExt as _, PopupMenu},
+    menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem},
     scroll::ScrollableElement as _,
     v_flex,
 };
@@ -263,7 +263,9 @@ impl FileTree {
         let (hover_fill, muted) = (theme.list_hover, theme.muted_foreground);
         let dim = entry.is_ignored || entry.is_hidden;
         let (click_path, menu_path) = (entry.path.clone(), entry.path.clone());
+        let row_path = entry.path.clone();
         let focus = self.focus.clone();
+        let tree = cx.weak_entity();
         h_flex()
             .id(SharedString::from(format!("file-row:{}", entry.path)))
             .w_full()
@@ -309,7 +311,7 @@ impl FileTree {
                     this.select_for_menu(menu_path.clone(), window, cx);
                 }),
             )
-            .context_menu(move |menu, _, _| tree_menu(menu, &focus))
+            .context_menu(move |menu, _, _| tree_menu(menu, &focus, &tree, &row_path))
             .into_any_element()
     }
 
@@ -390,19 +392,33 @@ fn kind_icon(is_dir: bool, expanded: bool, is_link: bool) -> &'static str {
     }
 }
 
-/// A row's context menu, from the registry. Its actions go to the tree's
-/// focus, so F2 and Delete show as their keys.
-fn tree_menu(menu: PopupMenu, focus: &FocusHandle) -> PopupMenu {
+/// A row's context menu, from the registry. Each item acts on `path`, the
+/// row that was right-clicked, whatever the selection has become since
+/// (the disk can change while the menu is open). The items still carry
+/// their actions, with the tree's focus, so F2 and Delete show as their
+/// keys.
+fn tree_menu(menu: PopupMenu, focus: &FocusHandle, tree: &WeakEntity<FileTree>, path: &RelPath) -> PopupMenu {
     let labels = Labels::default();
     commands::file_tree_menu().into_iter().fold(
         menu.action_context(focus.clone()),
         |menu, entry| match entry {
             MenuEntry::Separator => menu.separator(),
-            MenuEntry::Command(command) => menu.menu_with_icon(
-                command.title(labels),
-                Icon::default().path(command.icon_path()),
-                actions::action(command),
-            ),
+            MenuEntry::Command(command) => {
+                let (tree, path) = (tree.clone(), path.clone());
+                menu.item(
+                    PopupMenuItem::new(command.title(labels))
+                        .icon(Icon::default().path(command.icon_path()))
+                        .action(actions::action(command))
+                        .on_click(move |_, window, cx| {
+                            let (tree, path) = (tree.clone(), path.clone());
+                            // Once the menu has closed and handed the focus
+                            // back: a rename then takes it for its field.
+                            window.defer(cx, move |window, cx| {
+                                let _ = tree.update(cx, |tree, cx| tree.run_on(command, path, window, cx));
+                            });
+                        }),
+                )
+            }
             // The tree's menu has none.
             MenuEntry::Submenu(..) => menu,
         },

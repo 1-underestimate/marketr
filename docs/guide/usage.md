@@ -137,6 +137,8 @@ To lay the panes out yourself, click the pane count at the left of the status ba
 
 - A section holds up to eight panes. When no pane can be halved without going under 320×220, a view you open takes the place of the focused pane's view, and a new tab is refused with a notice at the top right.
 - The arrangement, the sizes, and the notes and Browser tabs that were open are saved and come back the next time you start.
+- A pane moved to another section (dragging its tab onto a section chip) brings what it holds: a Browser's tabs and pages (they do not reload), a Notes pane's tabs and open notes with their unsaved text, and the other views too.
+- If the saved layout cannot be read right now (another program has it open, or there is no permission), the app starts from the default layout for that run and saves nothing, so the saved layout is left as it was; the Log says so. A layout file that was read but is unusable is kept as a time-stamped backup, and the newest five are kept.
 
 ## The file tree
 
@@ -145,6 +147,7 @@ The card on the left is the folder you opened. <kbd>Ctrl</kbd>+<kbd>B</kbd> show
 - Click to open. Markdown and text open in Notes; images, video, audio and PDFs open in Preview.
 - Right-click menu: New File, New Folder, Rename (<kbd>F2</kbd>), Duplicate, Move to Trash (<kbd>Delete</kbd>), Copy Relative Path, Reveal in File Explorer.
 - Removing something only sends it to the Recycle Bin. There is no way to delete for good.
+- Before a file or folder goes to the Recycle Bin, any note open under it is saved first. If one cannot be saved (its file changed on disk, or the save failed), nothing is moved and a notice says why.
 - New File does not add an extension. For a note, type a name such as `plan.md`.
 - Entries ignored by `.gitignore`, and hidden files, are shown dimmed.
 - When another program changes the folder, the tree follows at once.
@@ -173,6 +176,7 @@ A note is a Markdown file. The syntax is Obsidian's, so the same folder opens in
 - A save writes a temporary file and then replaces the note. If the app stops halfway, the old note is intact.
 - Line endings and the BOM stay as they were in the file.
 - If another program changed the same note and you have unsaved text, nothing is overwritten: a strip asks whether to load the file or keep yours.
+- When a note with unsaved text closes (its tab, the folder, quitting) and its file cannot take the text — it changed on disk, it was deleted, or the save failed — the text goes to a new file beside it, `<name> (unsaved <date> <time>).md`, created without replacing anything. If the folder itself is gone, it tries the folder's root, then the app's own data folder. The Log and a notice name the file.
 - A checkbox clicked in the preview is written to the file.
 - Files over 1 MB are not opened.
 

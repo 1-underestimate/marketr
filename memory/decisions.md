@@ -575,3 +575,13 @@ SNS の列の上の 2 段（全部の列を並べたタブの帯と、列ごと�
 - あとで（指示書どおり残した）: 板に描いた文字は探さない（板の名前と横のテキストは探す）。クリップは Clips のビューではなくクリップのメモとして開く。どの種類も「横に開く」（`Ctrl+Enter`）は無い。最近開いたもの（Recent）は保存せず、アプリを閉じると忘れる。
 - 取り込みの注意: `crates/app-core/tests/review_fixes.rs` の `parent_rules_without_a_repository` は、`TEMP`/`TMP` がリポジトリの中にあると落ちる（`tools/lane/run.ps1` は `.lane/tmp` を渡すので、作業役の環境では落ちる。`tempfile` がその中に作り、上に `.git` が見えるため）。確認は `TEMP`/`TMP` をリポジトリの外（例 `%LOCALAPPDATA%\Temp`）にして行う。コードとテストは正しく、環境のせい。
 - 結果: `pwsh tools/dev/check.ps1 -Lane integrate-search`（`TEMP`/`TMP` をリポジトリの外にして）: `cargo test -p app-core` 全 ok（`lib` 206、`review_fixes` 20 など）、`cargo test -p app` 529 passed・0 failed・4 ignored、`cargo check -p app` warnings 0。
+
+## 2026-12-04 深夜: `fix2` の取り込み（打ったもの・開いたものが消えないこと、次の版へ）
+
+- 取り込んだこと: `lane/fix2`（指示書 `briefs/fix-2-data.md`、報告 `docs/map/reports/fix2.md`）。v0.3.59（`a52ce46`）から切った枝。`crates/app` だけを触る。ペイン移動で中身が付いてくる（A2）、保存できないメモを閉じても本文を隣の `<名前> (unsaved 日時).md` に残す（A3）、ごみ箱へ移す前にメモを保存して待つ（A4）、再読み込み中に打った文字を残す（A6）、今読めない状態ファイルを置き換えない（A8）、遅い/無いフォルダでも開いていたメモを復元し起動フラグを保存しない（A9/A10）、右クリックのメニューは押した行に効く（A13）。純ロジックは `crates/app/src/pane_state.rs`（新規）と各ファイルのテスト。`crates/app-core` とファイル形式は変えていない。
+- ぶつかった所: `crates/app/src/shell/notes.rs`（HEAD の `reveal_line` と `fix2` の `reload`/`loaded` の説明）と `crates/app/src/shell/guide_view.rs`（HEAD の `open_guide_page` と `fix2` の `move_guides`）。どちらも同じ関数を書き換えたのではなく、隣に別の関数を足していたので、**両方を残した**。`main.rs`・`browser.rs`・`mod.rs`・`store.rs` などは自動で併合できた。
+- 直したこと: 特になし。他の枝（`search` 以降）と合わさってビルド・テストが通り、警告も無かった。`store` は `chrono`、`note_io` は `dirs` を使うが、どちらも以前から `crates/app/Cargo.toml` と `Cargo.lock` にある（新しいクレートは足していない）。
+- レビュー（`build.md` 7 節）で見たこと: 未保存の控えは `create_new` で作り、決して上書きしない（`note_io::create_text`、`store::back_up_at`）。書けないメモを閉じたときは `Closed::Lost` として Log と通知に出す（黙って捨てない）。バックアップは時刻つきで新しい 5 個まで。状態ファイルが読めないときは `saver` を外す。通信・新しい依存・外部プログラムの呼び出しは無い。ペイン移動の状態は次のフレームの整理より前に新しい id へ付け替える。復元の存在確認は `background_spawn` で UI の外。禁止事項に当たる所は見つからなかった。
+- 文書: `docs/guide/usage.md` と `usage.ja.md`（ファイルツリー、Notes の「守られること」、ペインを並べる）、README の「今の状態」、`docs/map/lanes.md` の `fix2` を「取り込み済み（次の版へ）」に。報告を `docs/map/reports/fix2.md` に写した。版は上げていない（リリースは取り込み役が行う）。
+- 結果: `pwsh tools/dev/check.ps1 -Lane integrate-fix2`（`TEMP`/`TMP` をリポジトリの外にして）: `cargo test -p app-core` 全 ok（`lib` 219、`review_fixes` 20 など）、`cargo test -p app` 553 passed・0 failed・4 ignored、`cargo check -p app` warnings 0。
+- **誰も画面で確かめていないこと**: この回はメモリが足りず画面確認をしていない（指示書どおり撮っていない）。作業役の報告も、前の作業役が撮った 6 枚（ペイン移動の前後、衝突して閉じたメモと `(unsaved ...)` の実体、打った直後にゴミ箱へ移そうとしたときの通知）を画像として読めていない。A4 の待ち合わせ、A9/A10 の復元と起動フラグはウィンドウ依存で、テストではなくコードの読解で担保している。

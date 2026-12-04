@@ -82,6 +82,13 @@ impl DeckState {
         swap_keys(&mut self.first, section, a, b);
         swap_keys(&mut self.width, section, a, b);
     }
+
+    /// A pane moved to another section and has a new id there: its run
+    /// goes with it.
+    pub(super) fn move_pane(&mut self, from: crate::pane_state::PaneKey, to: crate::pane_state::PaneKey) {
+        crate::pane_state::move_pane(&mut self.first, from, to);
+        crate::pane_state::move_pane(&mut self.width, from, to);
+    }
 }
 
 fn swap_keys<T>(map: &mut HashMap<(u32, u32), T>, section: u32, a: u32, b: u32) {

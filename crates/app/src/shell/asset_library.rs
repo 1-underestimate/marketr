@@ -1028,6 +1028,12 @@ impl Shell {
         views.extend(second.map(|view| ((section, a), view)));
     }
 
+    /// A pane moved to another section and has a new id there: its view
+    /// goes with it.
+    pub(super) fn move_asset_views(&mut self, from: crate::pane_state::PaneKey, to: crate::pane_state::PaneKey) {
+        crate::pane_state::move_pane(&mut self.assets.views, from, to);
+    }
+
     /// Something changed on disk (the file tree's watcher saw it).
     pub(super) fn assets_disk_changed(&mut self, cx: &mut Context<Self>) {
         self.assets.library.update(cx, |library, cx| library.disk_changed(cx));

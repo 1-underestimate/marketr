@@ -179,7 +179,9 @@ impl Shell {
     /// Hands the layout to the saver when it differs from the last one
     /// handed over. Cheap: a few small strings per section.
     pub(super) fn save_if_changed(&mut self, cx: &App) {
-        if self.saver.is_none() {
+        // Before the first frame the layout is not all restored yet (the
+        // saved pages open with it): nothing is a change of the user's.
+        if self.saver.is_none() || self.first_frame {
             return;
         }
         let state = self.capture(cx);
@@ -198,5 +200,24 @@ impl Shell {
         if self.saver.is_some() {
             self.last_saved = Some(self.capture(cx));
         }
+    }
+
+    /// Whether the layout is as last saved (or marked so), with nothing of
+    /// the user's waiting to be written.
+    pub(super) fn layout_unchanged(&self, cx: &App) -> bool {
+        self.saver.is_none() || self.last_saved.as_ref() == Some(&self.capture(cx))
+    }
+
+    /// The saved layout's file is there but could not be read (`what`: its
+    /// path and why): this run started from the default layout and saves
+    /// none, so the file stays as it was. Said in the log and once on
+    /// screen, since the arrangement made in this run will not come back.
+    pub fn note_layout_unreadable(&mut self, what: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let text = format!(
+            "Could not read the saved layout {what}. This run starts from the default layout and does not \
+             save it, so the saved one is left as it was."
+        );
+        self.log_warning(&text, cx);
+        super::overlays::notify_warning(text, window, cx);
     }
 }

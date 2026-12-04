@@ -39,6 +39,7 @@
 | `arrange` | ペインは横並びを先に。並べ方（Columns / Rows / Grid、Turn Split、Even Out）を自分で選べる。持ち主: 「4 分割して 2x2 にすると正方形になって見づらい」 | `briefs/arrange.md` | 取り込み済み（2026-12-04、v0.3.56-beta。v0.3.51 から切った枝。別の複製 `integrate-arrange`（ブランチ `lane/integrate-arrange`）でマージ。文字の上でぶつかった所は無し。意味の上で合わせたのは: v0.3.54 の `Guide` を読むビュー（快適な幅 320）に入れ、テストの一覧にも。直したのは: 快適な幅でも上下でも割れないとき、前の版どおり最小の幅で横に割る（前の版が開けた所で、置き換えも断りもしない）、自動でできた 2 列 × 2 段を Grid と呼び、Grid でペインが入れ替わらないように。記録は `memory/decisions.md`、報告は `reports/arrange.md`。ブランチ `lane/arrange` は残す） |
 
 | `search` | 1 つの箱で全部を探す（メモ、クリップ、投稿、板、ファイル名、コマンド、ガイド、開いているページ）。`Ctrl+K`。持ち主: 「Alt+Space で全体検索もできるようになってる？」 | `briefs/search.md` | 取り込み済み（次の版へ。別の複製 `integrate-search`（ブランチ `lane/integrate-search`）でマージ。ぶつかった所は無し。直したのは: 選んだ結果が検索のあとで動かされた・消されたときは何も開かずステータスバーに 1 文、2 つ目のキー（`Alt+Space`）を先に束ねてメニューに `Ctrl+K` を出す、箱を開いた瞬間に前回の結果を消す、全角・半角とかなの扱いのテスト、ビルドが通らなかったテストの `&'static str`。文書（`usage` / `shortcuts`、英日）、README、報告 `reports/search.md`。版はまだ上げていない） |
+| `fix2` | 打った・開いたものが失われないこと（A2 ペイン移動の中身、A3 保存できないメモの本文、A4 ごみ箱前の保存、A6 再読み込み中の入力、A8 読めない状態ファイル、A9/A10 遅いフォルダと起動フラグ、A13 右クリックの行） | `briefs/fix-2-data.md` | 取り込み済み（次の版へ。v0.3.59（`a52ce46`）から切った枝。別の複製 `integrate-fix2`（ブランチ `lane/integrate-fix2`）でマージ。ぶつかったのは `shell/notes.rs`（`reveal_line` の追加と `reload` の説明）と `shell/guide_view.rs`（`open_guide_page` と `move_guides`）で、どちらも両方を残した。直したのは特になし（他の枝と合わさってビルド・テストが通った）。文書（`usage` 英日、README）、報告 `reports/fix2.md`。**画面では誰も見ていない**（この回はメモリが足りず画面確認なし）。ブランチ `lane/fix2` は残す） |
 | `motion` | ファイルツリー、ドック、並べ替えたペインが滑って動く。持ち主: 「スムーズなアニメーションつけてほしい。ヌルって入っていく感じで」 | `briefs/motion.md` | 次に出す（`arrange` が入ったので出せる） |
 | `settings` | 設定を横長のポップアップ（分類と検索）に作り直す。Keys のページで全コマンドのキーを変えられる。持ち主: 「key bind も設定から変更できる？設定が質素なので pop up で横長に」 | `briefs/settings.md` | あとで出す（`extensions`、`post-clip`、`motion` が設定に行を足すので、その後に） |
 
@@ -106,7 +107,7 @@
 
 | 波 | 枝 | 同時に走らせない相手 |
 |---|---|---|
-| 2 | `fix2`（消えるのを止める。`briefs/fix-2-data.md`）。`extract` は v0.3.46-beta で取り込み済み | `fix2` と `fix3` は同じファイルを触る |
+| 2 | `fix2`（消えるのを止める。`briefs/fix-2-data.md`。**取り込み済み（次の版へ）**）。`extract` は v0.3.46-beta で取り込み済み | `fix2` と `fix3` は同じファイルを触る |
 | 3 | `fix3`（手触り）、`carry`（運ぶ）、結果と Analytics（手で数字を書く、CSV で出す。`briefs/results.md`。`post-flow` と `publish` が入ってから） | `carry` は 2 節の 4 本が入ってから。手で投稿する流れは `post-flow` で実装済み |
 | 4 | `first-run`（初回と言葉、メニュー）、板のひな形、玄関 | `first-run` は `commands.rs` を広く触る。コマンドを足す枝と分ける |
 | 5 | `design-pass`（見た目の段） | **単独で**。ほぼ全部の画面ファイルを触る |

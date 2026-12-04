@@ -282,4 +282,10 @@ impl Shell {
     pub(super) fn swap_column_runs(&mut self, section: u32, a: u32, b: u32) {
         self.deck.swap(section, a, b);
     }
+
+    /// A pane moved to another section and has a new id there: its run
+    /// goes along.
+    pub(super) fn move_column_runs(&mut self, from: crate::pane_state::PaneKey, to: crate::pane_state::PaneKey) {
+        self.deck.move_pane(from, to);
+    }
 }

@@ -4,9 +4,13 @@
 //! - One file, `state.json`, in the per-user config folder under the app id
 //!   (on Windows `%APPDATA%\<APP_ID>\state.json`), or a file given on the
 //!   command line.
-//! - A file that cannot be used as it is (not readable, not JSON, or from a
-//!   newer version) is first copied to `state.json.bak`. Once: an existing
-//!   copy is never overwritten.
+//! - A file that is there but cannot be read right now (in use by another
+//!   program, no permission) gives the default layout and is not written
+//!   this run (`load_checked`), so the real one is not lost to the first
+//!   change.
+//! - A file that was read but cannot be used as it is (not JSON, or from a
+//!   newer version) is first copied to `state.json.<time>.bak`, a new copy
+//!   each time, never over another; the newest `BACKUPS_KEPT` are kept.
 //! - Writing goes to a temporary file in the same folder, which then
 //!   replaces the old file, so a crash never leaves half a file.
 //! - `Saver` writes on its own thread about `SAVE_DEBOUNCE` after the last
@@ -50,6 +54,12 @@ const RETRY_PAUSES: [Duration; 3] = [
 const FLUSH_TRIES: usize = 3;
 const FLUSH_RETRY_PAUSE: Duration = Duration::from_millis(150);
 
+/// How many copies of unusable state files are kept; older ones go.
+const BACKUPS_KEPT: usize = 5;
+
+/// How many names one second's backups try before giving up.
+const BACKUP_TRIES: usize = 20;
+
 /// What the writer tells the app about writes that went wrong.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SaveReport {
@@ -81,24 +91,38 @@ impl StateFile {
         &self.path
     }
 
-    /// Where a file that could not be used is kept: the same name plus
-    /// `.bak`.
-    pub fn backup_path(&self) -> PathBuf {
+    /// Where a copy of a file that could not be used is kept, made at
+    /// `stamp` (the local time, `20261204-153012`): the same name plus
+    /// `.<stamp>.bak`.
+    pub fn backup_path(&self, stamp: &str) -> PathBuf {
         let mut name = self.path.file_name().unwrap_or_default().to_os_string();
-        name.push(".bak");
+        name.push(format!(".{stamp}.bak"));
         self.path.with_file_name(name)
     }
 
     /// The saved layout. Never fails: a missing file gives the defaults
     /// without an issue, a broken part its default (see `persist::parse`).
+    /// The app loads with `load_checked`, which also says whether it may
+    /// write the file.
+    #[cfg(test)]
     pub fn load(&self) -> Restored {
+        self.load_checked().0
+    }
+
+    /// The saved layout, and why the file could not be read when it is
+    /// there but cannot be read now (in use by another program, no
+    /// permission): then the layout is the default one and the file must
+    /// not be written this run, or the first change would replace the
+    /// user's real layout. Only a missing file starts from the defaults
+    /// and saves.
+    pub fn load_checked(&self) -> (Restored, Option<String>) {
         let bytes = match fs::read(&self.path) {
             Ok(bytes) => bytes,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Restored::default(),
-            Err(_) => return unreadable(),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return (Restored::default(), None),
+            Err(error) => return (Restored::default(), Some(error.to_string())),
         };
-        let restored = match String::from_utf8(bytes) {
-            Ok(text) => persist::parse(&text),
+        let restored = match std::str::from_utf8(&bytes) {
+            Ok(text) => persist::parse(text),
             Err(_) => unreadable(),
         };
         let unusable = restored
@@ -106,17 +130,68 @@ impl StateFile {
             .iter()
             .any(|issue| matches!(issue, Issue::Unreadable | Issue::NewerVersion(_)));
         if unusable {
-            self.back_up();
+            self.back_up(&bytes);
         }
-        restored
+        (restored, None)
     }
 
-    /// Copies the file to the backup path unless a backup is already there.
-    fn back_up(&self) {
-        let backup = self.backup_path();
-        if !backup.exists() {
-            let _ = fs::copy(&self.path, backup);
+    /// Keeps `bytes` (the file as read) in a new backup named for now.
+    fn back_up(&self, bytes: &[u8]) {
+        let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
+        self.back_up_at(bytes, &stamp);
+    }
+
+    /// Writes `bytes` to a new backup named for `stamp` (with `_2`, `_3`...
+    /// when that is taken), never over another file, then removes all but
+    /// the newest `BACKUPS_KEPT`. The backup's path, if one was made.
+    fn back_up_at(&self, bytes: &[u8], stamp: &str) -> Option<PathBuf> {
+        let made = (1..=BACKUP_TRIES).find_map(|attempt| {
+            let path = match attempt {
+                1 => self.backup_path(stamp),
+                n => self.backup_path(&format!("{stamp}_{n}")),
+            };
+            match fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+                Ok(mut file) => {
+                    let written = file.write_all(bytes).and_then(|()| file.sync_all());
+                    Some(written.is_ok().then_some(path))
+                }
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => None,
+                Err(_) => Some(None),
+            }
+        })??;
+        let backups = self.backups();
+        for old in &backups[..backups.len().saturating_sub(BACKUPS_KEPT)] {
+            let _ = fs::remove_file(old);
         }
+        Some(made)
+    }
+
+    /// The backups `back_up_at` made, oldest first (by the time in their
+    /// names). Other files, an older `state.json.bak` among them, are not
+    /// counted.
+    fn backups(&self) -> Vec<PathBuf> {
+        let name = self.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let prefix = format!("{name}.");
+        let folder = match self.path.parent().filter(|folder| !folder.as_os_str().is_empty()) {
+            Some(folder) => folder.to_path_buf(),
+            None => PathBuf::from("."),
+        };
+        let Ok(entries) = fs::read_dir(&folder) else {
+            return Vec::new();
+        };
+        let mut found: Vec<(String, PathBuf)> = entries
+            .filter_map(Result::ok)
+            .filter_map(|entry| {
+                let file = entry.file_name().to_string_lossy().into_owned();
+                let stamp = file.strip_prefix(&prefix)?.strip_suffix(".bak")?;
+                let is_stamp = stamp.len() >= 15
+                    && stamp.starts_with(|c: char| c.is_ascii_digit())
+                    && stamp.chars().all(|c| c.is_ascii_digit() || c == '-' || c == '_');
+                is_stamp.then(|| (file, entry.path()))
+            })
+            .collect();
+        found.sort();
+        found.into_iter().map(|(_, path)| path).collect()
     }
 
     /// Replaces the file with `text`: written in full to a temporary file in
@@ -425,7 +500,10 @@ mod tests {
             assert_eq!(path.parent().unwrap().file_name().unwrap(), APP_ID);
         }
         let file = StateFile::at("x/state.json");
-        assert_eq!(file.backup_path(), PathBuf::from("x/state.json.bak"));
+        assert_eq!(
+            file.backup_path("20261204-153012"),
+            PathBuf::from("x/state.json.20261204-153012.bak")
+        );
     }
 
     #[test]
@@ -457,28 +535,89 @@ mod tests {
     }
 
     #[test]
-    fn an_unreadable_file_is_backed_up_once() {
+    fn an_unreadable_file_is_backed_up_each_time_never_over_a_copy() {
         let folder = TempFolder::new();
         let file = folder.file();
         fs::write(file.path(), "{ not json").unwrap();
-        let restored = file.load();
+        let (restored, unreadable) = file.load_checked();
+        // It was read, so it may be saved over: it is broken, not busy.
+        assert_eq!(unreadable, None);
         assert_eq!(restored.issues, vec![Issue::Unreadable]);
         assert_eq!(restored.layout.capture(), Layout::default().capture());
-        assert_eq!(
-            fs::read_to_string(file.backup_path()).unwrap(),
-            "{ not json"
-        );
+        let first = file.backups();
+        assert_eq!(first.len(), 1);
+        assert_eq!(fs::read_to_string(&first[0]).unwrap(), "{ not json");
         // The broken file itself stays until a save replaces it.
         assert_eq!(fs::read_to_string(file.path()).unwrap(), "{ not json");
 
-        // A second bad load keeps the first copy.
+        // A second bad load, in the same second or not, makes a second
+        // copy and keeps the first as it was.
         fs::write(file.path(), [0xFF, 0xFE, 0x00]).unwrap();
         assert_eq!(file.load().issues, vec![Issue::Unreadable]);
-        assert_eq!(
-            fs::read_to_string(file.backup_path()).unwrap(),
-            "{ not json"
-        );
-        assert_eq!(folder.names(), ["state.json", "state.json.bak"]);
+        let both = file.backups();
+        assert_eq!(both.len(), 2);
+        assert_eq!(fs::read_to_string(&both[0]).unwrap(), "{ not json");
+        assert_eq!(fs::read(&both[1]).unwrap(), [0xFF, 0xFE, 0x00]);
+        assert_eq!(folder.names().len(), 3);
+    }
+
+    #[test]
+    fn only_the_newest_five_backups_are_kept() {
+        let folder = TempFolder::new();
+        let file = folder.file();
+        // A copy from an older version, and a file of someone else's.
+        fs::write(folder.0.join("state.json.bak"), "old").unwrap();
+        fs::write(folder.0.join("notes.txt"), "mine").unwrap();
+        for day in 1..=7 {
+            let made = file.back_up_at(format!("copy {day}").as_bytes(), &format!("2026120{day}-120000"));
+            assert!(made.is_some());
+        }
+        // The same second again: a name of its own.
+        let again = file.back_up_at(b"again", "20261207-120000").unwrap();
+        assert!(again.ends_with("state.json.20261207-120000_2.bak"), "{again:?}");
+        let kept: Vec<String> = file
+            .backups()
+            .iter()
+            .map(|path| fs::read_to_string(path).unwrap())
+            .collect();
+        assert_eq!(kept, ["copy 4", "copy 5", "copy 6", "copy 7", "again"]);
+        assert_eq!(fs::read_to_string(folder.0.join("state.json.bak")).unwrap(), "old");
+        assert_eq!(fs::read_to_string(folder.0.join("notes.txt")).unwrap(), "mine");
+    }
+
+    /// A file another program holds open without sharing (Windows'
+    /// sharing violation) is not read now: the run starts from the
+    /// defaults, makes no copy, and says it must not write.
+    #[cfg(windows)]
+    #[test]
+    fn a_file_that_cannot_be_read_now_is_left_alone() {
+        use std::os::windows::fs::OpenOptionsExt as _;
+
+        let folder = TempFolder::new();
+        let file = folder.file();
+        let text = r#"{"version":1,"nav_expanded":true}"#;
+        fs::write(file.path(), text).unwrap();
+        let lock = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(file.path())
+            .unwrap();
+        let (restored, unreadable) = file.load_checked();
+        assert!(unreadable.is_some());
+        assert!(restored.issues.is_empty(), "{:?}", restored.issues);
+        assert_eq!(restored.layout.capture(), Layout::default().capture());
+        assert!(file.backups().is_empty());
+        drop(lock);
+        assert_eq!(fs::read_to_string(file.path()).unwrap(), text);
+        assert_eq!(folder.names(), [STATE_FILE_NAME]);
+    }
+
+    #[test]
+    fn a_missing_file_may_be_written() {
+        let folder = TempFolder::new();
+        let (restored, unreadable) = folder.file().load_checked();
+        assert_eq!(unreadable, None);
+        assert!(restored.issues.is_empty());
     }
 
     #[test]
@@ -490,7 +629,9 @@ mod tests {
         let restored = file.load();
         assert_eq!(restored.issues, vec![Issue::NewerVersion(7)]);
         assert!(restored.layout.nav_expanded);
-        assert_eq!(fs::read_to_string(file.backup_path()).unwrap(), text);
+        let backups = file.backups();
+        assert_eq!(backups.len(), 1);
+        assert_eq!(fs::read_to_string(&backups[0]).unwrap(), text);
     }
 
     #[test]
@@ -499,7 +640,8 @@ mod tests {
         let file = folder.file();
         fs::write(file.path(), r#"{"version":1,"nav_expanded":"maybe"}"#).unwrap();
         assert!(!file.load().issues.is_empty());
-        assert!(!file.backup_path().exists());
+        assert!(file.backups().is_empty());
+        assert_eq!(folder.names(), [STATE_FILE_NAME]);
     }
 
     #[test]

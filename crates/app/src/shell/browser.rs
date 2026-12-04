@@ -83,6 +83,7 @@ mod on_windows {
     use crate::clip_io;
     use crate::commands::Command;
     use crate::extract_io;
+    use crate::pane_state::{self, PaneKey};
     use crate::panes::PaneKind;
     use crate::persist::SavedPages;
     use crate::tabs::{Closed, TabSet};
@@ -606,6 +607,18 @@ mod on_windows {
             if let Some(key) = self.web.page_focus.filter(|key| touched(key)) {
                 self.web.page_focus = Some((section, other(key.1), key.2));
             }
+        }
+
+        /// A pane moved to another section and has a new id there: its
+        /// pages (a Browser pane's tabs, an SNS Columns pane's columns),
+        /// their start addresses, its tabs and a Preview's player go with
+        /// it, so nothing reloads or closes.
+        pub(in super::super) fn move_browsers(&mut self, from: PaneKey, to: PaneKey) {
+            pane_state::move_pane_tabs(&mut self.web.panes, from, to);
+            pane_state::move_pane_tabs(&mut self.web.start_urls, from, to);
+            pane_state::move_pane(&mut self.web.tabs, from, to);
+            pane_state::move_pane(&mut self.web.media, from, to);
+            self.web.page_focus = self.web.page_focus.map(|key| pane_state::moved_tab(key, from, to));
         }
 
         /// Keeps the browsers in step with the panes: one per tab of a
@@ -1457,6 +1470,8 @@ mod elsewhere {
         }
 
         pub(in super::super) fn swap_browsers(&mut self, _section: u32, _a: u32, _b: u32) {}
+
+        pub(in super::super) fn move_browsers(&mut self, _from: crate::pane_state::PaneKey, _to: crate::pane_state::PaneKey) {}
 
         pub(in super::super) fn sync_browsers(&mut self, _window: &mut Window, _cx: &mut Context<Self>) {}
 

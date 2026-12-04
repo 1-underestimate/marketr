@@ -69,7 +69,7 @@ impl ClipShelf {
             FileTreeEvent::DiskChanged | FileTreeEvent::Renamed { .. } | FileTreeEvent::Trashed(_) => {
                 shelf.refresh(cx);
             }
-            FileTreeEvent::OpenFile(_) => {}
+            FileTreeEvent::OpenFile(_) | FileTreeEvent::Trashing(_) => {}
         });
         Self {
             folder: tree.read(cx).folder().map(str::to_string),
@@ -532,6 +532,12 @@ impl Shell {
         if let Some(pane) = second {
             self.clips.panes.insert((section, a), pane);
         }
+    }
+
+    /// A pane moved to another section and has a new id there: its Clips
+    /// view goes with it.
+    pub(super) fn move_clips(&mut self, from: crate::pane_state::PaneKey, to: crate::pane_state::PaneKey) {
+        crate::pane_state::move_pane(&mut self.clips.panes, from, to);
     }
 
     /// The body of a Clips pane; `None` before its view exists.

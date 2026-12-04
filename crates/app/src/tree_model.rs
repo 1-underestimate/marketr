@@ -211,6 +211,14 @@ pub struct TreeModel {
     /// The selected path is expected to appear (just created or renamed):
     /// keep it while it is not listed yet.
     awaiting: bool,
+    /// The selected row went away and the selection slid to the row that
+    /// took its place: nobody chose it, so it does not take a rename, a
+    /// duplicate or a trash until it is selected again.
+    displaced: bool,
+    /// What the user just moved to the trash from the tree: the selection
+    /// that slides off it was expected, as after a delete in a file
+    /// manager, and is not `displaced`.
+    trashed: Option<RelPath>,
 }
 
 impl TreeModel {
@@ -457,18 +465,33 @@ impl TreeModel {
         self.selected_ix = self.position(&path);
         self.awaiting = self.selected_ix.is_none();
         self.selected = Some(path);
+        self.displaced = false;
     }
 
     pub fn clear_selection(&mut self) {
         self.selected = None;
         self.selected_ix = None;
         self.awaiting = false;
+        self.displaced = false;
+    }
+
+    /// Whether the selection is on a row nobody chose: the chosen one went
+    /// away on disk and this one took its place. Cleared by any selection.
+    pub fn is_displaced(&self) -> bool {
+        self.displaced
+    }
+
+    /// The tree moved `path` to the trash at the user's word: the
+    /// selection may slide off it to the next row as chosen.
+    pub fn trashed(&mut self, path: &RelPath) {
+        self.trashed = Some(path.clone());
     }
 
     fn select_row(&mut self, ix: usize) {
         self.selected = self.rows.get(ix).and_then(Row::path).cloned();
         self.selected_ix = self.selected.as_ref().map(|_| ix);
         self.awaiting = false;
+        self.displaced = false;
     }
 
     /// Row index of a shown entry.
@@ -597,13 +620,21 @@ impl TreeModel {
             self.selected_ix = None;
             return;
         }
-        // Gone: the entry row now at its place, else the one before.
+        // Gone: the entry row now at its place, else the one before. Not
+        // chosen by anyone: marked so.
         let at = self.selected_ix.unwrap_or(0);
         let replacement = (at..self.rows.len())
             .chain((0..at.min(self.rows.len())).rev())
             .find(|&ix| self.rows[ix].entry().is_some());
+        let by_hand = self
+            .trashed
+            .take()
+            .is_some_and(|trashed| selected.starts_with(&trashed));
         match replacement {
-            Some(ix) => self.select_row(ix),
+            Some(ix) => {
+                self.select_row(ix);
+                self.displaced = !by_hand;
+            }
             None => self.clear_selection(),
         }
     }
@@ -1248,6 +1279,67 @@ mod tests {
         model.finish_listing(&RelPath::root(), ticket, Ok(vec![]));
         model.rebuild();
         assert_eq!(model.selected(), None);
+    }
+
+    #[test]
+    fn a_selection_the_disk_moved_is_marked_until_one_is_chosen() {
+        let mut model = sample();
+        // A right click selected one.md; then something else deletes it.
+        assert!(model.select(&path("a/one.md")));
+        assert!(!model.is_displaced());
+        let ticket = model.begin_listing(&path("a"));
+        model.finish_listing(&path("a"), ticket, Ok(vec![dir("a/x"), file("a/two.md")]));
+        model.rebuild();
+        assert_eq!(model.selected(), Some(&path("a/two.md")));
+        // Nobody chose two.md: it does not take a rename or a trash.
+        assert!(model.is_displaced());
+        // Still so after another listing that keeps it.
+        let ticket = model.begin_listing(&path("a"));
+        model.finish_listing(&path("a"), ticket, Ok(vec![dir("a/x"), file("a/two.md")]));
+        model.rebuild();
+        assert!(model.is_displaced());
+
+        // Any choice clears it: a click, a key, a new selection.
+        assert!(model.select(&path("a/two.md")));
+        assert!(!model.is_displaced());
+        model.displaced = true;
+        model.select_next();
+        assert!(!model.is_displaced());
+        model.displaced = true;
+        model.clear_selection();
+        assert!(!model.is_displaced());
+        model.displaced = true;
+        model.select_expected(path("a/new.md"));
+        assert!(!model.is_displaced());
+    }
+
+    #[test]
+    fn after_a_trash_from_the_tree_the_next_row_counts_as_chosen() {
+        let mut model = sample();
+        assert!(model.select(&path("a/one.md")));
+        model.trashed(&path("a/one.md"));
+        let ticket = model.begin_listing(&path("a"));
+        model.finish_listing(&path("a"), ticket, Ok(vec![dir("a/x"), file("a/two.md")]));
+        model.rebuild();
+        assert_eq!(model.selected(), Some(&path("a/two.md")));
+        assert!(!model.is_displaced());
+
+        // That was used up: the next one the disk takes away is marked.
+        let ticket = model.begin_listing(&path("a"));
+        model.finish_listing(&path("a"), ticket, Ok(vec![dir("a/x")]));
+        model.rebuild();
+        assert_eq!(model.selected(), Some(&path("b")));
+        assert!(model.is_displaced());
+    }
+
+    #[test]
+    fn a_selection_folded_into_its_folder_by_hand_is_not_marked() {
+        let mut model = sample();
+        assert!(model.select(&path("a/x/deep.md")));
+        model.collapse(&path("a"));
+        model.rebuild();
+        assert_eq!(model.selected(), Some(&path("a")));
+        assert!(!model.is_displaced());
     }
 
     #[test]

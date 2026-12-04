@@ -114,6 +114,50 @@ pub enum OnDisk {
     Missing,
 }
 
+/// What became of a closing note's unsaved text (`NoteWriter::close`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Closed {
+    /// It is in the note's file.
+    Saved,
+    /// The note's file could not take it (`why`, a phrase such as "it
+    /// changed on disk"), so it is in a new file: `rel` inside the folder
+    /// `root` (the note's folder, or the app's own when that failed too).
+    Kept { root: PathBuf, rel: String, why: String },
+    /// Neither the note's file nor a new file could take it.
+    Lost { why: String },
+}
+
+/// How many numbered names a kept copy tries in one folder before it
+/// gives up there (two closes in the same minute take the second).
+const KEEP_TRIES: usize = 20;
+
+/// The name of the new file that keeps a note's unsaved text: the note's
+/// name with `(unsaved <stamp>)` before its extension, and a number after
+/// the stamp from the second try on. `stamp` is the local time,
+/// `2026-12-03 1530`.
+pub fn unsaved_name(name: &str, stamp: &str, attempt: usize) -> String {
+    let mark = match attempt {
+        0 | 1 => format!("(unsaved {stamp})"),
+        n => format!("(unsaved {stamp} {n})"),
+    };
+    match name.rsplit_once('.') {
+        Some((stem, ext)) if !stem.is_empty() => format!("{stem} {mark}.{ext}"),
+        _ => format!("{name} {mark}"),
+    }
+}
+
+/// The local time as an unsaved copy's name carries it.
+fn unsaved_stamp() -> String {
+    chrono::Local::now().format("%Y-%m-%d %H%M").to_string()
+}
+
+/// Where a note's unsaved text goes when its own folder cannot take a new
+/// file either (the drive is gone): a folder of the app's, beside its
+/// browser data. `None` when the system names no place for app data.
+fn app_keep_folder() -> Option<PathBuf> {
+    dirs::data_local_dir().map(|dir| dir.join(crate::branding::APP_ID).join("unsaved"))
+}
+
 /// Work on an open folder (or on why it cannot be opened).
 type FolderWork = Box<dyn FnOnce(Result<&Workspace, FsError>) + Send>;
 
@@ -129,6 +173,18 @@ enum Message {
         reply: oneshot::Sender<Saved>,
     },
     Check(NoteId, NotePath, oneshot::Sender<OnDisk>),
+    Close {
+        id: NoteId,
+        path: NotePath,
+        text: String,
+        format: Format,
+        /// Why the file is not to be written at all (it went to the
+        /// trash); `None`: try it first.
+        gone: Option<String>,
+        /// The local time for a kept copy's name.
+        stamp: String,
+        reply: oneshot::Sender<Closed>,
+    },
     Adopt(NoteId, NotePath),
     Forget(NoteId),
     Folder(PathBuf, FolderWork),
@@ -144,10 +200,20 @@ pub struct NoteWriter {
 
 impl NoteWriter {
     pub fn spawn() -> Self {
+        Self::spawn_keeping_in(app_keep_folder())
+    }
+
+    /// A writer whose last place for unsaved text is `keep` (see
+    /// `close`); tests give a temporary folder.
+    fn spawn_keeping_in(keep: Option<PathBuf>) -> Self {
         let (sender, receiver) = mpsc::channel();
+        let worker = Worker {
+            keep,
+            ..Worker::default()
+        };
         let thread = thread::Builder::new()
             .name("note-writer".into())
-            .spawn(move || Worker::default().run(&receiver))
+            .spawn(move || worker.run(&receiver))
             .ok();
         Self {
             sender: thread.is_some().then_some(sender),
@@ -214,6 +280,34 @@ impl NoteWriter {
         self.send(Message::Forget(id));
     }
 
+    /// Note `id` is closing with unsaved `text`: it is written to its file
+    /// as a save would (never over a change made from outside); when that
+    /// cannot be done, or `gone` says why the file is not to be written
+    /// (it went to the trash), it goes to a new file beside the note,
+    /// `<name> (unsaved <time>).md`, created without replacing anything;
+    /// failing that, in the folder's root, then in the app's own folder.
+    /// The note is forgotten after. A flush waits for it.
+    pub fn close(
+        &self,
+        id: NoteId,
+        path: NotePath,
+        text: String,
+        format: Format,
+        gone: Option<String>,
+    ) -> oneshot::Receiver<Closed> {
+        let (reply, answer) = oneshot::channel();
+        self.send(Message::Close {
+            id,
+            path,
+            text,
+            format,
+            gone,
+            stamp: unsaved_stamp(),
+            reply,
+        });
+        answer
+    }
+
     /// Runs `work` on the folder at `root`, on this thread, after what is
     /// queued so far: for the other files of the folder that the app saves
     /// by itself. A flush waits for it too.
@@ -259,6 +353,9 @@ struct Worker {
     known: HashMap<NoteId, Option<FileStamp>>,
     /// The open folders, opened once each.
     folders: HashMap<PathBuf, Workspace>,
+    /// The last place for a closing note's unsaved text (see
+    /// `NoteWriter::close`).
+    keep: Option<PathBuf>,
 }
 
 impl Worker {
@@ -280,6 +377,17 @@ impl Worker {
                 }
                 Message::Check(id, path, reply) => {
                     let _ = reply.send(self.check(id, &path));
+                }
+                Message::Close {
+                    id,
+                    path,
+                    text,
+                    format,
+                    gone,
+                    stamp,
+                    reply,
+                } => {
+                    let _ = reply.send(self.close(id, &path, text, format, gone, &stamp));
                 }
                 Message::Adopt(id, path) => {
                     let stamp = self
@@ -394,6 +502,104 @@ impl Worker {
             _ => OnDisk::Changed,
         }
     }
+
+    /// See `NoteWriter::close`.
+    fn close(
+        &mut self,
+        id: NoteId,
+        path: &NotePath,
+        text: String,
+        format: Format,
+        gone: Option<String>,
+        stamp: &str,
+    ) -> Closed {
+        let why = match gone {
+            Some(why) => why,
+            None => match self.save(id, path, text.clone(), format, false) {
+                Saved::Written => {
+                    self.known.remove(&id);
+                    return Closed::Saved;
+                }
+                Saved::Conflict if path.abs().is_file() => "it changed on disk".to_string(),
+                Saved::Conflict => "its file is gone".to_string(),
+                Saved::Failed(reason) => reason,
+            },
+        };
+        self.known.remove(&id);
+        match self.keep_copy(path, &text, format, stamp) {
+            Ok((root, rel)) => Closed::Kept { root, rel, why },
+            Err(error) => Closed::Lost {
+                why: format!("{why}, and no new file could be made ({error})"),
+            },
+        }
+    }
+
+    /// Writes `text` to a new file named for the note (`unsaved_name`):
+    /// beside it, else in the folder's root, else in the app's own folder.
+    /// Never replaces a file. The folder and the new file's path in it, or
+    /// why none could be made.
+    fn keep_copy(
+        &mut self,
+        path: &NotePath,
+        text: &str,
+        format: Format,
+        stamp: &str,
+    ) -> Result<(PathBuf, String), String> {
+        let rel = RelPath::new(&path.rel).map_err(|error| tree_model::error_text(&error))?;
+        let name = rel.name().unwrap_or("note.md").to_string();
+        let beside = rel.parent().unwrap_or_default();
+        let mut places = vec![(path.root.clone(), beside.clone())];
+        if !beside.is_root() {
+            places.push((path.root.clone(), RelPath::root()));
+        }
+        if let Some(keep) = &self.keep {
+            if fs::create_dir_all(keep).is_ok() {
+                places.push((keep.clone(), RelPath::root()));
+            }
+        }
+        let mut last = String::from("no folder to write in");
+        for (root, dir) in places {
+            let folder = match self.folder(&root) {
+                Ok(folder) => folder,
+                Err(error) => {
+                    last = tree_model::error_text(&error);
+                    continue;
+                }
+            };
+            for attempt in 1..=KEEP_TRIES {
+                let candidate = unsaved_name(&name, stamp, attempt);
+                match create_text(folder, &dir, &candidate, text, format) {
+                    Ok(made) => return Ok((root, made.to_string())),
+                    // Taken, or written by someone else in the moment
+                    // between: the next name.
+                    Err(FsError::AlreadyExists(_) | FsError::Conflict(_)) => continue,
+                    Err(error) => {
+                        last = tree_model::error_text(&error);
+                        break;
+                    }
+                }
+            }
+        }
+        Err(last)
+    }
+}
+
+/// Creates the file `name` in `dir` of `folder` with `text`. Refused with
+/// `AlreadyExists` when the name is taken: nothing is ever replaced. The
+/// empty file is made first (create-new), then filled atomically on the
+/// condition that it is still the empty file made.
+fn create_text(folder: &Workspace, dir: &RelPath, name: &str, text: &str, format: Format) -> Result<RelPath, FsError> {
+    let rel = folder.create_file(dir, name)?;
+    let made = folder.stamp(&rel)?.ok_or_else(|| FsError::Conflict(rel.to_string()))?;
+    let mut file = TextFile::new(text);
+    file.bom = format.bom;
+    file.line_ending = if format.crlf {
+        LineEnding::CrLf
+    } else {
+        LineEnding::Lf
+    };
+    folder.write_text(&rel, &file, Some(&made))?;
+    Ok(rel)
 }
 
 #[cfg(test)]
@@ -664,6 +870,169 @@ mod tests {
         let saved = block_on(writer.save(id, at(&dir, "sjis.txt"), "x".into(), Format::default(), false)).unwrap();
         assert_eq!(saved, Saved::Conflict);
         assert_eq!(fs::read(&path).unwrap(), bytes);
+    }
+
+    #[test]
+    fn an_unsaved_copy_is_named_for_the_note_and_the_time() {
+        let stamp = "2026-12-03 1530";
+        assert_eq!(unsaved_name("idea.md", stamp, 1), "idea (unsaved 2026-12-03 1530).md");
+        assert_eq!(unsaved_name("idea.md", stamp, 2), "idea (unsaved 2026-12-03 1530 2).md");
+        assert_eq!(unsaved_name("a.b.txt", stamp, 1), "a.b (unsaved 2026-12-03 1530).txt");
+        assert_eq!(unsaved_name("README", stamp, 1), "README (unsaved 2026-12-03 1530)");
+        assert_eq!(unsaved_name(".notes", stamp, 1), ".notes (unsaved 2026-12-03 1530)");
+        // The name the app makes is one the folder takes.
+        assert!(app_core::validate_name(&unsaved_name("idea.md", &unsaved_stamp(), 3)).is_ok());
+    }
+
+    /// A writer thread's state, run in the test's own thread, with a
+    /// folder of its own as the last place for kept text.
+    fn worker(keep: &tempfile::TempDir) -> Worker {
+        Worker {
+            keep: Some(keep.path().join("unsaved")),
+            ..Worker::default()
+        }
+    }
+
+    const STAMP: &str = "2026-12-03 1530";
+
+    #[test]
+    fn a_closing_note_saves_to_its_file_when_it_can() {
+        let (dir, keep) = (folder(), folder());
+        let path = dir.path().join("note.md");
+        fs::write(&path, "one\n").unwrap();
+        let mut worker = worker(&keep);
+        let id = NoteId::next();
+        let loaded = worker.load(id, &at(&dir, "note.md")).unwrap();
+        let closed = worker.close(id, &at(&dir, "note.md"), "one\ntwo\n".into(), loaded.format, None, STAMP);
+        assert_eq!(closed, Closed::Saved);
+        assert_eq!(fs::read_to_string(&path).unwrap(), "one\ntwo\n");
+        assert_eq!(names(dir.path()), ["note.md"]);
+        // Forgotten after.
+        assert!(!worker.known.contains_key(&id));
+    }
+
+    #[test]
+    fn a_closing_note_whose_file_changed_keeps_its_text_beside_it() {
+        let (dir, keep) = (folder(), folder());
+        fs::create_dir(dir.path().join("ideas")).unwrap();
+        let path = dir.path().join("ideas/note.md");
+        fs::write(&path, "\u{FEFF}start\r\n").unwrap();
+        let mut worker = worker(&keep);
+        let id = NoteId::next();
+        let loaded = worker.load(id, &at(&dir, "ideas/note.md")).unwrap();
+        // Another program writes the note while the user has text.
+        fs::write(&path, "theirs\n").unwrap();
+        let closed = worker.close(id, &at(&dir, "ideas/note.md"), "mine\n".into(), loaded.format, None, STAMP);
+        let kept = "ideas/note (unsaved 2026-12-03 1530).md";
+        assert_eq!(
+            closed,
+            Closed::Kept {
+                root: dir.path().to_path_buf(),
+                rel: kept.to_string(),
+                why: "it changed on disk".to_string()
+            }
+        );
+        // Theirs is untouched; mine is beside it, in the note's own format.
+        assert_eq!(fs::read_to_string(&path).unwrap(), "theirs\n");
+        assert_eq!(fs::read(dir.path().join(kept)).unwrap(), "\u{FEFF}mine\r\n".as_bytes());
+
+        // The same minute again: a name of its own, nothing replaced.
+        let id = NoteId::next();
+        worker.load(id, &at(&dir, "ideas/note.md")).unwrap();
+        fs::write(&path, "theirs again\n").unwrap();
+        let closed = worker.close(id, &at(&dir, "ideas/note.md"), "mine too\n".into(), Format::default(), None, STAMP);
+        let second = "ideas/note (unsaved 2026-12-03 1530 2).md";
+        assert!(matches!(&closed, Closed::Kept { rel, .. } if rel == second), "{closed:?}");
+        assert_eq!(fs::read(dir.path().join(kept)).unwrap(), "\u{FEFF}mine\r\n".as_bytes());
+        assert_eq!(fs::read_to_string(dir.path().join(second)).unwrap(), "mine too\n");
+        assert_eq!(fs::read_to_string(&path).unwrap(), "theirs again\n");
+    }
+
+    #[test]
+    fn a_kept_copy_never_replaces_a_file_of_that_name() {
+        let (dir, keep) = (folder(), folder());
+        let taken = dir.path().join("note (unsaved 2026-12-03 1530).md");
+        fs::write(&taken, "someone else's\n").unwrap();
+        let mut worker = worker(&keep);
+        let id = NoteId::next();
+        let why = Some("its file went to the Recycle Bin".to_string());
+        let closed = worker.close(id, &at(&dir, "note.md"), "mine\n".into(), Format::default(), why, STAMP);
+        assert!(
+            matches!(&closed, Closed::Kept { rel, why, .. }
+                if rel == "note (unsaved 2026-12-03 1530 2).md" && why == "its file went to the Recycle Bin"),
+            "{closed:?}"
+        );
+        assert_eq!(fs::read_to_string(&taken).unwrap(), "someone else's\n");
+        // A file that is gone on purpose is not made again.
+        assert!(!dir.path().join("note.md").exists());
+    }
+
+    #[test]
+    fn a_note_whose_folder_is_gone_keeps_its_text_in_the_root() {
+        let (dir, keep) = (folder(), folder());
+        fs::create_dir(dir.path().join("drafts")).unwrap();
+        fs::write(dir.path().join("drafts/note.md"), "x\n").unwrap();
+        let mut worker = worker(&keep);
+        let id = NoteId::next();
+        worker.load(id, &at(&dir, "drafts/note.md")).unwrap();
+        fs::remove_dir_all(dir.path().join("drafts")).unwrap();
+        let closed = worker.close(id, &at(&dir, "drafts/note.md"), "y\n".into(), Format::default(), None, STAMP);
+        assert!(
+            matches!(&closed, Closed::Kept { rel, why, .. }
+                if rel == "note (unsaved 2026-12-03 1530).md" && why == "its file is gone"),
+            "{closed:?}"
+        );
+        // The folder is not made again for it.
+        assert!(!dir.path().join("drafts").exists());
+    }
+
+    #[test]
+    fn a_note_whose_whole_folder_is_gone_keeps_its_text_in_the_app_s_folder() {
+        let (dir, keep) = (folder(), folder());
+        let root = dir.path().join("vault");
+        fs::create_dir(&root).unwrap();
+        fs::write(root.join("note.md"), "x\n").unwrap();
+        let mut worker = worker(&keep);
+        let id = NoteId::next();
+        worker.load(id, &NotePath::new(&root, "note.md")).unwrap();
+        // The drive is unplugged.
+        fs::remove_dir_all(&root).unwrap();
+        let closed = worker.close(id, &NotePath::new(&root, "note.md"), "y\n".into(), Format::default(), None, STAMP);
+        let place = keep.path().join("unsaved");
+        assert!(
+            matches!(&closed, Closed::Kept { root, rel, .. }
+                if *root == place && rel == "note (unsaved 2026-12-03 1530).md"),
+            "{closed:?}"
+        );
+        assert_eq!(fs::read_to_string(place.join("note (unsaved 2026-12-03 1530).md")).unwrap(), "y\n");
+        assert!(!root.exists());
+
+        // With nowhere at all, it says so.
+        let mut nowhere = Worker::default();
+        let id = NoteId::next();
+        let closed = nowhere.close(id, &NotePath::new(&root, "note.md"), "y\n".into(), Format::default(), None, STAMP);
+        assert!(matches!(closed, Closed::Lost { .. }), "{closed:?}");
+    }
+
+    #[test]
+    fn a_close_through_the_writer_is_waited_for_by_a_flush() {
+        let (dir, keep) = (folder(), folder());
+        let path = dir.path().join("note.md");
+        fs::write(&path, "one\n").unwrap();
+        let writer = NoteWriter::spawn_keeping_in(Some(keep.path().join("unsaved")));
+        let id = NoteId::next();
+        let loaded = block_on(writer.load(id, at(&dir, "note.md"))).unwrap().unwrap();
+        fs::write(&path, "theirs\n").unwrap();
+        let mut answer = writer.close(id, at(&dir, "note.md"), "mine\n".into(), loaded.format, None);
+        assert!(writer.flush());
+        // Answered by the time the flush returns, as quitting needs.
+        let closed = answer.try_recv().unwrap().unwrap();
+        let Closed::Kept { rel, .. } = closed else {
+            panic!("{closed:?}");
+        };
+        assert!(rel.starts_with("note (unsaved ") && rel.ends_with(").md"), "{rel}");
+        assert_eq!(fs::read_to_string(dir.path().join(&rel)).unwrap(), "mine\n");
+        assert_eq!(fs::read_to_string(&path).unwrap(), "theirs\n");
     }
 
     #[test]
