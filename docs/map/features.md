@@ -273,7 +273,7 @@
 
 あとで考えること: X 以外の媒体（Threads、Instagram、TikTok、YouTube）の投稿ごとの Clip（`post-clip` が差し込み口を作る）。クリップした投稿に、X Score のバッジの値を残すか（拡張機能と結び付くので、持ち主に聞いてから）。
 
-## 9. ペインの並べ方（2026-12-04、v0.3.55-beta で入った）
+## 9. ペインの並べ方（2026-12-04、v0.3.56-beta で入った）
 
 持ち主: 「4 分割して 2x2 にすると正方形になってめちゃくちゃ見づらい」。指示書は `briefs/arrange.md`、作業役の報告は `reports/arrange.md`、判断の記録は `memory/decisions.md`。
 

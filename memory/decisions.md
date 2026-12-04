@@ -469,7 +469,7 @@ SNS の列の上の 2 段（全部の列を並べたタブの帯と、列ごと�
 ## 2026-12-04 夜: 枝 `arrange` の取り込み、ペインは横並びが先、並べ方を手で選ぶ（v0.3.56-beta）
 
 - 入ったもの: 持ち主の「4 分割して 2x2 にすると正方形になってめちゃくちゃ見づらい」への答え。(1) ビューを開くときの割り方を「横並びが先」に（`panes.rs` の `PaneTree::plan`。前の `plan_split` は「長い辺を割る」だったので、4 枚は広い画面でも 2×2 になった）。(2) 手で並べる Columns / Rows / Grid / Turn Split / Even Out（`panes/arrange.rs`、`shell/arrange.rs`）。入口はステータスバーのペイン数（ボタン。上にメニュー）、Window → Arrange ▸、パレット（「Arrange: Columns」など）。Turn Split だけ `Ctrl+Alt+R`。作業役の報告は `docs/map/reports/arrange.md`。
-- 取り込み方: 本線では触らず、複製 `.worktrees/integrate-arrange`（ブランチ `lane/integrate-arrange`、`codegen-units` 240）で `git merge --no-ff lane/arrange`。枝は v0.3.51 から切ったもので、その後に `social-deck`（v0.3.52）と `guide`（v0.3.54）が入っていたが、文字の上でぶつかった所は無かった（`commands.rs`、`panes.rs`、`shell/actions.rs`、`shell/mod.rs`、`ui.rs` は自動でまとまった）。
+- 取り込み方: 本線では触らず、複製 `.worktrees/integrate-arrange`（ブランチ `lane/integrate-arrange`、`codegen-units` 240）で `git merge --no-ff lane/arrange`。枝は v0.3.51 から切ったもので、その後に `social-deck`（v0.3.52）と `guide`（v0.3.54）が入っていたが、文字の上でぶつかった所は無かった（`commands.rs`、`panes.rs`、`shell/actions.rs`、`shell/mod.rs`、`ui.rs` は自動でまとまった）。版は 0.3.55 で用意したが、出す前に、本線の作業フォルダで別のセッションがウェブサイト（`site`）を 0.3.55 として出していた（その間、本線には触れずに待った）。`origin/main` を複製に取り込み（ぶつかったのはこのファイルの末尾だけで、両方を残した）、テストをやり直して 0.3.56 で出した。コミット「v0.3.55-beta: views open side by side first ...」はその用意で、出したのは v0.3.56-beta。
 - 意味の上で合わせたこと:
   - `PaneKind::Guide`（v0.3.54）は枝の木に無かった。上から下へ読むビューなので、快適な幅は `MIN_PANE_WIDTH`。`comfortable_width` の `match` と、2 つの一覧を名指すテスト（`plan_tests.rs`）に足した。
   - 枝が `MenuEntry::Submenu` を足した。本線で `MenuEntry` を網羅的に `match` しているのは、枝が直した 4 か所（`actions.rs` の `menu_item`、`shell/arrange.rs`、`file_tree/render.rs`、`commands.rs` のテスト）だけで、`guide` と `social-deck` は新しい `match` を足していなかった（ビルドで確かめた）。
