@@ -9,7 +9,7 @@ A desktop app for carrying what you looked up, by hand, to the shape of a post. 
 | | What you can do |
 | --- | --- |
 | **See** | Put real sites such as Instagram, X and TikTok side by side. Open pages in the built-in browser. You log in and you act |
-| **Keep** | Press Clip and the selected text and the page's link become Markdown in `clips/`. A file of the same name is never replaced |
+| **Keep** | Press Clip and the selected text and the page's link become Markdown in `clips/`. Press Extract and the page's article, its links, its tables or one list on it become a note the same way. A file of the same name is never replaced |
 | **Compose** | Link notes with `[[links]]` and see them as backlinks and a graph. Draw a storyboard (lines, shapes, text), place clips and images on it as note cards and pictures, and write the script beside it |
 | **Send out** | Write a post once, fit a version and its length to each platform, and choose its day on a month. The posting itself you do by hand, with Copy |
 | **Keep it yours** | What you make is Markdown and JSON in the folder you opened. The same folder works in Obsidian and in Git as it is. The app does not talk to the network unless you press something |
@@ -85,14 +85,14 @@ Third parties:
 
 ## 今の状態
 
-GPUI（GPUI Kit 経由）のネイティブアプリ。殻、ファイルツリー、メモ、ブラウザ、SNS の列、メディアの表示、Storyboard（自前の描く板とテキスト欄。図形、画像、メモの付箋、いくつもの板）、クリップ（Browser と SNS の列から。一覧は Clips のビュー）、Asset Library（フォルダの画像・動画・音声・PDF のサムネイルの一覧）、Post Draft と Content Calendar（投稿を 1 度書いて媒体ごとに合わせ、出す日を月の表で決める。投稿は手で）が動く。クリップしたページは、付箋として板に置ける。構造化した脚本・絵コンテはまだ無い（2026-12-04、v0.3.45-beta。v0.3.45 は記録だけ: コミットの名義を 1-underestimate にした（履歴も書き換えた。古いコミット番号は使えない）。v0.3.43 は文書だけ（「結果と Analytics」の指示書、取り込み待ちの枝がどこでぶつかるかの表）。v0.3.42 は道具だけ: 枝を回すスクリプト（`tools/lane/`、`tools/dev/`。説明は `tools/README.md`）。取り込み待ちの枝は 4 本（Convert、ページからの抜き出し、投稿の流れ、Postiz）で、まだ本線に入っていない。状態と続け方は `docs/map/lanes.md`。v0.3.41 は文書だけ。v0.3.40 は道具だけ: 確認用の Edge を閉じ残さない。v0.3.39 で板に図形・大きさ変更・画像と付箋・いくつもの板が入った。v0.3.38 は文書だけ、v0.3.36 で Post Draft と Content Calendar が本物になった。これからの方向と作り方は `docs/map/README.md`）。
+GPUI（GPUI Kit 経由）のネイティブアプリ。殻、ファイルツリー、メモ、ブラウザ、SNS の列、メディアの表示、Storyboard（自前の描く板とテキスト欄。図形、画像、メモの付箋、いくつもの板）、クリップ（Browser と SNS の列から。一覧は Clips のビュー）、ページからの抜き出し（Browser の Extract。本文・リンク・表・似た並びをメモに）、Asset Library（フォルダの画像・動画・音声・PDF のサムネイルの一覧）、Post Draft と Content Calendar（投稿を 1 度書いて媒体ごとに合わせ、出す日を月の表で決める。投稿は手で）が動く。クリップしたページは、付箋として板に置ける。構造化した脚本・絵コンテはまだ無い（2026-12-04、v0.3.46-beta。v0.3.46 で、Browser のツールバーに Extract が入った: 見ているページの本文、リンク、表、似た並びを、`clips/` のメモにする（下の「ページからの抜き出し」）。取り込み待ちの枝は残り 3 本（Convert、投稿の流れ、Postiz）。v0.3.45 は記録だけ: コミットの名義を 1-underestimate にした（履歴も書き換えた。古いコミット番号は使えない）。v0.3.43 は文書だけ（「結果と Analytics」の指示書、取り込み待ちの枝がどこでぶつかるかの表）。v0.3.42 は道具だけ: 枝を回すスクリプト（`tools/lane/`、`tools/dev/`。説明は `tools/README.md`）。状態と続け方は `docs/map/lanes.md`。v0.3.41 は文書だけ。v0.3.40 は道具だけ: 確認用の Edge を閉じ残さない。v0.3.39 で板に図形・大きさ変更・画像と付箋・いくつもの板が入った。v0.3.38 は文書だけ、v0.3.36 で Post Draft と Content Calendar が本物になった。これからの方向と作り方は `docs/map/README.md`）。
 
 | 部分 | 状態 |
 | --- | --- |
 | 殻（メニューバー、セクション、ナビゲーション、タイル分割のペイン、ドック、コマンドパレット、ステータスバー、レイアウトの保存） | 動く |
 | ファイルツリー | 動く（作成、名前の変更、複製、ごみ箱、監視） |
 | メモ（Notes） | 動く（プレビューと編集、自動保存、`[[リンク]]`、逆リンク、クイックオープン、全文検索、グラフ） |
-| ブラウザ（Browser） | 動く（Windows のみ。タブあり。Clip は `clips/` にメモとして保存する） |
+| ブラウザ（Browser） | 動く（Windows のみ。タブあり。Clip は `clips/` にメモとして保存する。Extract は本文・リンク・表・似た並びを同じ所にメモとして保存する） |
 | SNS の列（SNS Columns） | 動く（Windows のみ。列の見出しに Clip） |
 | クリップの一覧（Clips） | 動く（新しい順、検索、メモとページを開く、リンクをコピー） |
 | 画像、動画、音声、PDF（Preview） | 動く（動画、音声、PDF は Windows のみ） |
@@ -246,6 +246,15 @@ Browser、Notes、SNS Columns のペインは、タブの帯に複数のタブ�
 - Clips のビュー（新しいタブの選ぶ画面のタイル、左のナビゲーションのいちばん下、Browser メニューの「Open Clips」。キーは無い）: 開いたフォルダの `clips/` のクリップを新しい順に並べる。行は、題、サイト、日（Today、Yesterday、Nov 29 など）、引用の最初の 2 行。上の欄で、題・サイト・引用を絞り込む（語はすべて含むもの）。行をクリックするとメモが開く。行の右のボタンで、ページを Browser で開く、リンクを Markdown でコピー。保存・名前の変更・ごみ箱に、その場でついていく。見えている行だけ描く。`clips/` の直下の `.md` だけを読み、1MB を超えるものは読まない。Clips のペインが無い間は読まない。
 - 空の画面: フォルダを開いていない（Open Folder のボタン）、クリップがまだ無い、検索に合うものが無い。
 - 人の手でまだ確かめていないこと: `Ctrl+D`（修飾キーは自動で送れない）、文章を選んでからの Clip と、1 万字で切れたときの知らせと印、SNS の列の「新しいウィンドウ」のリンク、行の「リンクをコピー」（確かめる人のクリップボードを上書きするので押していない）、名前の変更・ごみ箱への追従（テストでは確かめた）。
+
+### ページからの抜き出し（Extract）
+
+- Browser のツールバーの Clip の隣に `Extract`。メニューは Text（記事の本文を、見出し・段落・リスト・引用・コード・表の Markdown に。本文の中のリンクはアドレスつき）、Links（見えているリンクを、アドレスごとに 1 つ、ページの順に）、Table（ページの表を Markdown の表に。文字を選んでいれば、その表かいちばん近い表だけ）、Pick similar items（並びの 1 件を指すと、それが実線、同じ形の項目が点線で囲まれ、クリックでまとめて保存。`Esc` かツールバーの `Cancel pick` でやめる。選んでいる間、クリックはページに届かない）。同じ 4 つが Browser メニューとパレットにある（Extract Text、Extract Links、Extract Table、Pick Similar Items。キーは無い。フォーカスのある Browser のペインを読む）。
+- 保存先は `clips/`。クリップと同じ名前・同じ形で、frontmatter に `extract: text | links | table | list` が 1 行増える。同じ名前があれば `… copy.md`（上書きしない）。保存したら、ステータスバーと Log に 1 行（通知は出さない）、ページの隣の Notes でメモが開く。Clips の一覧では、引用の代わりに「Extracted links」などと出る。
+- 読むのは、いま見ているページだけ。ページの中で動くのは読むだけの決まったスクリプト（`crates/web-pane/src/extract/*.js`）で、ページを書き換えない・押さない・通信しない・Cookie や保存領域を読まない。似たものを選ぶ間だけ、ページの上に自前の囲みを 1 つ重ね、終われば消す。ページから来た文字はクリップと同じエスケープ、アドレスは同じ掃除。大きさの上限はページの中と Rust の側の 2 度、メモは 1MB までで、超えたら切って `[The extract was cut here.]`。
+- 抜き出すものが無いとき（表が無いなど）と、読み込めなかったページでは、そう言って何も保存しない。フォルダを開いていなければ「Open a folder to save what you extract.」。
+- 画面で確かめたこと（v0.3.46 の取り込みで、試験用のフォルダと Wikipedia の記事で）: メニュー、Text・Links・Table の保存と隣で開くメモ、Pick の開始（ページの上の案内と、ボタンが `Cancel pick` に替わる）と、`Esc` と `Cancel pick` のボタンでの取りやめ（案内が消え、何も作られない）、読み込めなかったページ（何も作られない）、明るいテーマ、約 320×220 のペイン（ツールバーが収まり、メニューは窓の端で上へ寄る）、Clips の一覧での見え方、隣の Clip がそのまま動くこと。
+- 人の手でまだ確かめていないこと: 似たものを選ぶときの、ページの上でのポインタの動きとクリック（自動の確かめはアプリの窓にしか入力を送れないので、ページの中には届かない。作業者が Hacker News で 30 件の保存までを見ている）、ページにキーボードがあるときの `Esc`（ページの中のスクリプトが受ける。上の `Esc` はアプリの窓に送ったもの）、ログインしたページでの抜き出し、とても大きいページで 1MB で切れるとき（テストでは確かめた）。
 
 ### 画像、動画、音声、PDF（Preview）
 

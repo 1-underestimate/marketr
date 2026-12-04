@@ -307,3 +307,19 @@
   5. 全ブランチ（`--force-with-lease`）と全タグを強制 push した。GitHub の main の 94 コミットは、全部 1-underestimate の作として表示される。
 - 変わったこと: **全コミットの番号**。この日より前に文書へ書いた番号は、もう存在しない（タグ、ブランチ名、メッセージで探す）。`docs/map/lanes.md` の番号は直した。
 - 知っておくこと: ほかの場所にこのリポジトリの複製があれば、取り直す（古い複製から push しない）。GitHub は、古いコミットを番号の直接指定でしばらく見せることがある。`gh` には B-H-Digital-Team のサインインも残してある（使っていない側。消していない）。もう 1 つの Claude のセッションには、始める前に知らせ、push を止めてもらった。
+
+## 2026-12-04: 枝 `extract` を取り込んだ（v0.3.46-beta）
+
+- 入ったもの: Browser のツールバーの `Extract`（Text、Links、Table、Pick similar items）。見ているページの本文・リンク・表・似た並びを、`clips/` に `extract:` 付きのクリップとして保存し、隣の Notes で開く。同じ 4 つが Browser メニューとパレットに（キーなし）。設計は `features.md` の「抜き出す」のまま（作るときに決めた細部はそのカードに書いた）。
+- やり方: `lanes.md` 5 節の形。`origin/main` から切った複製 `.worktrees/integrate-extract`（ブランチ `integrate/extract`、`.cargo/config.toml` の `codegen-units` は 240）で `lane/extract` を `--no-ff` でマージし、本線は最後に早送りしただけ。ぶつかった所は無い（v0.3.34 から切った枝だが、文字の上でも、ビルドとテストでも）。コードは直していない。
+- レビューで先に見た線（司令塔の指示）。どれも守られていた:
+  - ページの中の JS 5 本（`crates/web-pane/src/extract/{common,text,links,table,pick}.js`）は読むだけ。通信（`fetch`、XHR、`sendBeacon`、WebSocket）、`document.cookie`、`localStorage` などの保存領域、クリック、入力、読み足すためのスクロール、リンクをたどること、ログインは無い。テスト `the_scripts_only_read` が同じ語を禁じている。
+  - ページに物を足すのは Pick だけ: 自前の要素 1 つ（閉じた shadow root の中に囲みと案内）と、`window` の capture のリスナー。クリック・mousedown などは `preventDefault` と `stopImmediatePropagation` でページに届かない。終わる（選んだ、`Esc`、`Cancel pick`、ページの移動）と、要素を外し、リスナーを全部外し、`window.__webPaneExtractPick` を消す（`pick.js` の `finish`）。
+  - DevTools プロトコルで呼ぶのは `Runtime.evaluate` 1 つだけで、式は定数の `PICK_SCRIPT`（`native.rs` の `run_pick`）。ネットワーク、Cookie、移動の方法は呼ばない。ページからアプリへの web message は閉じたまま。
+  - ページの答えはデータ: ページの中で 1,500,000 単位、Rust で 4.8 MB を超えたら読まない。`serde_json` で値として読むだけで、評価しない。ファイル名になるのはタイトルだけで、クリップの `file_name`（`validate_name`）を通る。アドレスは `clean_url` と `is_web_url`。Markdown はクリップと同じエスケープ（`\ [ ] < # |`）に加えて、行頭の `>`・`-`・`1.`・囲みの記号も無害化し、コードは中の最長の連続より長い囲みで閉じる。
+  - 保存は型 D のとおり: `save_in_clips`（`create_file` で名前を取り、取れなければ `… copy`。上書きしない）。何も無いとき、読み込めなかったとき、フォルダが無いときは、ファイルもフォルダも作らない。
+- テスト（複製で、`CARGO_TARGET_DIR` は本線の `target`）: app-core 174 passed（結合テストも全部 ok）、app 357 passed / 1 ignored、web-pane 59 passed、`cargo check -p app` 警告なし。
+- 画面（ビルドしたコピー `target/ui-check/integrate-extract/app.exe` を `post.ps1` で。`--fresh`、試験用のフォルダ、自前の TEMP、Wikipedia の「Comma-separated values」）: メニュー／Text が表・段落・見出し・コードの囲みの Markdown になり隣で開く／Links 186 本／Table 3 つ（見出しのある表、セルの中の改行が `<br>`）／Pick の開始（ページの上の案内、ボタンが `Cancel pick` に替わる）と、`Esc`（アプリの窓に送った）と `Cancel pick` での取りやめ（案内が消え、何も作られない）／存在しないアドレスで「Could not extract the page. The page did not load.」と出て何も作られない（作業者が画面で見ていなかった点）／明るいテーマ／約 320×220 のペイン（ツールバーが収まり、メニューは窓の端で上へ寄る）／Clips の一覧に「Extracted links」などと出る／隣の Clip がそのまま動く。保存されたファイルも読んだ。
+- 道具で引っかかった所: `tools/dev/check.ps1 -Lane integrate-extract` と `build-copy.ps1 -Lane …` は、ブランチが `lane/<名前>` でない複製を断る（`refused: lane 'integrate-extract' is on integrate/extract, not lane/integrate-extract`）。素の cargo と、`build-copy.ps1` と同じ確かめ（`target/debug/app.d` が自分の木の `main.rs` を指すかを、コピーの前と 1 秒後に）を手でした。5 節の取り込みの形と合わないので、スクリプトが取り込み用の複製も受けるようにするとよい（直していない）。
+- 確かめていないこと: 似たものを選ぶときの、ページの上のポインタとクリック（`post.ps1` はアプリの最上位の窓にしか送れず、ページは WebView2 の子の窓。作業者は自前のスクリプトでページの窓に送り、Hacker News で 30 件の保存まで見ている。直したあとの行頭の番号はファイルで確かめた）、ページにキーボードがあるときの `Esc`（ページの中のスクリプトが受ける）、ログインしたページ、1MB で切れるとき（テストだけ）。
+- 残っている弱い所（直していない。設計か次の束で）: Wikipedia の節の「edit」のような操作用のリンクも本文に残る／ログインしたページのリンクは、掃除の一覧に無い名前のトークン（`csrf`、`nonce`、`state` など）を持ったまま保存されうる（クリップと同じ一覧 `SECRET_PARAMS`。Links は 1 ページの全部のリンクを書くので、クリップより出る量が多い）／Hacker News のように 1 件が表の 2 行に分かれる並びでは、選ぶと題の行だけが入る（点数の行は別の兄弟の要素）。

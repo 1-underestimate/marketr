@@ -87,7 +87,7 @@ There are three ways in, and they all do the same thing.
 | Asset Library | <kbd>Ctrl</kbd>+<kbd>3</kbd> | Find the folder's images, videos, audio and PDFs | read only |
 | Content Calendar | <kbd>Ctrl</kbd>+<kbd>4</kbd> | Plan posts on a month | reads `posts/`, writes only the date |
 | Post Draft | <kbd>Ctrl</kbd>+<kbd>5</kbd> | Write a post once and fit it to each platform | `.md` files in `posts/` |
-| Browser | <kbd>Ctrl</kbd>+<kbd>6</kbd> | Look at pages and clip them | clips go to `clips/` |
+| Browser | <kbd>Ctrl</kbd>+<kbd>6</kbd> | Look at pages, clip them and extract from them | clips and extracts go to `clips/` |
 | SNS Columns | <kbd>Ctrl</kbd>+<kbd>7</kbd> | See your own feeds side by side | the order of columns is an app setting |
 | Clips | (no key) | The list of pages you kept | reads `clips/` |
 | Preview | (from the tree) | Show an image, a video, audio or a PDF | read only |
@@ -166,6 +166,26 @@ Good to know about clips:
 - The status bar says for five seconds that the clip was saved.
 - With no folder open, the clip only goes to the clipboard.
 
+**Extracting** keeps more of the page than a clip does: its article, its links, its tables, or one list on it.
+
+1. Open the page and let it finish loading.
+2. Press **Extract** beside Clip in the toolbar and choose one:
+   - **Text**: the article as Markdown (headings, paragraphs, lists, quotes, code, tables). Menus, footers, side bars and hidden parts are left out. Links in the text keep their address.
+   - **Links**: every visible link of the page, each address once, in page order.
+   - **Table**: the page's tables as Markdown tables. With text selected, only the table it is in (or the one nearest to it).
+   - **Pick similar items**: point at one item of a list (a search result, a product, a story). It gets an outline, and the items like it a dashed one. Click to keep them all. <kbd>Esc</kbd>, or **Cancel pick** in the toolbar, stops without saving. While you pick, your clicks do not reach the page.
+3. The note is saved in `clips/` under the clip's name (`2026-12-04 The page's title.md`) and opens in a Notes pane beside the page. The status bar and the Log say what was saved.
+
+The same four are in the Browser menu and in the command palette (Extract Text, Extract Links, Extract Table, Pick Similar Items); they read the focused Browser pane. They have no keys.
+
+Good to know about extracts:
+
+- Extract reads only the page you are looking at. It loads no other page, clicks nothing on the page, and takes no cookies or logins. A page that did not load cannot be extracted.
+- When there is nothing of that kind (no article, no table), it says so and saves nothing. It needs an open folder.
+- Text from the page is written as plain characters, and every address is cleaned the way a clip's is.
+- A note keeps at most 1 MB of Markdown. A longer extract is cut between two blocks and ends with `[The extract was cut here.]`.
+- Extract is in Browser panes, not in SNS columns. Unlike Clip, it puts nothing on the clipboard.
+
 Logins and cookies stay in a profile that belongs to this app alone ([Folders and files](files.md)). You log in yourself.
 
 ## SNS Columns
@@ -187,6 +207,7 @@ The clips in `clips/`, newest first. Open it from a tile of a new tab, from the 
 - The field at the top narrows the list by title, site and quotation (rows that contain every word you typed).
 - Click a row and its note opens.
 - The buttons at the right of a row open the original page in Browser, or copy the link as Markdown.
+- An extract is listed like a clip. Where a clip shows its quotation, an extract shows what it holds: Extracted text, Extracted links, Extracted tables or Extracted items.
 
 ## Storyboard
 

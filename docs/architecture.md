@@ -101,6 +101,7 @@ Outside crates are kept few. The main ones: `gpui-kit` for drawing, `notify` for
 | `watch.rs` | Watching the disk for changes |
 | `notes/` | Parsing notes (frontmatter, `[[links]]`), the index (links, backlinks, tags), search, the graph |
 | `clips.rs` | Clips: cleaning the address, writing to Markdown and reading back, saving without replacing |
+| `extract.rs`, `extract/` | Page extracts: reading the page script's JSON leniently and writing it as Markdown (the article, links, tables, picked items) with the clips' escaping and address cleaning, cut at 1 MB; saved as a clip with `extract:` |
 | `boards.rs`, `boards/` | Boards: items, hit testing, the undo history, the JSON format |
 | `posts.rs`, `posts/` | Posts (Markdown in `posts/`): the base text and a version per platform, writing back only what changed, how each platform counts characters |
 
@@ -123,6 +124,7 @@ What lives here is the file formats themselves. For the formats, read [Folders a
 | `tree_model.rs`, `tree_io.rs` | The file tree's state, and its exchange with the disk |
 | `board_tools.rs`, `board_viewport.rs`, `board_io.rs`, `board_outline.rs`, `board_cards.rs` | The state machine of the board's tools (shapes, handles), what is in view, reading and writing and several boards, the cached outlines of strokes, what a note card shows |
 | `clip_io.rs`, `clip_list.rs` | Saving clips, and the list in Clips |
+| `extract_io.rs` | Saving a page extract as a clip note, and what the status bar and the Log say about it |
 | `asset_library.rs`, `thumbnail.rs` | Listing, searching and sorting assets; shrinking thumbnails and holding them. The limits for decoding a picture (a board's images go through here too) |
 | `post_plan.rs` | What Post Draft and Content Calendar show: the table of platforms, search, how a day and a count read, how many posts fit in a day of the calendar |
 | `social.rs`, `viewer.rs` | The table of social sites, telling kinds of file apart |
@@ -146,12 +148,13 @@ What lives here is the file formats themselves. For the formats, read [Folders a
 
 ## `web-pane`: the embedded browser
 
-The part that puts a WebView2 into a fixed rectangle inside a GPUI pane. It has the toolbar (address bar, back, reload, Clip), profiles, and the management of a page's lifetime.
+The part that puts a WebView2 into a fixed rectangle inside a GPUI pane. It has the toolbar (address bar, back, reload, Clip, Extract), profiles, and the management of a page's lifetime.
 
 Good to know:
 
 - **A WebView is a separate window laid over the app's own drawing.** So while a notification or a dialog is showing, the page is replaced by a still picture of itself (otherwise the page would cover the dialog). This is why good news is not announced with a notification.
 - **Strings that come from a page are not trusted.** A title, selected text and an address are made harmless before they go into a file name or a note.
+- **Extract runs fixed scripts that only read** (`src/extract/*.js`), in the page the user is looking at and only when asked. They change nothing in the page, request nothing, and take no cookies or storage. Their answer is JSON with a size cap applied in the page and again in Rust, and it is handled as data. Pick similar items waits for the user's click, so it runs through the DevTools protocol's `Runtime.evaluate` (the one method called); pages still cannot send messages to the app.
 - **Preview** (video, audio, PDF) is shown with the same part, but it can show only files of the open folder, is not connected to the network and runs no scripts.
 - **The profile** (logins and cookies) is kept in a place that belongs to this app alone. Started with `--fresh`, the app uses a throwaway profile.
 
@@ -192,6 +195,8 @@ sequenceDiagram
   C->>D: clips/date title.md (a file of that name is not replaced)
   S-->>S: five seconds in the status bar, one line in the Log
 ```
+
+Extract goes the same way. web-pane runs the chosen read-only script in the page and hands its JSON on with the address and title as the user saw them; `extract_io.rs` turns it into an `Extract` (app-core `extract.rs`) on another thread and saves it in `clips/` the way a clip is saved. The note then opens beside the page. When the page has nothing of that kind, or did not load, nothing is written.
 
 ### The layout of the screen
 

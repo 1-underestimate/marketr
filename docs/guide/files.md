@@ -19,7 +19,7 @@ The folder can have any shape. The app uses only three names of its own: `clips/
 
 ```
 your folder/
-├─ clips/                         one file each time you press Clip
+├─ clips/                         one file each time you press Clip or Extract
 │   └─ 2026-12-01 A hook is decided in the first 3 seconds.md
 ├─ boards/
 │   ├─ storyboard.json            a board (every boards/*.json is a board)
@@ -78,6 +78,29 @@ clipped: 2026-12-01T10:24:00+10:30
 - Tokens and tracking parts were removed from `url` before it was saved (`access_token`, `utm_*`, `fbclid` and the like). `#heading` and `#t=1m30s` are kept.
 - The quotation (the `>` lines) is the page's text written as plain characters.
 - A file written by hand is listed in Clips too, as long as it has `type: clip`, an `http`/`https` `url` and `clipped`.
+
+**Extracts.** What Browser's Extract button saves is a clip with one more key, `extract:`, that says what was read: `text`, `links`, `table` or `list` (the items picked with Pick similar items). The name, the place and the other keys are the clip's.
+
+```markdown
+---
+type: clip
+url: "https://news.example/"
+title: "News of the day"
+clipped: 2026-12-04T10:57:51+10:30
+extract: links
+---
+
+# News of the day
+
+[News of the day](https://news.example/)
+
+- [First story](https://news.example/1)
+- [Second story](https://news.example/2)
+```
+
+- After the heading and the link to the page comes the Markdown of what was read: the article (`text`), one line per link (`links`), Markdown tables (`table`, a line break inside a cell is `<br>`), or one list item per picked item with its lines under it (`list`).
+- As in a clip's quotation, the page's text is written as plain characters (`[`, `<`, `#`, `|` and the like get a `\`) and every address is cleaned.
+- At most 1 MB of Markdown. A longer extract is cut between two blocks, and its last line says `[The extract was cut here.]`.
 
 ### Posts
 

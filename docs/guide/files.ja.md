@@ -19,7 +19,7 @@
 
 ```
 あなたのフォルダ/
-├─ clips/                         Clip を押すたびに 1 ファイル
+├─ clips/                         Clip か Extract を押すたびに 1 ファイル
 │   └─ 2026-12-01 フックは最初の3秒で決まる.md
 ├─ boards/
 │   ├─ storyboard.json            絵コンテの板（boards/*.json の 1 つ 1 つが板）
@@ -78,6 +78,29 @@ clipped: 2026-12-01T10:24:00+10:30
 - `url` からは、保存する前にトークンや追跡用の部分を消してあります（`access_token`、`utm_*`、`fbclid` など）。`#見出し` と `#t=1m30s` は残します。
 - 引用（`>` の行）は、ページの文字をそのまま文字として書いたものです。
 - 手で書いたファイルでも、`type: clip` と、`http`/`https` の `url`、`clipped` があれば、Clips の一覧に出ます。
+
+**抜き出したメモ。** Browser の Extract が保存するのは、キーが 1 つ多いクリップです。`extract:` が、何を読んだかを示します: `text`、`links`、`table`、`list`（Pick similar items で選んだ項目）。名前、置き場所、ほかのキーはクリップと同じです。
+
+```markdown
+---
+type: clip
+url: "https://news.example/"
+title: "今日のニュース"
+clipped: 2026-12-04T10:57:51+10:30
+extract: links
+---
+
+# 今日のニュース
+
+[今日のニュース](https://news.example/)
+
+- [1 つ目の記事](https://news.example/1)
+- [2 つ目の記事](https://news.example/2)
+```
+
+- 見出しとページへのリンクのあとに、読んだものの Markdown が続きます: 本文（`text`）、リンク 1 つに 1 行（`links`）、Markdown の表（`table`。セルの中の改行は `<br>`）、選んだ項目 1 つに 1 つのリストの項目とその下の行（`list`）。
+- クリップの引用と同じく、ページの文字は文字として書き込みます（`[`、`<`、`#`、`|` などの前に `\`）。アドレスは全部掃除します。
+- Markdown は 1MB まで。それより長いときはブロックの切れ目で切り、最後の行が `[The extract was cut here.]` になります。
 
 ### 投稿
 

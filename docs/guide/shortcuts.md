@@ -59,6 +59,9 @@ Clips has no key. Open it from a tile of a new tab or from the command palette.
 | Key | What it does |
 |---|---|
 | <kbd>Ctrl</kbd>+<kbd>D</kbd> | Clip the page (or the column) that is showing |
+| <kbd>Esc</kbd> | While you pick similar items: stop picking, nothing is saved |
+
+Extract (Text, Links, Table, Pick similar items) has no key. Use the toolbar's Extract button, the Browser menu or the command palette.
 
 ## The file tree (while the tree has the focus)
 

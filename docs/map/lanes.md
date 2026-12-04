@@ -2,11 +2,11 @@
 
 作業を回す人、取り込む人が読む。枝の作り方と取り込みの手順は `build.md` の 5〜6 節。ここは「いま何が走っていて、次に何を、どの順で出すか」。**枝を出したら・取り込んだら、この表を直す。**
 
-## 1. いまの枝（2026-12-04 09:40 時点）
+## 1. いまの枝（2026-12-04 11:30 時点）
 
-本線は v0.3.45-beta。作業用の複製は `.worktrees/<名前>/`、ブランチは `lane/<名前>`、指示書は `briefs/<名前>.md`。
+本線は v0.3.46-beta。作業用の複製は `.worktrees/<名前>/`、ブランチは `lane/<名前>`、指示書は `briefs/<名前>.md`。
 
-**いま止まっている所: 実装が終わって保存した枝が 4 本（`convert`、`extract`、`post-flow`、`publish`）、取り込みを待っている。走っている作業役も、取り込み役もいない。** 続きは 2 節の順番で、1 本ずつ取り込む。4 本とも push 済みなので、複製が無くても `origin/lane/<名前>` から取り込める。作業役の報告は [`reports/`](reports/) に写してある（複製の `.lane/report.md` と同じもの）。
+**いま止まっている所: 実装が終わって保存した枝が 3 本（`convert`、`post-flow`、`publish`）、取り込みを待っている（`extract` は v0.3.46-beta で取り込んだ）。** 続きは 2 節の順番で、1 本ずつ取り込む。3 本とも push 済みなので、複製が無くても `origin/lane/<名前>` から取り込める。作業役の報告は [`reports/`](reports/) に写してある（複製の `.lane/report.md` と同じもの）。
 
 | 枝 | 中身 | 作り手 | 状態 |
 |---|---|---|---|
@@ -16,7 +16,7 @@
 | `posts` | Post Draft と Content Calendar | Claude Opus | 取り込み済み（2026-12-03、v0.3.36-beta。複製は消してよい） |
 | `board2` | 板の図形、大きさ変更、画像とメモのカード、複数の板 | Claude Opus | 取り込み済み（2026-12-03、v0.3.39-beta。複製は消してよい） |
 | `convert` | Convert / Compress（ffmpeg。Flect の大きさと画質の決まり、個人情報のメタデータを落とす、アプリが落ちても ffmpeg を残さない） | Claude Opus | **保存済み、取り込み待ち**（`lane/convert` `de949c6`、v0.3.30 から切った。5,400 行） |
-| `extract` | 開いているページから、本文・リンク・表・似た並びを抜き出してメモにする | Claude Opus | **保存済み、取り込み待ち**（`lane/extract` `d01a1eb`） |
+| `extract` | 開いているページから、本文・リンク・表・似た並びを抜き出してメモにする | Claude Opus | 取り込み済み（2026-12-04、v0.3.46-beta。別の複製 `integrate/extract` でマージした。ぶつかった所は無し。ブランチ `lane/extract` は残す） |
 | `devtools` | 枝を回すスクリプト（`tools/lane/`、`tools/dev/`）、`post.ps1` の追加 | Claude Opus | 取り込み済み（2026-12-04、v0.3.42-beta。`rust-toolchain.toml` は外した: 持ち主の判断待ち。複製は消してよい） |
 | `post-flow` | 投稿の流れ: キャンペーン、添えるファイル、最初のリプライ、リンクの印の掃除と UTM、出す前のチェック、レビュー、もう一度計画 | Claude Opus | **保存済み、取り込み待ち**（`lane/post-flow` `080d8a4`、v0.3.37 から切った。作業役が画面で見ていない: Open all、承認の確認、SNS の列で開く経路。報告は末尾が欠けている） |
 | `publish` | Postiz へ渡して、いますぐ・決めた時刻に出す | Claude Opus | **保存済み、取り込み待ち**（`lane/publish` `04b8e09`、v0.3.37 から切った。**本物の Postiz では確かめていない**。報告は末尾が欠けている） |
@@ -39,12 +39,14 @@
 
 `board2` は v0.3.39-beta で取り込んだ（その前に、別のセッションが `docs` を v0.3.38-beta で入れていた）。ぶつかったのは `crates/app/Cargo.toml`（本線の `image` と `jiff`、枝の `tiny-skia-path`）と `ui.rs` の定数のかたまりだけで、どちらも両方を残した（板の定数は Storyboard の定数のすぐ後）。`Cargo.lock` は辺が 1 本増えただけ。残りの枝は、`board2` の変更にも会う: `ui.rs` に `BOARD_` のかたまり（`BOARD_IMAGE_MAX_SIDE` を含む）、`crates/app/Cargo.toml` に `tiny-skia-path`、`thumbnail.rs` に `decode_whole`（画像を丸ごと展開するときは、これか `decode` を通す。GPUI の `ImageAssetLoader` は大きさを確かめずに展開する）、登録簿のキーはどこでも効くので、ビューの中のキーに同じキーを使わない（板の中のキーはテストが登録簿と比べる）。
 
-取り込み済み: `fix1`、`clips`、`assets`、`posts`、`board2`（と、別のセッションの `site`、`docs`）。
+取り込み済み: `fix1`、`clips`、`assets`、`posts`、`board2`、`devtools`、`extract`（と、別のセッションの `site`、`docs`）。
 
-**残りの順番（2026-12-04）: `convert` → `extract` → `post-flow` → `publish`。**（`devtools` は v0.3.42-beta で取り込んだ。ぶつかった所は無かった。Rust を触らないので、ビルドは要らなかった。） それぞれで気を付けること:
+`extract` は v0.3.46-beta で取り込んだ（2026-12-04）。v0.3.34 から切った枝だったが、文字の上でも意味の上でもぶつからなかった（ビルド、テスト、画面で確かめた。記録は `memory/decisions.md`）。残りの枝は、`extract` の変更にも会う: `crates/app-core/src/clips.rs` の `head_markdown` と `save_in_clips`（クリップのメモの頭と、上書きしない保存を、抜き出しと共用にした）と、`escape`・`clean_text`・`one_line`・`is_web_url` が `pub(crate)` になったこと、`commands.rs` の `Command::Extract(kind)` と Browser メニューの 4 行（Clip Page のすぐ後）、`ui.rs` の `EXTRACT_` のかたまり（Clips の定数のすぐ後）、`crates/web-pane` の `extract` と `BrowserView` の `extract`・`cancel_pick`・`CancelPick`（Browser の範囲の `escape`）、`crates/web-pane/Cargo.toml` の `serde_json` の `raw_value`。
+
+**残りの順番（2026-12-04）: `convert` → `post-flow` → `publish`。**（`devtools` は v0.3.42-beta で取り込んだ。ぶつかった所は無かった。Rust を触らないので、ビルドは要らなかった。） それぞれで気を付けること:
 
 1. **`convert`**: いちばん古い所（v0.3.30）から切ってあるので、上の段落に書いた変更の全部に会う。`crates/app/Cargo.toml` に `windows-sys` が足されている（持ち主は了承済み）。`THIRD_PARTY_NOTICES.md` が新しく入る（Flect の決まりを写した出どころ）。ffmpeg はユーザーが自分で入れたものを呼ぶ（同梱しない）。
-2. **`extract`**: `crates/web-pane` にページの中で動く JS（`src/extract/*.js`）が入る。読むだけで、ページを操作しない・ログインの中身を外へ出さない、が越えてはいけない線（報告に書いてある）。レビューでは、その線を先に見る。
+2. （`extract` は v0.3.46-beta で取り込み済み。）
 3. （`devtools` は取り込み済み。）
 4. **`post-flow`**: `publish` と同じファイルを触るので、必ず先に。`app-core/src/posts.rs` に状態 `review` と `scheduled`、`campaign` / `assets` / `from`、`### Reply`、`## Review`。設定に「Posts need approval before they go out」。取り込みの画面確認では、作業役が見ていない 3 つ（Open all、承認の確認ダイアログ、SNS の列で開く経路）を見る。
 5. **`publish`**: `post-flow` のあと。重なる所: `posts.rs` の `Scheduled`（両方が足した。1 つにする）、`shell/post_doc.rs`、`shell/posts.rs`、`shell/calendar.rs`、`shell/settings.rs`、`shell/mod.rs`、`ui.rs`。`windows-sys` は `convert` の分と機能（features）の和を取る。`overlays.rs` に `confirm_with`、`open_form`、`close_form` が増える。キーは Windows の資格情報にだけ置く: 差分に、キーをファイル・ログ・エラー文へ書く経路が無いことを確かめる。**本物の Postiz では誰も確かめていない**ので、README には「まだ本物で確かめていない」と書き、持ち主に最初の手順（接続のテスト → 遠い日時に 1 チャンネルだけ予約 → Refresh → Unschedule → そのあと Post now）を渡す。
@@ -71,7 +73,7 @@
 
 | 波 | 枝 | 同時に走らせない相手 |
 |---|---|---|
-| 2 | `fix2`（消えるのを止める。`briefs/fix-2-data.md`）。`extract` は実装済みで、取り込み待ち | `fix2` と `fix3` は同じファイルを触る |
+| 2 | `fix2`（消えるのを止める。`briefs/fix-2-data.md`）。`extract` は v0.3.46-beta で取り込み済み | `fix2` と `fix3` は同じファイルを触る |
 | 3 | `fix3`（手触り）、`carry`（運ぶ）、結果と Analytics（手で数字を書く、CSV で出す。`briefs/results.md`。`post-flow` と `publish` が入ってから） | `carry` は 2 節の 4 本が入ってから。手で投稿する流れは `post-flow` で実装済み |
 | 4 | `first-run`（初回と言葉、メニュー）、板のひな形、玄関 | `first-run` は `commands.rs` を広く触る。コマンドを足す枝と分ける |
 | 5 | `design-pass`（見た目の段） | **単独で**。ほぼ全部の画面ファイルを触る |
