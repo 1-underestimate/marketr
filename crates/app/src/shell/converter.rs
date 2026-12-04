@@ -24,6 +24,7 @@ use gpui_kit::*;
 
 use super::Shell;
 use crate::branding::APP_NAME;
+use crate::commands::Command;
 use crate::convert::{self, Custom, EXPORTS_DIR, Format, Job, JobState, PresetId, Probe, Target};
 use crate::convert_encoder::{self, Hardware};
 use crate::convert_run::{self, Control, Event, Finish, Spec, Tools};
@@ -390,6 +391,11 @@ impl Shell {
                         JobState::Done { bytes, .. } => job.missed_size(*bytes).is_some(),
                         _ => false,
                     };
+                    // What became of it, in the status bar too, unless the
+                    // user cancelled it.
+                    if !matches!(job.state, JobState::Cancelled) {
+                        self.show_status(line.clone(), cx);
+                    }
                     if failed {
                         self.log_error(line, cx);
                     } else if missed {
@@ -444,10 +450,18 @@ impl Shell {
             .gap(px(ui::CONVERT_GROUP_GAP))
             .child(heading);
         if self.file_tree.read(cx).folder().is_none() {
-            column = column.child(note(
-                "Open a folder first: converted files go to its exports folder.",
-                cx,
-            ));
+            column = column
+                .child(note("Open a folder first: converted files go to its exports folder.", cx))
+                .child(
+                    h_flex().child(
+                        Button::new(SharedString::from(format!("{key}-open-folder")))
+                            .outline()
+                            .small()
+                            .icon(Icon::default().path("icons/folder-open.svg"))
+                            .label("Open Folder")
+                            .on_click(cx.listener(|this, _, window, cx| this.run(Command::OpenFolder, window, cx))),
+                    ),
+                );
         } else {
             match &self.converter.tools {
                 Some(tools) if tools.ready() => {
@@ -670,6 +684,11 @@ impl Shell {
         if makes_video && let Some(tools) = &self.converter.tools {
             group = group.child(self.render_convert_encoders(key, tools, cx));
         }
+        // What every output leaves behind (`convert::LEAVE_BEHIND`).
+        group = group.child(div().text_xs().text_color(muted).child(
+            "Made without the source's metadata: no place, device, dates, titles or chapters. \
+             Only the picture and the first sound are kept.",
+        ));
 
         let target = self.convert_target(cx);
         let ready = match &target {
