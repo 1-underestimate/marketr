@@ -446,6 +446,12 @@ pub(super) fn open_settings(content: Entity<SettingsView>, window: &mut Window, 
     });
 }
 
+/// Closes the Settings dialog (the newest overlay), as a link in it that
+/// leads elsewhere does.
+pub(super) fn close_settings(window: &mut Window, cx: &mut App) {
+    close(window, cx);
+}
+
 /// Help > About: the product name and the version, as in the status bar.
 pub(super) fn open_about(window: &mut Window, cx: &mut App) {
     open(window, cx, |dialog, _, cx| {

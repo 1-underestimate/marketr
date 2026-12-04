@@ -16,6 +16,7 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 use crate::docks::{DockSide, Docks};
+use crate::guide::Lang;
 use crate::panes::{MAX_PANES, Node, PaneKind, PaneTree, SplitAxis};
 use crate::sections::{MAX_SECTIONS, Section, Sections};
 use crate::social::Columns;
@@ -71,6 +72,9 @@ pub struct SavedState {
     pub posts_need_approval: bool,
     /// The orange theme that shows: `"dark"` or `"light"`.
     pub theme: ThemeMode,
+    /// The language the reader chose for the guide: `"en"`, `"ja"`, or
+    /// `null` to follow the system's.
+    pub guide_language: Option<Lang>,
     pub file_tree: SavedFileTree,
     pub docks: SavedDocks,
     pub window: Option<SavedWindow>,
@@ -218,6 +222,9 @@ pub struct Layout {
     pub posts_need_approval: bool,
     /// The orange theme that shows; dark unless the file says light.
     pub theme: ThemeMode,
+    /// The guide's language as the reader chose it; `None` (the system's)
+    /// until they do.
+    pub guide_language: Option<Lang>,
     pub file_tree_visible: bool,
     pub file_tree_width: f32,
     pub docks: Docks,
@@ -248,6 +255,7 @@ impl Default for Layout {
             developer_mode: false,
             posts_need_approval: false,
             theme: ThemeMode::Dark,
+            guide_language: None,
             file_tree_visible: true,
             file_tree_width: ui::SIDEBAR_WIDTH,
             docks: Docks::new(),
@@ -276,6 +284,7 @@ impl Layout {
             developer_mode: self.developer_mode,
             posts_need_approval: self.posts_need_approval,
             theme: self.theme,
+            guide_language: self.guide_language,
             file_tree_visible: self.file_tree_visible,
             file_tree_width: self.file_tree_width,
             docks: &self.docks,
@@ -305,6 +314,8 @@ pub struct LayoutView<'a> {
     /// Whether a post asks first before it goes out without a yes.
     pub posts_need_approval: bool,
     pub theme: ThemeMode,
+    /// The guide's language as the reader chose it.
+    pub guide_language: Option<Lang>,
     pub file_tree_visible: bool,
     pub file_tree_width: f32,
     pub docks: &'a Docks,
@@ -347,6 +358,7 @@ pub fn capture(view: &LayoutView) -> SavedState {
         developer_mode: view.developer_mode,
         posts_need_approval: view.posts_need_approval,
         theme: view.theme,
+        guide_language: view.guide_language,
         file_tree: SavedFileTree {
             visible: view.file_tree_visible,
             width: round_size(view.file_tree_width),
@@ -468,6 +480,14 @@ pub fn parse(text: &str) -> Restored {
             Some(mode) => layout.theme = mode,
             None => issues.push(Issue::BadPart("theme")),
         }
+    }
+    // Missing or null: the system's, until the reader chooses.
+    match root.get("guide_language") {
+        None | Some(Value::Null) => {}
+        Some(value) => match value.as_str().and_then(Lang::from_id) {
+            Some(lang) => layout.guide_language = Some(lang),
+            None => issues.push(Issue::BadPart("guide_language")),
+        },
     }
     if let Some(tree) = object_at(root, "file_tree", &mut issues) {
         layout.file_tree_visible = bool_at(tree, "visible", true, &mut issues);
@@ -1021,6 +1041,7 @@ mod tests {
         layout.sections_fill = !ui::SECTION_TABS_FILL;
         layout.developer_mode = true;
         layout.theme = ThemeMode::Light;
+        layout.guide_language = Some(Lang::Ja);
         layout.file_tree_visible = false;
         layout.file_tree_width = 300.;
         layout.docks.show_panel("collab");
@@ -1235,6 +1256,7 @@ mod tests {
         assert!(!back.rail_views);
         assert_eq!(back.sections_fill, !ui::SECTION_TABS_FILL);
         assert_eq!(back.theme, ThemeMode::Light);
+        assert_eq!(back.guide_language, Some(Lang::Ja));
         assert_eq!(back.file_tree_width, 300.);
         assert_eq!(back.docks, layout.docks);
         assert_eq!(back.window, layout.window);
@@ -1274,6 +1296,35 @@ mod tests {
         layout.theme = ThemeMode::Light;
         let value: Value = serde_json::from_str(&to_json(&layout.capture())).unwrap();
         assert_eq!(value["theme"], "light");
+    }
+
+    #[test]
+    fn the_guide_language_loads_back_and_follows_the_system_until_chosen() {
+        // Missing or null: none chosen, quietly.
+        for text in ["{\"version\":1}", "{\"version\":1,\"guide_language\":null}"] {
+            let restored = parse(text);
+            assert_eq!(restored.layout.guide_language, None, "{text}");
+            assert_eq!(restored.issues, vec![], "{text}");
+        }
+        for lang in Lang::ALL {
+            let restored = parse(&format!("{{\"version\":1,\"guide_language\":\"{}\"}}", lang.id()));
+            assert_eq!(restored.layout.guide_language, Some(lang));
+            assert_eq!(restored.issues, vec![]);
+        }
+        // A language this version has no pages in, or not a name: none,
+        // and reported.
+        for bad in ["\"fr\"", "\"JA\"", "\"\"", "true", "1", "[]"] {
+            let restored = parse(&format!("{{\"version\":1,\"guide_language\":{bad}}}"));
+            assert_eq!(restored.layout.guide_language, None, "{bad}");
+            assert_eq!(restored.issues, vec![Issue::BadPart("guide_language")], "{bad}");
+        }
+        // Written as the name, or null.
+        let mut layout = Layout::default();
+        let value: Value = serde_json::from_str(&to_json(&layout.capture())).unwrap();
+        assert_eq!(value["guide_language"], Value::Null);
+        layout.guide_language = Some(Lang::Ja);
+        let value: Value = serde_json::from_str(&to_json(&layout.capture())).unwrap();
+        assert_eq!(value["guide_language"], "ja");
     }
 
     #[test]

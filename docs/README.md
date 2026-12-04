@@ -14,6 +14,9 @@ Marktr (a provisional name) is a local-first desktop app for carrying what you l
 | [Usage](guide/usage.md) | How the screen is laid out, and what each view does | 15 min |
 | [Keys](guide/shortcuts.md) | Every keyboard shortcut on one page | when you need one |
 | [Folders and files](guide/files.md) | What is saved where, and in what form | 5 min |
+| [Posting with Postiz](guide/postiz.md) | Getting a Postiz, connecting it, trying it safely, what each message means | 10 min |
+
+The same pages are inside the app: <kbd>F1</kbd>, Help → Guide, or the `?` at the bottom of the navigation rail. They are built into it, so they match the version you run and need no connection.
 
 ## Building it
 
@@ -35,7 +38,7 @@ No feature breaks these.
 2. **Made for hands.** The strength is not AI. It is that a person can touch things directly and make something.
 3. **Files are the truth.** What you make is Markdown and JSON in the folder you opened, readable without the app. The app does not talk to the network unless you press something (the browser showing a page you opened, and your own Postiz when you press a button for it).
 
-Not built: the app driving a web page to post for you, automatic replies or direct messages, automated operation of an account, paid APIs built in. The app sends a post only to a Postiz you connected yourself, after you press Post now or Schedule... and confirm what goes where and when; otherwise you post by hand from each platform's own page. Nobody has checked the Postiz path against a real Postiz yet ([first steps](guide/usage.md#posting-through-your-own-postiz)). The rules themselves are in [CLAUDE.md](../CLAUDE.md), under 「禁止事項」.
+Not built: the app driving a web page to post for you, automatic replies or direct messages, automated operation of an account, paid APIs built in. The app sends a post only to a Postiz you connected yourself, after you press Post now or Schedule... and confirm what goes where and when; otherwise you post by hand from each platform's own page. Nobody has checked the Postiz path against a real Postiz yet ([try it safely first](guide/postiz.md#try-it-safely-first)). The rules themselves are in [CLAUDE.md](../CLAUDE.md), under 「禁止事項」.
 
 ## Status
 

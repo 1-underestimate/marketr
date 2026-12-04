@@ -32,6 +32,9 @@ pub enum PaneKind {
     /// Every clip in the open folder's `clips/`, newest first, with a
     /// search. After the nine with a Ctrl+number key, so it has none.
     Clips,
+    /// The guide to the app, compiled into it (`crate::guide`). Opened from
+    /// the bottom of the rail, F1 and Help, not from the list of views.
+    Guide,
 }
 
 impl PaneKind {
@@ -51,7 +54,7 @@ impl PaneKind {
     ];
 
     /// Every kind, the empty tab first.
-    pub const ALL: [PaneKind; 12] = [
+    pub const ALL: [PaneKind; 13] = [
         PaneKind::Welcome,
         PaneKind::Notes,
         PaneKind::Storyboard,
@@ -64,6 +67,7 @@ impl PaneKind {
         PaneKind::Converter,
         PaneKind::Preview,
         PaneKind::Clips,
+        PaneKind::Guide,
     ];
 
     /// Stable name, for command ids and the saved layout. Never change one:
@@ -82,6 +86,7 @@ impl PaneKind {
             PaneKind::Converter => "converter",
             PaneKind::Preview => "preview",
             PaneKind::Clips => "clips",
+            PaneKind::Guide => "guide",
         }
     }
 
@@ -104,6 +109,7 @@ impl PaneKind {
             PaneKind::Converter => "Convert / Compress",
             PaneKind::Preview => "Preview",
             PaneKind::Clips => "Clips",
+            PaneKind::Guide => "Guide",
         }
     }
 
@@ -123,6 +129,7 @@ impl PaneKind {
             PaneKind::Converter => "Shrink a video, sound or picture to fit",
             PaneKind::Preview => "The file opened in the file tree",
             PaneKind::Clips => "Everything you clipped, newest first",
+            PaneKind::Guide => "How to use the app, Postiz included",
         }
     }
 
@@ -141,7 +148,8 @@ impl PaneKind {
             | PaneKind::PostEditor
             | PaneKind::Converter
             | PaneKind::Preview
-            | PaneKind::Clips => true,
+            | PaneKind::Clips
+            | PaneKind::Guide => true,
             PaneKind::Analytics => false,
         }
     }
@@ -161,6 +169,7 @@ impl PaneKind {
             PaneKind::Converter => "icons/file-output.svg",
             PaneKind::Preview => "icons/eye.svg",
             PaneKind::Clips => "icons/bookmark.svg",
+            PaneKind::Guide => "icons/circle-question-mark.svg",
         }
     }
 }
@@ -1362,6 +1371,7 @@ mod tests {
                 PaneKind::Converter,
                 PaneKind::Preview,
                 PaneKind::Clips,
+                PaneKind::Guide,
             ]
         );
         assert_eq!(sketches, [PaneKind::Analytics]);

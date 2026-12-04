@@ -1,6 +1,6 @@
 //! The navigation rail on the left: the button that shows or hides the
 //! names, the file tree entry, New Tab, then one entry per view (a setting
-//! can leave the views out).
+//! can leave the views out), and the guide alone at the bottom.
 
 use gpui_kit::component::{
     ActiveTheme as _, Icon,
@@ -44,7 +44,26 @@ impl Shell {
             .tooltip(nav.toggle_tooltip())
             .on_click(cx.listener(|this, _, _, cx| this.toggle_nav(cx)));
 
-        let mut rail = v_flex()
+        // The list gives way first when the window is short, so the guide
+        // at the bottom always shows.
+        let mut list = v_flex()
+            .w_full()
+            .flex_1()
+            .min_h_0()
+            .overflow_hidden()
+            .items_start()
+            .gap(px(ui::NAV_ENTRY_GAP));
+        for entry in NavEntry::listed(self.rail_views) {
+            let on = entry.is_on(focused, self.file_tree_visible);
+            list = list.child(self.render_nav_entry(entry, on, cx));
+            // The panel toggles above the line; New Tab and the views below.
+            if entry == NavEntry::Files {
+                list = list.child(divider());
+            }
+        }
+        let guide = NavEntry::Guide;
+        let guide_on = guide.is_on(focused, self.file_tree_visible);
+        v_flex()
             .w(px(ui::nav_width(nav.is_expanded())))
             .h_full()
             .flex_none()
@@ -52,16 +71,9 @@ impl Shell {
             .px(ui::nav_padding_x())
             .py(px(ui::NAV_PADDING_Y))
             .gap(px(ui::NAV_ENTRY_GAP))
-            .child(toggle);
-        for entry in NavEntry::listed(self.rail_views) {
-            let on = entry.is_on(focused, self.file_tree_visible);
-            rail = rail.child(self.render_nav_entry(entry, on, cx));
-            // The panel toggles above the line; New Tab and the views below.
-            if entry == NavEntry::Files {
-                rail = rail.child(divider());
-            }
-        }
-        rail
+            .child(toggle)
+            .child(list)
+            .child(self.render_nav_entry(guide, guide_on, cx))
     }
 
     /// One rail entry: a square icon button when collapsed, a full-width
@@ -97,6 +109,7 @@ impl Shell {
             NavEntry::Files => SharedString::from("nav-files"),
             NavEntry::NewTab => SharedString::from("nav-new-tab"),
             NavEntry::View(kind) => SharedString::from(format!("nav-view-{}", kind.id())),
+            NavEntry::Guide => SharedString::from("nav-guide"),
         };
         let button = Button::new(id)
             .w_full()
@@ -110,6 +123,7 @@ impl Shell {
                     NavEntry::Files => Some(Command::ToggleFileTree),
                     NavEntry::NewTab => Some(Command::NewTab),
                     NavEntry::View(_) => None,
+                    NavEntry::Guide => Some(Command::Guide),
                 };
                 match command {
                     Some(command) => button.tooltip_with_action(
@@ -124,11 +138,12 @@ impl Shell {
                 NavEntry::Files => this.toggle_file_tree(cx),
                 NavEntry::NewTab => this.new_tab(window, cx),
                 NavEntry::View(kind) => this.open(kind, cx),
+                NavEntry::Guide => this.open_guide(None, cx),
             }));
         match (entry, on) {
-            // The view shown in the focused pane is marked orange, and New
-            // Tab while the focused pane is an empty tab.
-            (NavEntry::View(_) | NavEntry::NewTab, true) => button.custom(
+            // The view shown in the focused pane is marked orange (the guide
+            // too), and New Tab while the focused pane is an empty tab.
+            (NavEntry::View(_) | NavEntry::NewTab | NavEntry::Guide, true) => button.custom(
                 ButtonCustomVariant::new(cx)
                     .color(primary)
                     .foreground(primary)

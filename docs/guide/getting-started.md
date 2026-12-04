@@ -86,3 +86,6 @@ A clip is an ordinary note, so it shows up in search and in the graph, and `[[..
 - [Usage](usage.md): the screen, and what each view does.
 - [Keys](shortcuts.md)
 - [Folders and files](files.md): what is saved where.
+- [Posting with Postiz](postiz.md): connecting your own Postiz, for posting from the app.
+
+Inside the app, <kbd>F1</kbd>, Help → Guide or the `?` at the bottom of the navigation rail opens these pages.
