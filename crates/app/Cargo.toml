@@ -41,9 +41,11 @@ tiny-skia-path = "0.11.4"
 # The embedded browser (WebView2) of Browser panes; this workspace.
 web-pane = { path = "../web-pane" }
 # Windows' own HTTP client (WinHTTP) and the Credential Manager, for
-# posting through the user's Postiz (`publish`). Already in the graph;
-# MIT OR Apache-2.0. Approved for the app crate by the owner (2026-12-03).
-windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Networking_WinHttp", "Win32_Security_Credentials"] }
+# posting through the user's Postiz (`publish`), and the Job Object that
+# ends ffmpeg and ffprobe with the app (`tied_child.rs`). Already in the
+# graph; MIT OR Apache-2.0. Approved for the app crate by the owner
+# (2026-12-03).
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Networking_WinHttp", "Win32_Security", "Win32_Security_Credentials", "Win32_System_JobObjects", "Win32_System_Threading"] }
 
 [dev-dependencies]
 # Temporary folders for the file tree's disk tests. Already in the graph

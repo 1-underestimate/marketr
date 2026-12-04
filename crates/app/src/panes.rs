@@ -120,7 +120,7 @@ impl PaneKind {
             PaneKind::Assets => "Find the folder's images, videos and PDFs",
             PaneKind::Calendar => "Plan the day each post goes out",
             PaneKind::PostEditor => "Write a post once, fit it to each platform",
-            PaneKind::Converter => "Shrink or convert files for each site",
+            PaneKind::Converter => "Shrink a video, sound or picture to fit",
             PaneKind::Preview => "The file opened in the file tree",
             PaneKind::Clips => "Everything you clipped, newest first",
         }
@@ -139,9 +139,10 @@ impl PaneKind {
             | PaneKind::Assets
             | PaneKind::Calendar
             | PaneKind::PostEditor
+            | PaneKind::Converter
             | PaneKind::Preview
             | PaneKind::Clips => true,
-            PaneKind::Analytics | PaneKind::Converter => false,
+            PaneKind::Analytics => false,
         }
     }
 
@@ -1358,11 +1359,12 @@ mod tests {
                 PaneKind::Assets,
                 PaneKind::Calendar,
                 PaneKind::PostEditor,
+                PaneKind::Converter,
                 PaneKind::Preview,
                 PaneKind::Clips,
             ]
         );
-        assert_eq!(sketches, [PaneKind::Analytics, PaneKind::Converter]);
+        assert_eq!(sketches, [PaneKind::Analytics]);
     }
 
     #[test]

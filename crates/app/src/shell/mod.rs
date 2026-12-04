@@ -23,6 +23,7 @@ mod browser;
 mod calendar;
 mod chrome;
 mod clips;
+mod converter;
 mod developer;
 mod dock_view;
 mod file_tree;
@@ -121,6 +122,8 @@ pub struct Shell {
     assets: asset_library::AssetPanes,
     /// The folder's posts, and the Post Draft and Content Calendar panes.
     posts: posts::Posts,
+    /// Convert / Compress: the chosen files and the queue of jobs.
+    converter: converter::Converter,
     /// The embedded browsers of Browser and SNS Columns panes.
     web: browser::Web,
     /// The SNS columns: which sites, in what order; saved.
@@ -265,6 +268,8 @@ impl Shell {
         // Whatever the run saves of its layout, notes and boards are the
         // user's files: what is unsaved is written before the app goes.
         subscriptions.push(cx.on_app_quit(|shell, cx| {
+            // A running conversion stops and leaves nothing half written.
+            shell.stop_conversions();
             shell.save_storyboards(cx);
             shell.save_posts(cx);
             shell.flush_notes(cx);
@@ -287,6 +292,7 @@ impl Shell {
             storyboards: storyboard::Storyboards::default(),
             assets: asset_library::AssetPanes::new(cx),
             posts: posts::Posts::new(posts_need_approval),
+            converter: converter::Converter::default(),
             web,
             social,
             social_selected: None,
@@ -809,6 +815,7 @@ impl Render for Shell {
         self.sync_clips(window, cx);
         self.sync_assets(window, cx);
         self.sync_posts(window, cx);
+        self.sync_converter(cx);
         self.sync_graph(cx);
         self.sync_browsers(window, cx);
         self.sync_strips(cx);

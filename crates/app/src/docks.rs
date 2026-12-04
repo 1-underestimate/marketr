@@ -79,8 +79,8 @@ pub enum PanelSketch {
     People,
     /// Lines of output above a prompt.
     Console,
-    /// Rows of jobs with progress.
-    Queue,
+    /// None: the shell draws the real panel.
+    Built,
     /// Lines of text, newest first.
     Lines,
     /// Cards, one per external tool.
@@ -108,7 +108,7 @@ pub const PANELS: &[PanelSpec] = &[
     PanelSpec { id: "collab", title: "Collab", icon: "icons/users.svg", hint: "Who sees what is shared (not decided yet)", side: DockSide::Right, sketch: PanelSketch::People },
     PanelSpec { id: crate::developer::PANEL_ID, title: "Developer", icon: "icons/flask-conical.svg", hint: "Tools that work outside official APIs, at your own risk", side: DockSide::Right, sketch: PanelSketch::Tools },
     PanelSpec { id: "terminal", title: "Terminal", icon: "icons/square-terminal.svg", hint: "A shell in the workspace folder", side: DockSide::Bottom, sketch: PanelSketch::Console },
-    PanelSpec { id: "convert-queue", title: "Convert Queue", icon: "icons/list-video.svg", hint: "Files waiting to be converted or compressed", side: DockSide::Bottom, sketch: PanelSketch::Queue },
+    PanelSpec { id: crate::convert::PANEL_ID, title: "Convert Queue", icon: "icons/list-video.svg", hint: "Conversions waiting, running and done, one at a time", side: DockSide::Bottom, sketch: PanelSketch::Built },
     PanelSpec { id: "log", title: "Log", icon: "icons/scroll-text.svg", hint: "What the app did, newest first", side: DockSide::Bottom, sketch: PanelSketch::Lines },
 ];
 

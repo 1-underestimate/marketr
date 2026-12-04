@@ -284,6 +284,7 @@ impl Shell {
             PaneKind::Assets => self.asset_view(section, id),
             PaneKind::PostEditor => Some(self.render_post_draft(section, id, cx)),
             PaneKind::Calendar => Some(self.render_calendar(section, id, cx)),
+            PaneKind::Converter => Some(self.render_converter(section, id, cx)),
             // A video, a sound or a PDF plays in the pane.
             PaneKind::Preview => self.media_view(section, id, cx),
             PaneKind::Clips => self.clips_view(section, id),

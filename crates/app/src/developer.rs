@@ -77,6 +77,13 @@ fn extensions() -> Vec<String> {
     }
 }
 
+/// Looks one program up on this process's `PATH`, as `find_all` does a
+/// tool. Touches the disk: call it off the UI thread. Nothing is started.
+pub fn find_program(program: &str) -> Option<PathBuf> {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    find_in(program, &path, &extensions())
+}
+
 /// Looks every tool up on this process's `PATH`. Touches the disk, so it
 /// runs on the background executor. Nothing is started.
 pub fn find_all() -> Found {
