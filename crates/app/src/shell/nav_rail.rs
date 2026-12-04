@@ -45,12 +45,13 @@ impl Shell {
             .on_click(cx.listener(|this, _, _, cx| this.toggle_nav(cx)));
 
         // The list gives way first when the window is short, so the guide
-        // at the bottom always shows.
+        // at the bottom always shows; what does not fit scrolls.
         let mut list = v_flex()
+            .id("nav-list")
             .w_full()
             .flex_1()
             .min_h_0()
-            .overflow_hidden()
+            .overflow_y_scroll()
             .items_start()
             .gap(px(ui::NAV_ENTRY_GAP));
         for entry in NavEntry::listed(self.rail_views) {
