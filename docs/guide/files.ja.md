@@ -15,7 +15,7 @@
 
 ## 開いたフォルダの中
 
-フォルダの形は自由です。アプリが決まった名前で使うのは、`clips/`、`boards/`、`posts/` の 3 つだけです。
+フォルダの形は自由です。アプリが決まった名前で使うのは、`clips/`、`boards/`、`posts/`、`exports/review/` だけです。
 
 ```
 あなたのフォルダ/
@@ -25,6 +25,8 @@
 │   ├─ storyboard.json            絵コンテの板（boards/*.json の 1 つ 1 つが板）
 │   └─ storyboard.md              板の横のテキスト欄（板と同じ名前）
 ├─ posts/                         投稿の下書き。1 つの投稿が 1 ファイル
+│   └─ Launch teaser.md
+├─ exports/review/                人に見てもらうために書き出した投稿（Ask for review）
 │   └─ Launch teaser.md
 ├─ notes/                         メモは、どのフォルダに置いてもよい
 │   ├─ Hooks.md
@@ -113,15 +115,32 @@ title: Launch teaser
 status: draft
 date: 2026-12-05
 platforms: [x, instagram]
+campaign: Winter sale
+assets: [media/teaser.png, media/clip.mp4]
+from: clips/2026-12-01 A hook is decided in the first 3 seconds.md
 ---
 どの媒体も、ここから始める元の文。
 
 ## X
 X 用の、短い版。 #launch
+
+### Reply
+リンクは最初のリプライに: https://example.com/sale
+
+## Instagram
+### Reply
+リンクはプロフィールから。
+
+## Review
+良いと思います。X の文を少し短く。
 ```
 
-- `status` は `idea`、`draft`、`ready`、`posted` のどれか。`date` は出す日（`YYYY-MM-DD`）。`platforms` は出す媒体。
-- 最初の媒体の見出し（`## X`、`## Instagram` など）までが元の文で、見出しの下がその媒体の版です。版の無い媒体は、元の文を使います。
+- `status` は `idea`、`draft`、`review`（誰かの OK 待ち）、`ready`、`scheduled`（あとで出すサービスに渡した）、`posted` のどれか。`date` は出す日（`YYYY-MM-DD`）。`platforms` は出す媒体。
+- 無くてもよいもの: `campaign`（まとめて出す投稿が共有する名前）、`assets`（投稿に添えるフォルダのファイル。フォルダの中のパスで、コピーはせず場所を指すだけ）、`from`（投稿の元にしたメモやクリップ）。値があるときだけ書かれます。
+- 最初の媒体の見出し（`## X`、`## Instagram` など）か `## Review` までが元の文で、媒体の見出しの下がその媒体の版です。版の無い媒体は、元の文を使います。
+- 媒体の見出しの下の `### Reply` から、その媒体での最初のリプライです（次の `##` の見出しまで）。リプライだけの媒体（上の Instagram）は、元の文を投稿します。
+- `## Review` は、見た人のメモです。アプリは読み取り専用で見せ、書き換えません。
+- Ask for review は `exports/review/<投稿の名前>.md` を書きます: 題、日付、キャンペーン、媒体ごとの最終の文と文字数、リプライ、ファイルの名前、空の `## Review`。名前が使われていれば番号を足し（`Launch teaser 2.md`）、そこにあるファイルを上書きしません。
 - ファイル名は、最初に付けた題から決まります（`Launch teaser.md`。重なれば `Launch teaser 2.md`）。あとで題を変えても、ファイル名は変わりません。
 - アプリは、変わった行だけを書き換えます。知らないキー、ほかの見出し、あなたが書き足した文は、そのまま残ります。
 - `type: post` でないファイルは投稿として扱わず、書き換えません。

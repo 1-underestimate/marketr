@@ -103,7 +103,7 @@ marketr/
 | `clips.rs` | クリップ: URL の掃除、Markdown への書き出しと読み戻し、上書きしない保存 |
 | `extract.rs`、`extract/` | ページの抜き出し: ページのスクリプトが返す JSON を寛容に読み、クリップと同じエスケープと URL の掃除で Markdown（本文、リンク、表、選んだ項目）にする。1MB で切る。`extract:` 付きのクリップとして保存 |
 | `boards.rs`、`boards/` | 板: 項目、当たり判定、取り消しの履歴、JSON の形式 |
-| `posts.rs`、`posts/` | 投稿（`posts/` の Markdown）: 元の文と媒体ごとの版、変わった所だけを書き戻す、媒体ごとの文字数の数え方 |
+| `posts.rs`、`posts/` | 投稿（`posts/` の Markdown）: 元の文と媒体ごとの版、最初のリプライ、キャンペーン・添えるファイル・元にしたもの、変わった所だけを書き戻す、媒体ごとの文字数の数え方。`links.rs`（リンクの共有の印、キャンペーンのタグ）、`compose.rs`（各媒体の公式の投稿画面。1 つの表）、`checks.rs`（出す前に見ること）、`review.rs`（Ask for review が `exports/review/` に書くファイル） |
 
 ここにあるものは、ファイルの形式そのものです。形式については [フォルダとファイル](guide/files.ja.md) を読んでください。
 
@@ -127,6 +127,7 @@ marketr/
 | `extract_io.rs` | 抜き出したものをクリップのメモとして保存することと、ステータスバーと Log の文言 |
 | `asset_library.rs`、`thumbnail.rs` | 素材の一覧・検索・並び、サムネイルの縮小と置き場。画像を展開するときの上限（板の画像もここを通る） |
 | `post_plan.rs` | 投稿の下書きとカレンダーが見せるもの: 媒体の表、検索、日付と数の読み方、カレンダーの 1 日に入る数 |
+| `post_flow.rs` | 投稿を出すまで: フォルダのキャンペーンとその絞り込み、共有の印と「出す前に見ること」の文、投稿画面を開いたあとのステータスバーの文、出す前に確認するかどうか |
 | `social.rs`、`viewer.rs` | SNS のサイトの表、ファイルの種類の判定 |
 | `fuzzy.rs`、`graph_layout.rs`、`applog.rs` | あいまい一致、グラフの配置、ログ |
 
@@ -143,7 +144,7 @@ marketr/
 | `browser.rs`、`social.rs` | ブラウザと SNS の列（`web-pane` を使う側） |
 | `board/`、`storyboard.rs` | 描く板と、Storyboard のタブ |
 | `clips.rs`、`asset_library.rs` | Clips と Asset Library のビュー |
-| `post_draft.rs`、`post_doc.rs`、`calendar.rs` | Post Draft（一覧と、開いている 1 つの投稿）と Content Calendar |
+| `post_draft.rs`、`post_doc.rs`、`post_doc/flow.rs`、`calendar.rs` | Post Draft（一覧と、開いている 1 つの投稿。出すまでの部分: キャンペーン、ファイル、リプライ、リンク、チェック、手で出す行、レビュー、Plan again）と Content Calendar |
 | `saving.rs` | 並びの保存 |
 
 ## `web-pane`: 埋め込みブラウザ

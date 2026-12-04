@@ -103,7 +103,7 @@ Outside crates are kept few. The main ones: `gpui-kit` for drawing, `notify` for
 | `clips.rs` | Clips: cleaning the address, writing to Markdown and reading back, saving without replacing |
 | `extract.rs`, `extract/` | Page extracts: reading the page script's JSON leniently and writing it as Markdown (the article, links, tables, picked items) with the clips' escaping and address cleaning, cut at 1 MB; saved as a clip with `extract:` |
 | `boards.rs`, `boards/` | Boards: items, hit testing, the undo history, the JSON format |
-| `posts.rs`, `posts/` | Posts (Markdown in `posts/`): the base text and a version per platform, writing back only what changed, how each platform counts characters |
+| `posts.rs`, `posts/` | Posts (Markdown in `posts/`): the base text and a version per platform, the first replies, campaign, files and source, writing back only what changed, how each platform counts characters. `links.rs` (share marks in links, campaign tags), `compose.rs` (each platform's own page for writing a post, in one table), `checks.rs` (what to look at before a post goes out), `review.rs` (the file Ask for review writes to `exports/review/`) |
 
 What lives here is the file formats themselves. For the formats, read [Folders and files](guide/files.md).
 
@@ -127,6 +127,7 @@ What lives here is the file formats themselves. For the formats, read [Folders a
 | `extract_io.rs` | Saving a page extract as a clip note, and what the status bar and the Log say about it |
 | `asset_library.rs`, `thumbnail.rs` | Listing, searching and sorting assets; shrinking thumbnails and holding them. The limits for decoding a picture (a board's images go through here too) |
 | `post_plan.rs` | What Post Draft and Content Calendar show: the table of platforms, search, how a day and a count read, how many posts fit in a day of the calendar |
+| `post_flow.rs` | A post's way out: the folder's campaigns and the campaign filter, the sentences for share marks and findings, what the status bar says after a platform's page opens, when a post asks first before it goes out |
 | `social.rs`, `viewer.rs` | The table of social sites, telling kinds of file apart |
 | `fuzzy.rs`, `graph_layout.rs`, `applog.rs` | Fuzzy matching, laying out the graph, the log |
 
@@ -143,7 +144,7 @@ What lives here is the file formats themselves. For the formats, read [Folders a
 | `browser.rs`, `social.rs` | The browser and the social columns (the side that uses `web-pane`) |
 | `board/`, `storyboard.rs` | The board you draw on, and the Storyboard tab |
 | `clips.rs`, `asset_library.rs` | The Clips and Asset Library views |
-| `post_draft.rs`, `post_doc.rs`, `calendar.rs` | Post Draft (the list, and the one post that is open) and Content Calendar |
+| `post_draft.rs`, `post_doc.rs`, `post_doc/flow.rs`, `calendar.rs` | Post Draft (the list, and the one post that is open, with its way out: campaign, files, replies, links, checks, the rows that take it out by hand, review, Plan again) and Content Calendar |
 | `saving.rs` | Saving the layout |
 
 ## `web-pane`: the embedded browser

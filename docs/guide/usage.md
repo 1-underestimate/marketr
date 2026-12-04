@@ -253,7 +253,7 @@ A board to draw on, and a text area beside it. The board is the app's own: no We
 
 A post is a Markdown file in `posts/` in your folder. You write it once, fit it to each platform and choose the day it goes out.
 
-**The app does not post, schedule or notify.** Copy puts the text on the clipboard; you paste it into each service and post it yourself.
+**The app does not post, schedule or notify by itself.** It gets everything ready; you press Post. Copy puts the text on the clipboard, and Open shows the platform's own page for writing a post (with the text already in it where the platform allows); you read it there and press the platform's Post button yourself. The app never types into or clicks on a page.
 
 ### Post Draft
 
@@ -262,13 +262,27 @@ The list of posts and a search on the left, the chosen post on the right (a narr
 | To | Do |
 |---|---|
 | Start a draft | New draft. No file is made until you type a title or some text |
-| Change the status | The four buttons: idea / draft / ready / posted |
+| Change the status | The buttons: idea / draft / review / ready / posted (scheduled shows only on a post that has it) |
 | Choose the day | The date field (`×` removes the date) |
+| Group posts | The campaign field beside the date. The `⌄` next to it lists the campaigns already used in the folder. The list of posts and the calendar can show one campaign (the tag button above them) |
 | Choose platforms | The switches for Instagram, X, TikTok, Threads and YouTube. A tab appears for each platform you turn on |
 | Write a version for one platform | "Write a version for …" on that platform's tab. A platform without a version uses the base text as it is |
 | Go back to the base text | "Use the base text" |
+| Write the first reply | On a platform's tab, open "Reply" under the text. It has its own count. For a link you want under the post rather than in it |
+| Add pictures and videos | Files → Add... lists the folder's pictures, videos, sounds and PDFs; click one to add it (click again to take it out). The `×` on a file takes it out of the post. Files are referred to, never copied. A file that is no longer in the folder shows in the warning colour |
+| Take the share marks out of a link | When a link carries a mark a share button added (`igshid`, `si`, `fbclid` and the like), a line under the text says so; Clean takes those marks out and leaves the rest of the address. Ctrl+Z brings them back |
+| Tag links for a campaign | On a platform's tab of a post with a campaign: Add UTM shows each link before and after (`utm_source=<platform>&utm_medium=social&utm_campaign=<campaign>`); "Add the tags" applies it to that platform's text and reply only. A link that already has a `utm_` tag is left alone |
+| See what to look at first | "Before it goes out" lists it: over the limit, no day, a file not in the folder, a link with share marks, a link with a password, a key or a token, the same text posted on the same platform in the last 30 days. It informs; it never stops you. Setting the status to Ready says how many there are |
+| Post on one platform by hand | The row on that platform's tab: Copy text → Open X (the platform's page for a new post, in its SNS column when the section has one, else in a Browser tab) → Copy reply → Show files (the folder, with the first file selected) → Mark as posted |
+| Open every platform at once | Open all: each chosen platform's page in a Browser tab of its own, the first platform's text on the clipboard. Pressing Post on each is your step |
+| Ask someone to look at it | Ask for review: the status becomes review and the post is written out to `exports/review/<post name>.md` (a number is added if the name is taken; nothing is overwritten), with an empty `## Review` section for their notes. Approve makes it ready. Notes under `## Review` in the post itself show read-only |
+| Post it again later | On a posted post, Plan again...: choose a day and "Make the draft". A new draft with the same texts, replies, files and campaign; `from:` points to the old post |
 | Take the text out | Copy (the text of the tab you are looking at goes to the clipboard) |
 | Mark it as done | Mark as posted (the status becomes posted, and the date becomes today if there was none) |
+
+X, Threads and Bluesky take the text in the address of their page; Instagram, TikTok and YouTube do not (Instagram opens its home page, TikTok and YouTube their upload pages), so paste the text there. A text too long for an address, or one with a link that carries a password, a key or a token, is not put in the address: the page opens empty and the text goes on the clipboard instead.
+
+**Settings → Posts → "Posts need approval before they go out"** (off by default): when it is on, Open all and Mark as posted ask first unless the post is Ready.
 
 Under the text you see the count against the limit (as `397 / 280`) and the number of hashtags. Past the limit the colour changes and the tab gets a dot. Nothing is cut and nothing stops you.
 
@@ -286,7 +300,8 @@ Changes are saved by themselves after half a second. Only the lines that changed
 
 A month (weeks start on Monday). Previous / Today / Next move through the months.
 
-- Each day shows its posts as chips (title, the colour of the status, marks of the platforms). The colours: idea grey, draft yellow, ready blue, posted green.
+- Each day shows its posts as chips (title, the colour of the status, marks of the platforms). The colours: idea grey, draft yellow, review purple, ready cyan, scheduled blue, posted green.
+- The tag button beside the month shows the posts of one campaign (it appears once a post has a campaign).
 - Click a chip and the post opens in Post Draft.
 - Click an empty part of a day and a new draft for that date is started.
 - Drag a chip to another day and the day changes (only the `date` line of the file is rewritten).

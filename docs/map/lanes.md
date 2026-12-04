@@ -4,9 +4,9 @@
 
 ## 1. いまの枝（2026-12-04 11:30 時点）
 
-本線は v0.3.47-beta（v0.3.47 は `extract` の画面の確かめの記録だけ）。作業用の複製は `.worktrees/<名前>/`、ブランチは `lane/<名前>`、指示書は `briefs/<名前>.md`。
+本線は v0.3.48-beta（v0.3.48 で `post-flow` を取り込んだ。v0.3.47 は `extract` の画面の確かめの記録だけ）。作業用の複製は `.worktrees/<名前>/`、ブランチは `lane/<名前>`、指示書は `briefs/<名前>.md`。
 
-**いま止まっている所: 実装が終わって保存した枝が 3 本（`convert`、`post-flow`、`publish`）、取り込みを待っている（`extract` は v0.3.46-beta で取り込んだ）。** 続きは 2 節の順番で、1 本ずつ取り込む。3 本とも push 済みなので、複製が無くても `origin/lane/<名前>` から取り込める。作業役の報告は [`reports/`](reports/) に写してある（複製の `.lane/report.md` と同じもの）。
+**いま止まっている所: 実装が終わって保存した枝が 2 本（`convert`、`publish`）、取り込みを待っている（`extract` は v0.3.46-beta、`post-flow` は v0.3.48-beta で取り込んだ）。** 続きは 2 節の順番で、1 本ずつ取り込む。2 本とも push 済みなので、複製が無くても `origin/lane/<名前>` から取り込める。作業役の報告は [`reports/`](reports/) に写してある（複製の `.lane/report.md` と同じもの）。
 
 | 枝 | 中身 | 作り手 | 状態 |
 |---|---|---|---|
@@ -18,7 +18,7 @@
 | `convert` | Convert / Compress（ffmpeg。Flect の大きさと画質の決まり、個人情報のメタデータを落とす、アプリが落ちても ffmpeg を残さない） | Claude Opus | **保存済み、取り込み待ち**（`lane/convert` `de949c6`、v0.3.30 から切った。5,400 行） |
 | `extract` | 開いているページから、本文・リンク・表・似た並びを抜き出してメモにする | Claude Opus | 取り込み済み（2026-12-04、v0.3.46-beta。別の複製 `integrate/extract` でマージした。ぶつかった所は無し。ブランチ `lane/extract` は残す） |
 | `devtools` | 枝を回すスクリプト（`tools/lane/`、`tools/dev/`）、`post.ps1` の追加 | Claude Opus | 取り込み済み（2026-12-04、v0.3.42-beta。`rust-toolchain.toml` は外した: 持ち主の判断待ち。複製は消してよい） |
-| `post-flow` | 投稿の流れ: キャンペーン、添えるファイル、最初のリプライ、リンクの印の掃除と UTM、出す前のチェック、レビュー、もう一度計画 | Claude Opus | **保存済み、取り込み待ち**（`lane/post-flow` `080d8a4`、v0.3.37 から切った。作業役が画面で見ていない: Open all、承認の確認、SNS の列で開く経路。報告は末尾が欠けている） |
+| `post-flow` | 投稿の流れ: キャンペーン、添えるファイル、最初のリプライ、リンクの印の掃除と UTM、出す前のチェック、レビュー、もう一度計画 | Claude Opus | 取り込み済み（2026-12-04、v0.3.48-beta。別の複製 `integrate-post-flow`（ブランチ `lane/integrate-post-flow`）でマージ。ぶつかった所は無し。直したのは 1 つ: 秘密を持つリンクのある文は投稿画面のアドレスに入れない。作業役が見ていなかった Open all、承認の確認、SNS の列で開く経路は画面で見た。ブランチ `lane/post-flow` は残す） |
 | `publish` | Postiz へ渡して、いますぐ・決めた時刻に出す | Claude Opus | **保存済み、取り込み待ち**（`lane/publish` `04b8e09`、v0.3.37 から切った。**本物の Postiz では確かめていない**。報告は末尾が欠けている） |
 | `docs` | 使う人向けのガイド（`docs/guide/`）、構造（`docs/architecture.md`）、`CONTRIBUTING.md`、README の冒頭（指示書は無い。持ち主がその場で頼んだ） | Claude Fable | 取り込み済み（2026-12-03、v0.3.38-beta） |
 | `site` | ウェブサイトのランディング（写真）、裂け目、めくれる板。`site/` だけを触る（指示書は無い。持ち主がその場で頼んだ） | Claude Fable | 取り込み済み（2026-12-03、v0.3.35-beta。動きは持ち主にまだ見てもらっていない。直しが続くので複製は残す） |
@@ -39,17 +39,27 @@
 
 `board2` は v0.3.39-beta で取り込んだ（その前に、別のセッションが `docs` を v0.3.38-beta で入れていた）。ぶつかったのは `crates/app/Cargo.toml`（本線の `image` と `jiff`、枝の `tiny-skia-path`）と `ui.rs` の定数のかたまりだけで、どちらも両方を残した（板の定数は Storyboard の定数のすぐ後）。`Cargo.lock` は辺が 1 本増えただけ。残りの枝は、`board2` の変更にも会う: `ui.rs` に `BOARD_` のかたまり（`BOARD_IMAGE_MAX_SIDE` を含む）、`crates/app/Cargo.toml` に `tiny-skia-path`、`thumbnail.rs` に `decode_whole`（画像を丸ごと展開するときは、これか `decode` を通す。GPUI の `ImageAssetLoader` は大きさを確かめずに展開する）、登録簿のキーはどこでも効くので、ビューの中のキーに同じキーを使わない（板の中のキーはテストが登録簿と比べる）。
 
-取り込み済み: `fix1`、`clips`、`assets`、`posts`、`board2`、`devtools`、`extract`（と、別のセッションの `site`、`docs`）。
+取り込み済み: `fix1`、`clips`、`assets`、`posts`、`board2`、`devtools`、`extract`、`post-flow`（と、別のセッションの `site`、`docs`）。
 
 `extract` は v0.3.46-beta で取り込んだ（2026-12-04）。v0.3.34 から切った枝だったが、文字の上でも意味の上でもぶつからなかった（ビルド、テスト、画面で確かめた。記録は `memory/decisions.md`）。残りの枝は、`extract` の変更にも会う: `crates/app-core/src/clips.rs` の `head_markdown` と `save_in_clips`（クリップのメモの頭と、上書きしない保存を、抜き出しと共用にした）と、`escape`・`clean_text`・`one_line`・`is_web_url` が `pub(crate)` になったこと、`commands.rs` の `Command::Extract(kind)` と Browser メニューの 4 行（Clip Page のすぐ後）、`ui.rs` の `EXTRACT_` のかたまり（Clips の定数のすぐ後）、`crates/web-pane` の `extract` と `BrowserView` の `extract`・`cancel_pick`・`CancelPick`（Browser の範囲の `escape`）、`crates/web-pane/Cargo.toml` の `serde_json` の `raw_value`。
 
-**残りの順番（2026-12-04）: `convert` → `post-flow` → `publish`。**（`devtools` は v0.3.42-beta で取り込んだ。ぶつかった所は無かった。Rust を触らないので、ビルドは要らなかった。） それぞれで気を付けること:
+`post-flow` は v0.3.48-beta で取り込んだ（2026-12-04）。v0.3.37 から切った枝だったが、文字の上でもビルドとテストでもぶつからなかった。取り込みで 1 つ直した（秘密を持つリンクのある文は、投稿画面のアドレスに入れない。`posts/compose.rs` の `ComposeLink::secret`、`PostEvent::Open` の `secret`、`PostEvent::OpenAll` の `held`）。記録は `memory/decisions.md`。
+
+**残りの順番（2026-12-04）: `convert` と `publish`（どちらが先でもよい）。**（`devtools` は v0.3.42-beta で取り込んだ。ぶつかった所は無かった。Rust を触らないので、ビルドは要らなかった。） それぞれで気を付けること:
 
 1. **`convert`**: いちばん古い所（v0.3.30）から切ってあるので、上の段落に書いた変更の全部に会う。`crates/app/Cargo.toml` に `windows-sys` が足されている（持ち主は了承済み）。`THIRD_PARTY_NOTICES.md` が新しく入る（Flect の決まりを写した出どころ）。ffmpeg はユーザーが自分で入れたものを呼ぶ（同梱しない）。
 2. （`extract` は v0.3.46-beta で取り込み済み。）
 3. （`devtools` は取り込み済み。）
-4. **`post-flow`**: `publish` と同じファイルを触るので、必ず先に。`app-core/src/posts.rs` に状態 `review` と `scheduled`、`campaign` / `assets` / `from`、`### Reply`、`## Review`。設定に「Posts need approval before they go out」。取り込みの画面確認では、作業役が見ていない 3 つ（Open all、承認の確認ダイアログ、SNS の列で開く経路）を見る。
-5. **`publish`**: `post-flow` のあと。重なる所: `posts.rs` の `Scheduled`（両方が足した。1 つにする）、`shell/post_doc.rs`、`shell/posts.rs`、`shell/calendar.rs`、`shell/settings.rs`、`shell/mod.rs`、`ui.rs`。`windows-sys` は `convert` の分と機能（features）の和を取る。`overlays.rs` に `confirm_with`、`open_form`、`close_form` が増える。キーは Windows の資格情報にだけ置く: 差分に、キーをファイル・ログ・エラー文へ書く経路が無いことを確かめる。**本物の Postiz では誰も確かめていない**ので、README には「まだ本物で確かめていない」と書き、持ち主に最初の手順（接続のテスト → 遠い日時に 1 チャンネルだけ予約 → Refresh → Unschedule → そのあと Post now）を渡す。
+4. （`post-flow` は v0.3.48-beta で取り込み済み。）
+5. **`publish`**: v0.3.37 から切った枝で、`post-flow` が入った本線に会う。重なる所と、`post-flow` が入れたもの:
+   - `crates/app-core/src/posts.rs`: `PostStatus` に `Review` と `Scheduled` が入っている（`ALL` は 6 つ、表示の順は idea、draft、review、ready、scheduled、posted）。`publish` も `Scheduled` を足しているので、**1 つにする**（`id` は `"scheduled"`、`label` は `"Scheduled"`）。`Post` に `campaign`、`assets`、`from`、`replies`、`review` の欄、`Key` に `Campaign`・`Assets`・`From`（新しいファイルが書く順は title、status、date、platforms、campaign、assets、from）。`publish` が frontmatter に `scheduled:` と `postiz:` を足すなら、`Key::ALL` の最後に足し、`same` と `line` の腕も足す。`normalized` は `pub(crate)`。本文は `section_platforms` と `section_block` で書く（版とリプライ）。`## Review` は読むだけ。
+   - `posts/tests.rs`: `a_status_or_date_this_version_can_not_read_is_kept_until_set` の知らない状態は `scheduled` から `queued` に変えてある（`scheduled` は知っている状態になったので）。`publish` が同じテストを触っていれば合わせる。`Post { .. }` を全部の欄で書くテストは `..Post::default()` が要る。
+   - `shell/post_doc.rs`: `PostEvent` に `Note`、`Failed`、`Open { platform, url, copy, secret }`、`OpenAll { pages, copy, held }`、`Planned` が増えた。`PostDoc` に欄 `way`（`post_doc/flow.rs` の `Way`）、`open`/`new_draft` に引数 `shared: Shared`。媒体のタブの下のボタンは `flow.rs` の `render_hand_row`（Copy text → Open X → Copy reply → Show files → Mark as posted）、投稿全体の行は `render_post_row`（Open all、Ask for review / Approve、Plan again...）。`publish` の `Post now` と `Schedule...` は `render_post_row` に足すのが自然。`render_statuses` は `Scheduled` をその状態の投稿でだけ出す。`Mark as posted` は `mark_posted_button` を通る（承認の設定で確認が出る）。
+   - `shell/posts.rs`: `Posts` は `Posts::new(need_approval)` で作る（`Default` のままではない）。欄 `need_approval` と `facts`（`Rc<PostFacts>`）、`refresh_post_facts`、`set_posts_need_approval`、`post_clipboard`（`--fresh` では書かない）、`campaign_filter`。`status_colour` は `status_colour_in`（テーマを受ける）に分けた。`Scheduled` の色は `theme.blue`、`Review` は `theme.magenta`。
+   - `shell/settings.rs`: 「Posts」のかたまりに「Posts need approval before they go out」の 1 行。`publish` の Postiz の設定は同じかたまりに足してよい。`persist.rs` の `posts_need_approval` が型 C の手本。
+   - `shell/mod.rs`: `posts::Posts::new(posts_need_approval)`（2 行）。`shell/calendar.rs`: 月の横にキャンペーンの絞り込み（`by_day` と `undated` は反復子を受ける）。`ui.rs`: `POST_` の「Post flow」のかたまり（`POST_CAMPAIGN_WIDTH` から `POST_ROW_GAP` まで、`CALENDAR_DOT` のすぐ後）。
+   - 決まり: 投稿画面のアドレスに入れる文は、秘密を持つリンクがあれば入れない（`compose_link`）。Postiz に渡す文も、同じ `links::find_links(..).secret` で確かめ、確認の画面で知らせるとよい。
+   - そのほか（前からのもの）: `windows-sys` は `convert` の分と機能（features）の和を取る。`overlays.rs` に `confirm_with`、`open_form`、`close_form` が増える。キーは Windows の資格情報にだけ置く: 差分に、キーをファイル・ログ・エラー文へ書く経路が無いことを確かめる。**本物の Postiz では誰も確かめていない**ので、README には「まだ本物で確かめていない」と書き、持ち主に最初の手順（接続のテスト → 遠い日時に 1 チャンネルだけ予約 → Refresh → Unschedule → そのあと Post now）を渡す。
 
 **試しのマージの結果**（2026-12-04、v0.3.42 の本線に対して `git merge-tree` で見ただけ。ビルドはしていない）:
 

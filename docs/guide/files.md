@@ -15,7 +15,7 @@ What is saved, where, and in what form. In Marktr the files on disk are the trut
 
 ## Inside the folder you open
 
-The folder can have any shape. The app uses only three names of its own: `clips/`, `boards/` and `posts/`.
+The folder can have any shape. The app uses only these names of its own: `clips/`, `boards/`, `posts/` and `exports/review/`.
 
 ```
 your folder/
@@ -25,6 +25,8 @@ your folder/
 │   ├─ storyboard.json            a board (every boards/*.json is a board)
 │   └─ storyboard.md              the text area beside it (same name as the board)
 ├─ posts/                         drafts of posts, one post per file
+│   └─ Launch teaser.md
+├─ exports/review/                a post written out for someone to review (Ask for review)
 │   └─ Launch teaser.md
 ├─ notes/                         notes can live in any folder
 │   ├─ Hooks.md
@@ -113,15 +115,32 @@ title: Launch teaser
 status: draft
 date: 2026-12-05
 platforms: [x, instagram]
+campaign: Winter sale
+assets: [media/teaser.png, media/clip.mp4]
+from: clips/2026-12-01 A hook is decided in the first 3 seconds.md
 ---
 The text every platform starts from.
 
 ## X
 A shorter version for X. #launch
+
+### Reply
+The link, in the first reply: https://example.com/sale
+
+## Instagram
+### Reply
+Link in bio.
+
+## Review
+Looks good. Shorten the X text a little.
 ```
 
-- `status` is one of `idea`, `draft`, `ready`, `posted`. `date` is the day it goes out (`YYYY-MM-DD`). `platforms` lists where.
-- Everything before the first platform heading (`## X`, `## Instagram` and so on) is the base text; what is under a heading is that platform's own version. A platform without a version uses the base text.
+- `status` is one of `idea`, `draft`, `review` (waiting for someone's yes), `ready`, `scheduled` (handed to a service that sends it later), `posted`. `date` is the day it goes out (`YYYY-MM-DD`). `platforms` lists where.
+- Optional: `campaign` (a name the posts that belong together share), `assets` (files of the folder that go with the post, as paths inside the folder; they are referred to, never copied), `from` (the note or clip the post was made from). Each is written only when it has a value.
+- Everything before the first platform heading (`## X`, `## Instagram` and so on) or `## Review` is the base text; what is under a platform heading is that platform's own version. A platform without a version uses the base text.
+- Under a platform heading, `### Reply` starts the first reply on that platform; it runs to the next `##` heading. A platform section with only a reply (as Instagram above) posts the base text.
+- `## Review` holds a reviewer's notes. The app shows them read-only and never rewrites them.
+- Ask for review writes `exports/review/<post name>.md`: the title, the day, the campaign, each platform's final text with its count, the replies, the file names, and an empty `## Review`. A taken name gets a number (`Launch teaser 2.md`); no file there is overwritten.
 - The file is named after the title it was first given (`Launch teaser.md`, or `Launch teaser 2.md` if that is taken). Changing the title later does not rename the file.
 - The app rewrites only the lines that changed. Keys it does not know, other headings and whatever else you wrote stay where they are.
 - A file whose `type` is not `post` is not treated as a post and is not rewritten.
