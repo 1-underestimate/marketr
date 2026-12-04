@@ -162,6 +162,16 @@ pub fn opened_note(opened: &[&str], copied: Option<&str>) -> String {
     }
 }
 
+/// What the status bar says when texts stayed out of their pages' address
+/// because a link in them carries a secret.
+pub fn secret_note(platforms: &[&str]) -> String {
+    let names: Vec<&str> = platforms.iter().map(|id| platform_name(id)).collect();
+    format!(
+        "A link in the {} text carries a password, a key or a token, so the page opened without the text.",
+        names.join(", ")
+    )
+}
+
 /// Whether going out by hand asks first: the setting is on and the post
 /// has no yes (it is not ready).
 pub fn asks_first(need_approval: bool, status: PostStatus) -> bool {
@@ -284,6 +294,10 @@ mod tests {
             "Opened X, Threads, Instagram. The X text is on the clipboard. Pressing Post on each is your step."
         );
         assert!(opened_note(&[], None).starts_with("Nothing to open"));
+        assert_eq!(
+            secret_note(&["x", "threads"]),
+            "A link in the X, Threads text carries a password, a key or a token, so the page opened without the text."
+        );
         assert!(asks_first(true, PostStatus::Draft));
         assert!(asks_first(true, PostStatus::Review));
         assert!(!asks_first(true, PostStatus::Ready));

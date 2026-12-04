@@ -84,18 +84,22 @@ pub(super) enum PostEvent {
     /// Something could not be done; the post itself is unharmed.
     Failed(String),
     /// Open a platform's page for writing a post, in its SNS column or a
-    /// Browser tab; `copy` goes on the clipboard (the text did not fit in
-    /// the address).
+    /// Browser tab; `copy` goes on the clipboard (the text did not go in
+    /// the address: too long, or `secret`, a link in it carries a
+    /// password, a key or a token).
     Open {
         platform: &'static str,
         url: String,
         copy: Option<String>,
+        secret: bool,
     },
     /// Open each platform's page in a Browser tab of its own; the first
-    /// platform's text goes on the clipboard.
+    /// platform's text goes on the clipboard. `held`: the platforms whose
+    /// text stayed out of the address for a secret in a link.
     OpenAll {
         pages: Vec<(&'static str, String)>,
         copy: Option<(&'static str, String)>,
+        held: Vec<&'static str>,
     },
     /// A new draft of the post was made at this path (Plan again).
     Planned(String),

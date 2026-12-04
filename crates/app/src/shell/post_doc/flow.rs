@@ -879,6 +879,7 @@ impl PostDoc {
             platform,
             url: link.url,
             copy: link.text_on_clipboard.then_some(text),
+            secret: link.secret,
         });
     }
 
@@ -886,14 +887,21 @@ impl PostDoc {
     /// with the first platform's text on the clipboard.
     fn open_all(&mut self, cx: &mut Context<Self>) {
         let chosen: Vec<&'static str> = self.chosen().map(|site| site.id).collect();
+        let mut held = Vec::new();
         let pages: Vec<(&'static str, String)> = chosen
             .iter()
-            .filter_map(|id| Some((*id, compose::compose_link(id, self.post.text_for(id))?.url)))
+            .filter_map(|id| {
+                let link = compose::compose_link(id, self.post.text_for(id))?;
+                if link.secret {
+                    held.push(*id);
+                }
+                Some((*id, link.url))
+            })
             .collect();
         let copy = pages
             .first()
             .map(|(id, _)| (*id, self.post.text_for(id).to_string()));
-        cx.emit(PostEvent::OpenAll { pages, copy });
+        cx.emit(PostEvent::OpenAll { pages, copy, held });
     }
 
     /// Runs `go` now, or after a yes when posts need one and this one has

@@ -4,7 +4,7 @@
 //! The app only opens the page: the user reads the text there and presses
 //! the platform's own Post button. Nothing here goes to the network.
 
-use super::links::encode_component;
+use super::links::{encode_component, find_links};
 
 /// A platform's page for writing a post.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -80,15 +80,20 @@ pub struct ComposeLink {
     pub url: String,
     /// The text is in the address: the composer opens with it.
     pub prefilled: bool,
-    /// The platform takes a text in the address, but this one is too long
-    /// for it: the page opens empty and the text goes on the clipboard.
+    /// The platform takes a text in the address, but this one stays out of
+    /// it (too long, or see `secret`): the page opens empty and the text
+    /// goes on the clipboard.
     pub text_on_clipboard: bool,
+    /// A link of the text carries a user name and password, a key or a
+    /// token. An address reaches the platform as soon as the page opens,
+    /// before anyone presses Post, so such a text never goes in one.
+    pub secret: bool,
 }
 
 /// The page that opens `platform`'s composer for `text`: with the text in
-/// it where the platform allows and the address stays under
-/// [`MAX_URL_CHARS`]; else the page alone. `None` for a platform this
-/// version does not know.
+/// it where the platform allows, the address stays under
+/// [`MAX_URL_CHARS`] and no link of the text carries a secret; else the
+/// page alone. `None` for a platform this version does not know.
 pub fn compose_link(platform: &str, text: &str) -> Option<ComposeLink> {
     let composer = composer(platform)?;
     let text = text.trim();
@@ -98,6 +103,12 @@ pub fn compose_link(platform: &str, text: &str) -> Option<ComposeLink> {
     if text.is_empty() {
         return Some(page_only(composer, false));
     }
+    if find_links(text).iter().any(|link| link.secret) {
+        return Some(ComposeLink {
+            secret: true,
+            ..page_only(composer, true)
+        });
+    }
     let url = format!("{prefix}{}", encode_component(text));
     if url.chars().count() >= MAX_URL_CHARS {
         return Some(page_only(composer, true));
@@ -106,6 +117,7 @@ pub fn compose_link(platform: &str, text: &str) -> Option<ComposeLink> {
         url,
         prefilled: true,
         text_on_clipboard: false,
+        secret: false,
     })
 }
 
@@ -114,5 +126,6 @@ fn page_only(composer: &Composer, text_on_clipboard: bool) -> ComposeLink {
         url: composer.page.to_owned(),
         prefilled: false,
         text_on_clipboard,
+        secret: false,
     }
 }

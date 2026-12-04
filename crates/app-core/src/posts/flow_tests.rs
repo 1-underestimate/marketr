@@ -295,6 +295,14 @@ fn composer_pages_take_the_text_where_they_can() {
     assert!(!link.prefilled && link.text_on_clipboard);
     let fits = "a".repeat(MAX_URL_CHARS - "https://x.com/intent/post?text=".len() - 1);
     assert!(compose::compose_link("x", &fits).unwrap().prefilled);
+    // A link with a password, a key or a token keeps the text out of the
+    // address: the page opens on the platform's server before Post.
+    for text in ["see https://example.com/cb?access_token=abc", "https://user:pw@example.com/ ok"] {
+        let link = compose::compose_link("x", text).unwrap();
+        assert_eq!(link.url, "https://x.com/intent/post", "{text}");
+        assert!(!link.prefilled && link.text_on_clipboard && link.secret, "{text}");
+    }
+    assert!(!compose::compose_link("x", "https://example.com/?keyword=a").unwrap().secret);
     // An empty text opens the page; an unknown platform has none.
     assert!(!compose::compose_link("x", "  ").unwrap().prefilled);
     assert_eq!(compose::compose_link("myspace", "hi"), None);

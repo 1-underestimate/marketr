@@ -330,19 +330,22 @@ impl Shell {
                 self.log_error(text, cx);
                 overlays::notify_error(text.clone(), window, cx);
             }
-            PostEvent::Open { platform, url, copy } => {
+            PostEvent::Open { platform, url, copy, secret } => {
                 if !self.open_in_column(platform, url, cx) {
                     self.open_in_browser_tabs(vec![url.clone()], cx);
                 }
                 let copied = copy.as_ref().is_some_and(|text| self.post_clipboard(text, cx));
                 let mut text = post_flow::opened_note(&[*platform], None);
-                if copied {
+                if *secret {
+                    let clip = if copied { " It is on the clipboard." } else { "" };
+                    text = format!("{}{clip} {text}", post_flow::secret_note(&[*platform]));
+                } else if copied {
                     text = format!("The text is too long for the address: it is on the clipboard. {text}");
                 }
                 self.log_info(text.clone(), cx);
                 self.show_status(text, cx);
             }
-            PostEvent::OpenAll { pages, copy } => {
+            PostEvent::OpenAll { pages, copy, held } => {
                 let urls: Vec<String> = pages.iter().map(|(_, url)| url.clone()).collect();
                 let opened = self.open_in_browser_tabs(urls, cx);
                 let names: Vec<&str> = pages.iter().take(opened).map(|(platform, _)| *platform).collect();
@@ -350,7 +353,10 @@ impl Shell {
                     .as_ref()
                     .filter(|_| opened > 0)
                     .and_then(|(platform, text)| self.post_clipboard(text, cx).then_some(*platform));
-                let text = post_flow::opened_note(&names, copied);
+                let mut text = post_flow::opened_note(&names, copied);
+                if !held.is_empty() {
+                    text = format!("{} {text}", post_flow::secret_note(held));
+                }
                 self.log_info(text.clone(), cx);
                 self.show_status(text, cx);
                 if opened < pages.len() {
