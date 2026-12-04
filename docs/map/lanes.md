@@ -40,7 +40,7 @@
 
 | `search` | 1 つの箱で全部を探す（メモ、クリップ、投稿、板、ファイル名、コマンド、ガイド、開いているページ）。`Ctrl+K`。持ち主: 「Alt+Space で全体検索もできるようになってる？」 | `briefs/search.md` | 取り込み済み（次の版へ。別の複製 `integrate-search`（ブランチ `lane/integrate-search`）でマージ。ぶつかった所は無し。直したのは: 選んだ結果が検索のあとで動かされた・消されたときは何も開かずステータスバーに 1 文、2 つ目のキー（`Alt+Space`）を先に束ねてメニューに `Ctrl+K` を出す、箱を開いた瞬間に前回の結果を消す、全角・半角とかなの扱いのテスト、ビルドが通らなかったテストの `&'static str`。文書（`usage` / `shortcuts`、英日）、README、報告 `reports/search.md`。版はまだ上げていない） |
 | `fix2` | 打った・開いたものが失われないこと（A2 ペイン移動の中身、A3 保存できないメモの本文、A4 ごみ箱前の保存、A6 再読み込み中の入力、A8 読めない状態ファイル、A9/A10 遅いフォルダと起動フラグ、A13 右クリックの行） | `briefs/fix-2-data.md` | 取り込み済み（次の版へ。v0.3.59（`a52ce46`）から切った枝。別の複製 `integrate-fix2`（ブランチ `lane/integrate-fix2`）でマージ。ぶつかったのは `shell/notes.rs`（`reveal_line` の追加と `reload` の説明）と `shell/guide_view.rs`（`open_guide_page` と `move_guides`）で、どちらも両方を残した。直したのは特になし（他の枝と合わさってビルド・テストが通った）。文書（`usage` 英日、README）、報告 `reports/fix2.md`。**画面では誰も見ていない**（この回はメモリが足りず画面確認なし）。ブランチ `lane/fix2` は残す） |
-| `motion` | ファイルツリー、ドック、並べ替えたペインが滑って動く。持ち主: 「スムーズなアニメーションつけてほしい。ヌルって入っていく感じで」 | `briefs/motion.md` | 次に出す（`arrange` が入ったので出せる） |
+| `motion` | ファイルツリー、ドック、並べ替えたペインが滑って動く。持ち主: 「スムーズなアニメーションつけてほしい。ヌルって入っていく感じで」 | `briefs/motion.md` | 取り込み済み（v0.3.64-beta） |
 | `settings` | 設定を横長のポップアップ（分類と検索）に作り直す。Keys のページで全コマンドのキーを変えられる。持ち主: 「key bind も設定から変更できる？設定が質素なので pop up で横長に」 | `briefs/settings.md` | あとで出す（`extensions`、`post-clip`、`motion` が設定に行を足すので、その後に） |
 
 | `web-light` | 画面に出ていないページのメモリを絞る（WebView2 の低メモリの指定、休止の断られ方を調べる、数字を測る）。持ち主: 「edge browser を使ってるって出てるが、重くなるくね？」 | `briefs/web-light.md` | 取り込み済み（v0.3.63-beta） |
