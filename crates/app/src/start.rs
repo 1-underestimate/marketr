@@ -49,6 +49,11 @@ pub struct StartOptions {
     /// `--theme <light|dark>`: the orange theme this run shows; not saved
     /// by itself. The first one counts; other values are ignored.
     pub theme: Option<ThemeMode>,
+    /// `--extension <folder>`, repeatable: an unpacked extension folder the
+    /// browsing profile loads for this run only, switched on, with
+    /// Developer mode on. Nothing about it is saved; a `--fresh` run loads
+    /// these and no others.
+    pub extensions: Vec<String>,
 }
 
 impl StartOptions {
@@ -164,6 +169,16 @@ impl StartOptions {
                 if options.theme.is_none() {
                     options.theme = name.as_deref().and_then(ui::theme_mode_named);
                 }
+                continue;
+            }
+            let extension = if arg == "--extension" {
+                Some(args.next_if(|next| !next.starts_with("--")))
+            } else {
+                arg.strip_prefix("--extension=")
+                    .map(|path| Some(path.to_string()))
+            };
+            if let Some(path) = extension {
+                options.extensions.extend(path.filter(|path| !path.is_empty()));
                 continue;
             }
             let run = if arg == "--run" {
@@ -283,6 +298,16 @@ mod tests {
             options(&["--state-file", "2", "--section", "3"]).section,
             Some(2)
         );
+    }
+
+    #[test]
+    fn extension_folders_are_collected_in_order() {
+        assert!(options(&[]).extensions.is_empty());
+        let both = options(&["--extension", "C:/a b", "--fresh", "--extension=D:/c", "--extension", "--developer"]);
+        assert_eq!(both.extensions, vec!["C:/a b".to_string(), "D:/c".to_string()]);
+        // A flag after it is a flag, not a folder.
+        assert!(both.fresh && both.developer);
+        assert!(options(&["--extension="]).extensions.is_empty());
     }
 
     #[test]

@@ -845,6 +845,31 @@ pub const GUIDE_NOTE_GAP: f32 = 12.;
 /// Room left above a heading a link scrolled to.
 pub const GUIDE_REVEAL_MARGIN: f32 = 16.;
 
+// Extensions (Developer mode): the user's own unpacked extensions, listed in
+// a group of the Settings dialog, and the small window an extension's popup
+// or options page opens in.
+/// Characters of a folder's path a row shows; a longer one is cut in the
+/// middle (the drive and the folder's own name stay).
+pub const EXTENSION_PATH_CHARS: usize = 56;
+/// Padding inside a row of the list.
+pub const EXTENSION_ROW_PADDING: f32 = 10.;
+/// Space between the lines of a row and between the parts of a line.
+pub const EXTENSION_ROW_GAP: f32 = 4.;
+/// Space between the row buttons (Open, Options, Remove).
+pub const EXTENSION_BUTTON_GAP: f32 = 2.;
+/// Space between the buttons under the list.
+pub const EXTENSION_LIST_GAP: f32 = 8.;
+/// Corner radius of a row.
+pub const EXTENSION_ROW_RADIUS: f32 = 8.;
+/// What the Settings dialog takes above and below its content (title,
+/// padding, the space under it), so the content scrolls inside the window
+/// once the Extensions list makes it tall.
+pub const SETTINGS_CHROME_HEIGHT: f32 = 100.;
+/// The window of an extension's page: about a browser's popup, with room
+/// for an options page.
+pub const EXTENSION_PAGE_WIDTH: f32 = 440.;
+pub const EXTENSION_PAGE_HEIGHT: f32 = 640.;
+
 /// How panes and tabs move as they open and close: quick at first, then
 /// settling into place (a cubic ease-out). `t` and the result run 0 to 1.
 pub fn settle(t: f32) -> f32 {

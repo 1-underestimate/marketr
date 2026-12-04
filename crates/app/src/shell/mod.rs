@@ -27,6 +27,9 @@ mod clips;
 mod converter;
 mod developer;
 mod dock_view;
+#[cfg(windows)]
+mod extension_page;
+mod extensions;
 mod file_tree;
 mod graph_view;
 mod guide_view;
@@ -147,6 +150,9 @@ pub struct Shell {
     theme: ThemeMode,
     /// Where each external tool was found; `None` until they are looked up.
     tools: Option<crate::developer::Found>,
+    /// The user's extension folders (Developer mode) and what the browser
+    /// made of them; the folders and their switches are saved.
+    extensions: crate::extensions::Extensions,
     /// Size of the pane area, measured as it is painted; decides split
     /// directions and whether a pane is big enough to split.
     pane_area: (f32, f32),
@@ -217,6 +223,7 @@ impl Shell {
             social_runs,
             open_notes,
             open_pages,
+            extensions,
         } = layout;
         let nav = Nav::new(nav_expanded);
         let app_menu_bar = AppMenuBar::new(cx);
@@ -325,6 +332,7 @@ impl Shell {
             developer_mode,
             theme,
             tools: None,
+            extensions: crate::extensions::Extensions::new(extensions, Vec::new()),
             body_state: cx.new(|_| ResizableState::default()),
             app_menu_bar,
             file_tree,
@@ -349,6 +357,8 @@ impl Shell {
         if shell.developer_mode {
             shell.find_tools(cx);
         }
+        // Before any page opens: what the browsing profile loads.
+        shell.init_extensions(cx);
         // Posting through Postiz: a test run keeps its key in memory.
         shell.init_publishing(scratch_profile, cx);
         // What was loaded needs no saving.

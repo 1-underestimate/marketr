@@ -99,7 +99,13 @@ impl Render for SettingsView {
         };
 
         let muted = cx.theme().muted_foreground;
+        // Scrolls once the groups are taller than the window (the
+        // Extensions group grows with its list).
+        let max_height = window.viewport_size().height - px(ui::palette_top() + ui::SETTINGS_CHROME_HEIGHT);
         v_flex()
+            .id("settings-content")
+            .max_h(max_height)
+            .overflow_y_scroll()
             .gap(px(ui::SETTINGS_GROUP_GAP))
             .child(group(
                 "Appearance",
@@ -178,6 +184,8 @@ impl Render for SettingsView {
                 )],
                 cx,
             ))
+            // Only while Developer mode is on.
+            .children(super::extensions::extensions_group(&shell, cx))
             .child(
                 div()
                     .text_xs()
@@ -250,6 +258,8 @@ impl Shell {
         if open && window.has_active_dialog(cx) {
             return;
         }
+        // A listed extension folder may have gone or changed since.
+        self.recheck_extensions(cx);
         let shell = cx.entity();
         let view = cx.new(|cx| SettingsView::new(&shell, cx));
         self.settings = Some(view.downgrade());

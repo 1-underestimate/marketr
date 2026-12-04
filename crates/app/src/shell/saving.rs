@@ -170,6 +170,7 @@ impl Shell {
             social_runs: self.saved_column_runs(),
             open_notes: self.saved_notes(cx),
             open_pages: self.saved_pages(cx),
+            extensions: self.extensions.saved(),
         })
     }
 

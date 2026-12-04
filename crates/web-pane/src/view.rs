@@ -9,7 +9,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use futures::StreamExt as _;
 use futures::channel::{mpsc, oneshot};
-use futures::future::{Either, select};
+use futures::future::{Either, Shared as SharedFuture, select};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Sizable as _,
@@ -22,6 +22,7 @@ use gpui_kit::*;
 use crate::address::{AddressAction, parse_address};
 use crate::clip::{Clip, build_clip};
 use crate::element::WebArea;
+use crate::extension::ExtensionReport;
 use crate::extract::{self, ExtractKind, Extracted};
 use crate::icons;
 use crate::keys::{BROWSER_SHORTCUTS, BrowserKey, Shortcut, ShortcutError};
@@ -127,6 +128,11 @@ pub struct BrowserOptions {
     /// folder; without one the view starts empty. Usually paired with
     /// `show_toolbar: false`.
     pub local: Option<LocalFolder>,
+    /// The id of an extension of the profile whose own pages this view may
+    /// show (its popup or options page, opened as `start_url`). Every other
+    /// view, and every other extension's page, stays refused. Ignored for a
+    /// locked view.
+    pub extension_page: Option<String>,
 }
 
 impl BrowserOptions {
@@ -144,6 +150,7 @@ impl BrowserOptions {
             page_background: (255, 255, 255),
             show_toolbar: true,
             local: None,
+            extension_page: None,
         }
     }
 }
@@ -207,12 +214,21 @@ pub enum BrowserEvent {
     BrowsingDataCleared { what: ClearData, result: Result<(), String> },
     Suspended(Result<bool, String>),
     ProcessFailed(i32),
+    /// The profile runs extensions and their first load is done: what
+    /// became of each folder (`None` if the profile was let go meanwhile).
+    /// Every view of the profile that waited for it says so once; a view
+    /// whose wait ran out opened its page first and says so when the load
+    /// ends.
+    ExtensionsLoaded(Option<ExtensionReport>),
 }
 
 const TOOLBAR_HEIGHT: f32 = 36.0;
 const MENU_WIDTH: f32 = 280.0;
 const EXTRACT_MENU_WIDTH: f32 = 240.0;
 const NOTICE_SECS: u64 = 8;
+/// The longest a new view of a profile that runs extensions waits for their
+/// first load before it opens its page anyway.
+const EXTENSION_LOAD_LIMIT: Duration = Duration::from_secs(15);
 
 /// An extract that was asked for and has not answered: the page as the
 /// user saw it when they asked.
@@ -296,7 +312,8 @@ impl BrowserView {
             .collect();
         let slot = Slot::new(Duration::from_secs(settings.suspend_after_secs));
         layer.register(&slot);
-        let shared = Shared::new(settings.clone(), reserved, options.local.clone());
+        let scope = options.extension_page.clone().filter(|_| options.local.is_none());
+        let shared = Shared::new(settings.clone(), reserved, options.local.clone(), scope);
         let (tx, mut rx) = mpsc::unbounded::<NativeEvent>();
         let address = cx.new(|cx| InputState::new(window, cx).placeholder("Search or enter an address"));
         let focus = cx.focus_handle();
@@ -805,6 +822,11 @@ impl BrowserView {
         if let Some(Err(e)) = self.options.local.as_ref().map(LocalFolder::validate) {
             return self.fail(e.to_string(), cx);
         }
+        // An extension could read a locked view's files from the page's own
+        // origin and send them on: local files never open in such a profile.
+        if self.options.local.is_some() && self.options.profile.extensions {
+            return self.fail("a view of local files cannot use a profile that runs extensions".into(), cx);
+        }
         let (env, hold) = match registry::environment(&self.options.profile, cx) {
             Ok(found) => found,
             Err(e) => return self.fail(e.to_string(), cx),
@@ -813,6 +835,9 @@ impl BrowserView {
             registry::creation_failed(hold, false, cx);
             return self.fail("the window has no Win32 handle".into(), cx);
         };
+        // A profile that runs extensions loads them before this view's first
+        // page, so their content scripts see it from the start.
+        let extensions = self.options.profile.extensions.then(|| (hold.key().to_string(), self.options.profile.data_dir.clone()));
         self.hold = Some(hold);
         let bounds = self.slot.geometry.get().map(|g| g.document).unwrap_or_default();
         let background = self.options.page_background;
@@ -825,14 +850,26 @@ impl BrowserView {
         // Dropping this task (the view closed) drops the creation; the
         // native layer then destroys the half-made window.
         self.create_task = Some(cx.spawn_in(window, async move |this, cx| {
-            let work = async move {
-                let env = env.await.map_err(|e| e.to_string())?;
-                ready.set(true);
-                native::create(CreateArgs { parent, env, bounds, background }, shared, tx).await
-            };
             // The deadline is checked first: once it has passed, a creation
             // that became ready in the same wake is dropped too.
             let timer = cx.background_executor().timer(timeout);
+            let work = async {
+                let env = env.await.map_err(|e| e.to_string())?;
+                ready.set(true);
+                let web = native::create(CreateArgs { parent, env, bounds, background }, shared, tx).await?;
+                let mut first = None;
+                if let Some((key, dir)) = &extensions {
+                    first = cx.update(|_, app| registry::extensions_ready(key, dir, &web, app)).ok().flatten();
+                    if let Some(loading) = first.clone() {
+                        // A slow load must not keep the page from opening.
+                        let limit = cx.background_executor().timer(EXTENSION_LOAD_LIMIT);
+                        if let Either::Right(_) = select(loading, limit).await {
+                            log::warn!("the extensions did not load within {EXTENSION_LOAD_LIMIT:?}; the page opens without waiting");
+                        }
+                    }
+                }
+                Ok::<_, String>((web, first))
+            };
             let result = match select(timer, Box::pin(work)).await {
                 Either::Left(_) => Err(format!("the browser did not start within {timeout:?}")),
                 Either::Right((r, _)) => r,
@@ -851,12 +888,12 @@ impl BrowserView {
 
     fn finish_create(
         &mut self,
-        result: Result<native::NativeWeb, String>,
+        result: Result<(native::NativeWeb, Option<SharedFuture<Task<()>>>), String>,
         browser_failed: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let native = match result {
+        let (native, extensions_loading) = match result {
             Ok(n) => n,
             Err(e) => {
                 if let Some(hold) = self.hold.take() {
@@ -881,6 +918,19 @@ impl BrowserView {
         self.state = ViewState::Ready;
         cx.emit(BrowserEvent::Created);
         cx.emit(BrowserEvent::SettingsApplied(report.into_iter().map(|(k, v)| (k.to_string(), v)).collect()));
+        // Said once the first load is done (at once unless it outlasted the
+        // wait above).
+        if let Some(loading) = extensions_loading {
+            let dir = self.options.profile.data_dir.clone();
+            cx.spawn(async move |this, cx| {
+                loading.await;
+                let _ = this.update(cx, |_, cx| {
+                    let loaded = registry::extension_report(&dir, cx);
+                    cx.emit(BrowserEvent::ExtensionsLoaded(loaded));
+                });
+            })
+            .detach();
+        }
         window.refresh();
         cx.notify();
     }
