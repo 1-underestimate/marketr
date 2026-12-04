@@ -24,6 +24,19 @@ wrote yourself or trust. Some sites' terms restrict tools that change their page
 /// The sentence when a folder is added twice.
 pub const ALREADY_LISTED: &str = "That folder is already in the list.";
 
+/// What `Remove` says before a folder leaves the list. `loaded`: the
+/// browser runs it now, and WebView2 deletes what an extension saved when
+/// it is removed from the browser.
+pub fn remove_notice(loaded: bool) -> &'static str {
+    if loaded {
+        "It leaves the list and the app's browser, and the settings it saved in the app's browser are \
+         deleted. The folder on your disk stays."
+    } else {
+        "It leaves the list and no longer loads. The folder on your disk stays, and so do the settings \
+         it saved in the app's browser."
+    }
+}
+
 /// One folder as saved: its path and its switch.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct SavedExtension {
@@ -70,7 +83,7 @@ impl Entry {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Browser {
     /// Not started: it starts with extensions when a page first opens, if
-    /// Developer mode is on and the list has a folder.
+    /// Developer mode is on and a folder of the list is switched on.
     NotStarted,
     /// Started, with extensions on or off; that is fixed until it restarts.
     Running { extensions: bool },
@@ -140,6 +153,9 @@ pub struct Extensions {
     applying: usize,
     /// Pages open before a change show it after a reload.
     reload_offered: bool,
+    /// Developer mode was turned on by `--extension` for this run only:
+    /// it is not saved as on.
+    developer_for_run: bool,
 }
 
 impl Extensions {
@@ -260,9 +276,21 @@ impl Extensions {
             .collect()
     }
 
-    /// Whether a browsing profile that starts now runs extensions.
+    /// Whether a browsing profile that starts now runs extensions: only
+    /// with Developer mode on and a folder switched on. Otherwise its
+    /// browser starts as it did before extensions existed.
     pub fn start_with_extensions(&self, developer_mode: bool) -> bool {
-        developer_mode && !self.entries.is_empty()
+        developer_mode && self.entries.iter().any(|e| e.on)
+    }
+
+    /// Whether Developer mode is on only because `--extension` turned it
+    /// on for this run.
+    pub fn developer_for_run(&self) -> bool {
+        self.developer_for_run
+    }
+
+    pub fn set_developer_for_run(&mut self, on: bool) {
+        self.developer_for_run = on;
     }
 
     pub fn report(&self) -> Option<&ExtensionReport> {
@@ -473,6 +501,18 @@ mod tests {
         assert!(list.start_with_extensions(true));
         assert!(!list.start_with_extensions(false));
         assert!(!Extensions::default().start_with_extensions(true));
+        // Every folder switched off: the browser starts as without the list.
+        list.set_on(&abs("a"), false);
+        assert!(!list.start_with_extensions(true));
+    }
+
+    #[test]
+    fn remove_says_whether_the_extension_s_settings_go_with_it() {
+        assert!(remove_notice(true).contains("are deleted"));
+        assert!(remove_notice(false).contains("so do the settings"));
+        for loaded in [true, false] {
+            assert!(remove_notice(loaded).contains("The folder on your disk stays"));
+        }
     }
 
     #[test]

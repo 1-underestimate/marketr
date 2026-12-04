@@ -40,8 +40,12 @@ impl Shell {
             let path = std::path::absolute(folder).unwrap_or_else(|_| PathBuf::from(folder));
             self.extensions.add_run_only(path);
         }
-        // Developer mode for the run, without opening its panel.
-        self.developer_mode = true;
+        // Developer mode for the run, without opening its panel, and not
+        // saved as on (`shell/saving.rs`).
+        if !self.developer_mode {
+            self.developer_mode = true;
+            self.extensions.set_developer_for_run(true);
+        }
         self.init_extensions(cx);
         cx.notify();
     }
@@ -143,7 +147,7 @@ impl Shell {
 
     /// Whether the browsing profile starts its browser with extensions:
     /// as it already runs, or, before it starts, whether Developer mode is
-    /// on and the list has a folder.
+    /// on and a folder is switched on.
     pub(super) fn browsing_starts_with_extensions(&self, cx: &mut App) -> bool {
         match self.extension_browser(cx) {
             Browser::Running { extensions } => extensions,
@@ -223,6 +227,29 @@ impl Shell {
         self.log_info(format!("Added the extension folder {}", folder.display()), cx);
         self.check_extension_folders(vec![folder], cx);
         self.push_extensions(cx);
+    }
+
+    /// `Remove`: asks first, saying whether the settings the extension saved
+    /// in the app's browser go with it (they do when the browser runs it).
+    fn confirm_remove_extension(&mut self, folder: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        let name = self
+            .extensions
+            .entry(&folder)
+            .and_then(|entry| entry.manifest().map(|m| m.name.clone()))
+            .unwrap_or_else(|| extensions::folder_name(&folder));
+        let loaded = self.extension_browser(cx) == (Browser::Running { extensions: true })
+            && self.extensions.report().and_then(|report| report.of(&folder)).is_some_and(|loaded| loaded.is_ok());
+        let shell = cx.weak_entity();
+        overlays::confirm(
+            format!("Remove {name}?"),
+            extensions::remove_notice(loaded),
+            "Remove",
+            move |_, cx| {
+                let _ = shell.update(cx, |shell, cx| shell.remove_extension_folder(&folder, cx));
+            },
+            window,
+            cx,
+        );
     }
 
     fn remove_extension_folder(&mut self, folder: &Path, cx: &mut Context<Self>) {
@@ -485,8 +512,8 @@ fn extension_row(index: usize, entry: &Entry, state: &RowState, shell: WeakEntit
     });
     let remove = {
         let path = entry.folder.clone();
-        Button::new(("extension-remove", index)).ghost().xsmall().label("Remove").on_click(move |_, _, cx| {
-            let _ = shell.update(cx, |shell, cx| shell.remove_extension_folder(&path, cx));
+        Button::new(("extension-remove", index)).ghost().xsmall().label("Remove").on_click(move |_, window, cx| {
+            let _ = shell.update(cx, |shell, cx| shell.confirm_remove_extension(path.clone(), window, cx));
         })
     };
     // Running, but with nothing of its own to show here.

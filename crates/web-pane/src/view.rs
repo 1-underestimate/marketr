@@ -850,29 +850,36 @@ impl BrowserView {
         // Dropping this task (the view closed) drops the creation; the
         // native layer then destroys the half-made window.
         self.create_task = Some(cx.spawn_in(window, async move |this, cx| {
+            let work = async move {
+                let env = env.await.map_err(|e| e.to_string())?;
+                ready.set(true);
+                native::create(CreateArgs { parent, env, bounds, background }, shared, tx).await
+            };
             // The deadline is checked first: once it has passed, a creation
             // that became ready in the same wake is dropped too.
             let timer = cx.background_executor().timer(timeout);
-            let work = async {
-                let env = env.await.map_err(|e| e.to_string())?;
-                ready.set(true);
-                let web = native::create(CreateArgs { parent, env, bounds, background }, shared, tx).await?;
-                let mut first = None;
-                if let Some((key, dir)) = &extensions {
-                    first = cx.update(|_, app| registry::extensions_ready(key, dir, &web, app)).ok().flatten();
-                    if let Some(loading) = first.clone() {
-                        // A slow load must not keep the page from opening.
-                        let limit = cx.background_executor().timer(EXTENSION_LOAD_LIMIT);
-                        if let Either::Right(_) = select(loading, limit).await {
-                            log::warn!("the extensions did not load within {EXTENSION_LOAD_LIMIT:?}; the page opens without waiting");
-                        }
-                    }
-                }
-                Ok::<_, String>((web, first))
-            };
-            let result = match select(timer, Box::pin(work)).await {
+            let created = match select(timer, Box::pin(work)).await {
                 Either::Left(_) => Err(format!("the browser did not start within {timeout:?}")),
                 Either::Right((r, _)) => r,
+            };
+            // The wait for the extensions has its own limit, after the
+            // creation's: a slow load never fails a view that was made.
+            let result = match created {
+                Ok(web) => {
+                    let mut first = None;
+                    if let Some((key, dir)) = &extensions {
+                        first = cx.update(|_, app| registry::extensions_ready(key, dir, &web, app)).ok().flatten();
+                        if let Some(loading) = first.clone() {
+                            // A slow load must not keep the page from opening.
+                            let limit = cx.background_executor().timer(EXTENSION_LOAD_LIMIT);
+                            if let Either::Right(_) = select(loading, limit).await {
+                                log::warn!("the extensions did not load within {EXTENSION_LOAD_LIMIT:?}; the page opens without waiting");
+                            }
+                        }
+                    }
+                    Ok((web, first))
+                }
+                Err(e) => Err(e),
             };
             let browser_failed = !browser_ready.get();
             let _ = this.update_in(cx, |view, window, cx| view.finish_create(result, browser_failed, window, cx));

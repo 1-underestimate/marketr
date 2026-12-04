@@ -157,7 +157,8 @@ impl Shell {
             nav_expanded: self.nav.is_expanded(),
             rail_views: self.rail_views,
             sections_fill: self.sections_fill,
-            developer_mode: self.developer_mode,
+            // On for this run only by `--extension`: saved as it was.
+            developer_mode: self.developer_mode && !self.extensions.developer_for_run(),
             posts_need_approval: self.posts.need_approval,
             theme: self.theme,
             guide_language: self.guide_language,

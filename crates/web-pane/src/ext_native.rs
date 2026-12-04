@@ -236,14 +236,17 @@ async fn settle(
 }
 
 /// The first load of a profile, before its first page: every wanted folder
-/// that passes its check is added again (so its id is known and its files
-/// are read fresh) and switched as wanted; whatever else is installed is
-/// switched off.
+/// that is switched on and passes its check is added again (so its id is
+/// known and its files are read fresh) and switched on; whatever else is
+/// installed is switched off. A folder switched off is not added at all, so
+/// nothing of it runs; one the profile held before keeps its settings there,
+/// and a later change adds it when it is switched on ([`plan_live`]).
 pub(crate) async fn first_load(
     exec: BackgroundExecutor,
     profile: Result<ExtProfile, ExtensionError>,
     wanted: Vec<WantedExtension>,
 ) -> ExtensionReport {
+    let wanted: Vec<WantedExtension> = wanted.into_iter().filter(|w| w.enabled).collect();
     let checks = check_folders(&exec, wanted.iter().map(|w| w.folder.clone()).collect()).await;
     let profile = match profile {
         Ok(p) => p,

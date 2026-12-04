@@ -54,6 +54,8 @@ impl Shell {
         if self.developer_mode == on {
             return;
         }
+        // The user's own choice from now on: saved as it is.
+        self.extensions.set_developer_for_run(false);
         self.developer_mode = on;
         if on {
             self.docks.show_panel(developer::PANEL_ID);
