@@ -36,6 +36,8 @@
 | `post-clip` | ページの中の投稿ごとに Clip ボタン（まず X）。開かずに 1 回で取る | `briefs/post-clip.md` | 次に出す（`social-deck` は取り込み済み。v0.3.52 から切る。列の見出しの Clip ボタンは無くなり、列の Clip は `⋯` のメニューと `Ctrl+D`（選んでいる列）。`shell/browser.rs` の旧 `social_columns` などは `shell/social_deck.rs` に移った） |
 | `extensions` | ユーザー自身の拡張機能のフォルダを読み込む（Developer mode の中）。最初の 1 つは持ち主の X Score | `briefs/extensions.md` | 次に出す（`post-clip` と同じく `crates/web-pane` を触る） |
 
+| `arrange` | ペインは横並びを先に。並べ方（Columns / Rows / Grid、Turn Split、Even Out）を自分で選べる。持ち主: 「4 分割して 2x2 にすると正方形になって見づらい」 | `briefs/arrange.md` | 作業中（`panes.rs` の分け方を変えてよい、ただ 1 つの枝） |
+
 同時に走らせるのは 2 本まで（16 GB の機械で、持ち主が使っている。SNS のページは重い）。取り込みの順は `social-deck` → `guide` → `post-clip` → `extensions`。ぶつかりそうな所: `shell/browser.rs`（`social-deck` は列の見出し、`post-clip` はクリップの受け口）、`shell/settings.rs`（`guide`、`post-clip`、`extensions` がそれぞれ 1 か所足す）、`crates/web-pane/src/native.rs`（`post-clip` と `extensions`）、`panes.rs` と `views.rs`（`guide` がビューを 1 つ足す）。
 
 ## 2. 取り込みの順番
