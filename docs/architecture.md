@@ -134,7 +134,7 @@ What lives here is the file formats themselves. For the formats, read [Folders a
 | `post_flow.rs` | A post's way out: the folder's campaigns and the campaign filter, the sentences for share marks and findings, what the status bar says after a platform's page opens, when a post asks first before it goes out |
 | `publish.rs`, `publish/` | Posting through the user's own Postiz: what goes to which channel with which platform settings (a privacy setting is never guessed), the time on the user's clock, the hourly limit counted here, the confirmation's list, sending, unscheduling, moving and the state of posts, all against a `Postiz` trait (tests use a fake). `api.rs` (the public API's requests and answers as types), `http.rs` (WinHTTP: HTTPS only but to this machine, time and size limits, no redirect followed, the key only in `Authorization`), `key.rs` (the address and key in the Credential Manager; in memory for `--fresh` and `--state-file`) |
 | `convert.rs`, `convert_size.rs`, `convert_encoder.rs`, `convert_run.rs`, `tied_child.rs` | Convert / Compress: the presets, what ffprobe says, the plan for a file and a target, the exact ffmpeg arguments of each try (a list, never a shell; metadata left behind), the output's free name in `exports/`, ffmpeg's progress lines and the queue (`convert.rs`); fitting a size: rates, picture size and frame rate, the order of tries (`convert_size.rs`); which H.264 encoder, a GPU's or the CPU's (`convert_encoder.rs`). The size and encoder rules are ported from Flect. `convert_run.rs` runs the user's ffprobe and ffmpeg (an `.exe` found on the `PATH`) in a scratch folder of the job's own in `exports/`, cancels them and moves the kept try in under a free name; `tied_child.rs` puts each child in a Job Object so it ends with the app |
-| `social.rs`, `viewer.rs` | The table of social sites, telling kinds of file apart |
+| `social.rs`, `viewer.rs` | The table of social sites and which columns a pane shows (its run, the chips on each side, what a cell keeps when narrow), telling kinds of file apart |
 | `fuzzy.rs`, `graph_layout.rs`, `applog.rs` | Fuzzy matching, laying out the graph, the log |
 
 ### The screen (`crates/app/src/shell/`)
@@ -147,7 +147,7 @@ What lives here is the file formats themselves. For the formats, read [Folders a
 | `tiles.rs` | A pane's card, the tab strip, dragging and where things can be dropped. Where a view's content is chosen by kind (`render_pane`) |
 | `new_tab.rs`, `settings.rs`, `overlays.rs` | The chooser of a new tab, Settings, the palette, dialogs and notifications |
 | `file_tree/`, `notes.rs`, `index.rs`, `graph_view.rs` | The tree, notes, the index of notes, the graph |
-| `browser.rs`, `social.rs` | The browser and the social columns (the side that uses `web-pane`) |
+| `browser.rs`, `social.rs`, `social_deck.rs` | The browser and the social columns (the side that uses `web-pane`). `social_deck.rs` draws the one row on top of an SNS Columns pane, where each column's header is its tab, and its More menu |
 | `board/`, `storyboard.rs` | The board you draw on, and the Storyboard tab |
 | `clips.rs`, `asset_library.rs` | The Clips and Asset Library views |
 | `converter.rs` | Convert / Compress and the Convert Queue panel: the chosen files, the targets, the queue (one job at a time on a thread of its own) |
@@ -209,7 +209,7 @@ Extract goes the same way. web-pane runs the chosen read-only script in the page
 
 ### The layout of the screen
 
-Sections, panes, sizes, open tabs and the rest are written to `state.json` about 0.2 seconds after a change, on another thread (a temporary file, then a replace). Reading never fails: if the file is damaged, only the damaged part goes back to the default and the app starts.
+Sections, panes, sizes, open tabs and the rest are written to `state.json` about 0.2 seconds after a change, on another thread (a temporary file, then a replace). Reading never fails: if the file is damaged, only the damaged part goes back to the default and the app starts. A part an older build does not know (such as `social_runs`, where each SNS Columns pane's row starts) is passed over when it reads the file.
 
 ## Threads
 

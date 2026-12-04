@@ -197,7 +197,7 @@ X 用の、短い版。 #launch
 
 | 場所 | 中身 |
 |---|---|
-| `%APPDATA%\marktr\state.json` | セクションとペインの並び、大きさ、開いていたメモと Browser のタブ、最後に開いたフォルダ、テーマ、SNS の列の並び、設定の切り替え |
+| `%APPDATA%\marktr\state.json` | セクションとペインの並び、大きさ、開いていたメモと Browser のタブ、最後に開いたフォルダ、テーマ、SNS の列の並びとペインごとの行の始まり、設定の切り替え |
 | `%LOCALAPPDATA%\marktr\browser\profiles\main\` | Browser と SNS の列のログインと Cookie。このアプリ専用で、ふだんのブラウザとは別 |
 | Windows の資格情報マネージャー（汎用の資格情報 `Marktr Postiz`） | Postiz をつないだときの、アドレス（ユーザー名の欄）と API キー（秘密の欄）。Settings → Posting → Remove で消える。Windows の資格情報マネージャーで消してもよい。`--fresh` と `--state-file` の起動では、メモリにだけ持つ |
 

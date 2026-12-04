@@ -51,7 +51,7 @@ How the screen is laid out, and what each view does. Read it top to bottom, or l
 |---|---|
 | **Section** | A round chip in the top row (Social, Story, Contents, Research). A workplace: each section keeps its own arrangement of panes |
 | **Pane** | One card of the divided screen |
-| **Tab** | The heading of a pane. Browser, Notes and SNS Columns panes can hold several tabs in one pane |
+| **Tab** | The heading of a pane. Browser and Notes panes can hold several tabs in one pane. In SNS Columns, each column's header is its tab |
 | **View** | The kind of thing a tab shows (Notes, Storyboard, Browser and so on) |
 | **Navigation rail** | The narrow column at the far left: show or hide the file tree, a new tab, a button for each view |
 | **Panel** | The areas that slide in from the bottom and the right (Log and others) |
@@ -194,9 +194,14 @@ Logins and cookies stay in a profile that belongs to this app alone ([Folders an
 
 A view that shows real sites such as Instagram, X and TikTok side by side. Each column is a browser of its own; you log in and you act. The app never posts or acts for you.
 
-- A column is at least 340 px wide. As many are shown as fit in the pane; the rest come up when you click their tabs.
-- The `+` in the tab strip adds a column (Instagram, X, TikTok, Threads, YouTube; up to six).
-- A column's header has Clip, back, reload, home, and buttons that move the column left or right.
+- A column is at least 340 px wide. As many are shown as fit in the pane.
+- The pane has one row on top, and its cells are the columns' tabs: each column that shows has its cell directly above it, as wide as the column, with the site's mark and name, Back, Reload, Home, `⋯` and `×` (close the column). In the focused pane, the selected column's cell has an orange line along its top: <kbd>Ctrl</kbd>+<kbd>D</kbd> and the column commands act on that column. Clicking a cell, or into a column's page, selects that column; nothing moves.
+- Columns that do not fit are small grey marks at the end of the row, on the side where they are: left of the first cell for the columns to the left, right of the last cell for those to the right. Point at one to see its name; click it to bring that column into view (the row slides as little as it can).
+- `⋯` opens a menu for its column: Clip Page, Move Left, Move Right, Reload, Close Column. In a narrow cell, Back, Reload and Home are in this menu too.
+- Drag a cell or a grey mark onto another to change the order. A middle click on a cell closes its column.
+- The `+` at the right end of the row adds a column (Instagram, X, TikTok, Threads, YouTube; up to six); the button after it closes the pane. With no columns, the pane says what it is for and has an Add Column button.
+- The command palette also has Next Column, Previous Column, Move Column Left, Move Column Right and Close Column (no keys). <kbd>Ctrl</kbd>+<kbd>PageDown</kbd> / <kbd>Ctrl</kbd>+<kbd>PageUp</kbd> select the next / previous column.
+- Where each pane's row starts is saved with the layout, so the same columns show at the next start.
 - A link that asks for a new window does not replace the column: it opens in a new tab of a Browser pane.
 - Columns of a section you are not looking at go to rest after 30 seconds (to give memory back).
 

@@ -134,7 +134,7 @@ marketr/
 | `post_flow.rs` | 投稿を出すまで: フォルダのキャンペーンとその絞り込み、共有の印と「出す前に見ること」の文、投稿画面を開いたあとのステータスバーの文、出す前に確認するかどうか |
 | `publish.rs`、`publish/` | ユーザー自身の Postiz から出す: どのチャンネルへ、媒体のどの設定で出すか（公開範囲は推測しない）、ユーザーの時計での時刻、1 時間の上限をアプリで数える、確認の一覧、送る・取り消す・動かす・状態を読む。どれも `Postiz` のトレイト越し（テストは偽物）。`api.rs`（公開 API の要求と答えの型）、`http.rs`（WinHTTP: このコンピューターの中を除いて HTTPS だけ、時間と大きさの上限、リダイレクトはたどらない、キーは `Authorization` にだけ）、`key.rs`（アドレスとキーを資格情報マネージャーに置く。`--fresh` と `--state-file` ではメモリだけ） |
 | `convert.rs`、`convert_size.rs`、`convert_encoder.rs`、`convert_run.rs`、`tied_child.rs` | Convert / Compress: プリセット、ffprobe の答え、ファイルと行き先からの計画、試しごとの ffmpeg の正確な引数（配列で渡し、シェルを通さない。メタデータは落とす）、`exports/` の空いている名前、ffmpeg の進み具合の行、キュー（`convert.rs`）。大きさに収める: ビットレート、絵の大きさとコマ数、試しの順番（`convert_size.rs`）。どの H.264 エンコーダーか、GPU か CPU か（`convert_encoder.rs`）。大きさとエンコーダーの決まりは Flect から写した。`convert_run.rs` は、ユーザーの ffprobe と ffmpeg（`PATH` の `.exe`）を、`exports/` の中のジョブ専用の作業フォルダで動かし、取り消し、残す試しを空いている名前で移す。`tied_child.rs` は子プロセスを 1 つずつ Job Object に入れ、アプリと一緒に終わらせる |
-| `social.rs`、`viewer.rs` | SNS のサイトの表、ファイルの種類の判定 |
+| `social.rs`、`viewer.rs` | SNS のサイトの表と、ペインがどの列を見せるか（並びの始まり、両側のチップ、狭いセルに残すもの）、ファイルの種類の判定 |
 | `fuzzy.rs`、`graph_layout.rs`、`applog.rs` | あいまい一致、グラフの配置、ログ |
 
 ### 画面（`crates/app/src/shell/`）
@@ -147,7 +147,7 @@ marketr/
 | `tiles.rs` | ペインのカード、タブの帯、ドラッグと落とす先。ビューの中身を種類で選ぶ所（`render_pane`） |
 | `new_tab.rs`、`settings.rs`、`overlays.rs` | 新しいタブの選ぶ画面、設定、パレット・ダイアログ・通知 |
 | `file_tree/`、`notes.rs`、`index.rs`、`graph_view.rs` | ツリー、メモ、メモの索引、グラフ |
-| `browser.rs`、`social.rs` | ブラウザと SNS の列（`web-pane` を使う側） |
+| `browser.rs`、`social.rs`、`social_deck.rs` | ブラウザと SNS の列（`web-pane` を使う側）。`social_deck.rs` は、SNS Columns のペインの上の 1 行（列の見出しがその列のタブ）と、その More メニューを描く |
 | `board/`、`storyboard.rs` | 描く板と、Storyboard のタブ |
 | `clips.rs`、`asset_library.rs` | Clips と Asset Library のビュー |
 | `converter.rs` | Convert / Compress と Convert Queue のパネル: 選んだファイル、行き先、キュー（1 度に 1 本、専用のスレッドで） |
@@ -209,7 +209,7 @@ Extract も同じ道を通ります。web-pane が選ばれた読むだけのス
 
 ### 画面の並び
 
-セクション、ペイン、大きさ、開いていたタブなどは、変更から約 0.2 秒後に、別スレッドで `state.json` に書きます（一時ファイルに書いてから置き換える）。読み込みは失敗しません。壊れていたら、壊れた部分だけ既定に戻して起動します。
+セクション、ペイン、大きさ、開いていたタブなどは、変更から約 0.2 秒後に、別スレッドで `state.json` に書きます（一時ファイルに書いてから置き換える）。読み込みは失敗しません。壊れていたら、壊れた部分だけ既定に戻して起動します。古い版が知らない部分（SNS Columns のペインごとの行の始まり `social_runs` など）は、古い版が読むときに読み飛ばされます。
 
 ## スレッド
 

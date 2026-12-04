@@ -25,7 +25,7 @@ Every keyboard shortcut on one page. Inside the app, [the command palette](usage
 | <kbd>Ctrl</kbd>+<kbd>Tab</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Tab</kbd> | The next / previous section |
 | <kbd>Ctrl</kbd>+<kbd>T</kbd> | A new tab (the screen where you choose a view) |
 | <kbd>Ctrl</kbd>+<kbd>W</kbd> | Close the pane (in Browser with several pages, close the page showing) |
-| <kbd>Ctrl</kbd>+<kbd>PageDown</kbd> / <kbd>Ctrl</kbd>+<kbd>PageUp</kbd> | The next / previous tab inside the pane (pages, notes, social columns) |
+| <kbd>Ctrl</kbd>+<kbd>PageDown</kbd> / <kbd>Ctrl</kbd>+<kbd>PageUp</kbd> | The next / previous tab inside the pane (pages, notes); in SNS Columns, the next / previous column |
 
 ## Opening a view
 
@@ -58,10 +58,12 @@ Clips has no key. Open it from a tile of a new tab or from the command palette.
 
 | Key | What it does |
 |---|---|
-| <kbd>Ctrl</kbd>+<kbd>D</kbd> | Clip the page (or the column) that is showing |
+| <kbd>Ctrl</kbd>+<kbd>D</kbd> | Clip the page that is showing; in SNS Columns, the selected column (the one whose cell has the orange line) |
 | <kbd>Esc</kbd> | While you pick similar items: stop picking, nothing is saved |
 
 Extract (Text, Links, Table, Pick similar items) has no key. Use the toolbar's Extract button, the Browser menu or the command palette.
+
+Next Column, Previous Column, Move Column Left, Move Column Right and Close Column have no key. Use a column's `⋯` menu or the command palette.
 
 ## The file tree (while the tree has the focus)
 

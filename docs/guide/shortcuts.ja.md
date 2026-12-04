@@ -25,7 +25,7 @@
 | <kbd>Ctrl</kbd>+<kbd>Tab</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Tab</kbd> | 次 / 前のセクション |
 | <kbd>Ctrl</kbd>+<kbd>T</kbd> | 新しいタブ（開くビューを選ぶ画面） |
 | <kbd>Ctrl</kbd>+<kbd>W</kbd> | ペインを閉じる（Browser でページが複数あれば、表示中のページを閉じる） |
-| <kbd>Ctrl</kbd>+<kbd>PageDown</kbd> / <kbd>Ctrl</kbd>+<kbd>PageUp</kbd> | ペインの中の次 / 前のタブ（ページ、メモ、SNS の列） |
+| <kbd>Ctrl</kbd>+<kbd>PageDown</kbd> / <kbd>Ctrl</kbd>+<kbd>PageUp</kbd> | ペインの中の次 / 前のタブ（ページ、メモ）。SNS Columns では次 / 前の列 |
 
 ## ビューを開く
 
@@ -58,10 +58,12 @@ Clips にはキーがありません。新しいタブのタイルか、コマ�
 
 | キー | すること |
 |---|---|
-| <kbd>Ctrl</kbd>+<kbd>D</kbd> | 表示中のページ（または列）をクリップする |
+| <kbd>Ctrl</kbd>+<kbd>D</kbd> | 表示中のページをクリップする。SNS Columns では、選んでいる列（セルにオレンジの線がある列） |
 | <kbd>Esc</kbd> | 似たものを選んでいる間: 選ぶのをやめる（何も保存しない） |
 
 抜き出し（Text、Links、Table、Pick similar items）にキーはありません。ツールバーの Extract、Browser メニュー、コマンドパレットから使います。
+
+Next Column、Previous Column、Move Column Left、Move Column Right、Close Column にキーはありません。列の `⋯` のメニューか、コマンドパレットから使います。
 
 ## ファイルツリー（ツリーにフォーカスがある間）
 

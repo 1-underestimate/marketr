@@ -197,7 +197,7 @@ What the app does to your files stays inside these limits.
 
 | Place | What is in it |
 |---|---|
-| `%APPDATA%\marktr\state.json` | Sections and panes and their sizes, the notes and Browser tabs that were open, the last folder, the theme, the order of the social columns, the switches of Settings |
+| `%APPDATA%\marktr\state.json` | Sections and panes and their sizes, the notes and Browser tabs that were open, the last folder, the theme, the order of the social columns and where each SNS Columns pane's row starts, the switches of Settings |
 | `%LOCALAPPDATA%\marktr\browser\profiles\main\` | Logins and cookies of Browser and SNS Columns. They belong to this app alone and are separate from your everyday browser |
 | Windows' Credential Manager, a generic credential named `Marktr Postiz` | Your Postiz address (as the user name) and API key (as the secret), once you connect Postiz. Settings → Posting → Remove deletes it; so does deleting it in Windows' Credential Manager. A run with `--fresh` or `--state-file` keeps them in memory only |
 
