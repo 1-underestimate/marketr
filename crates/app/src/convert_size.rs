@@ -1,6 +1,7 @@
 // Ported from Flect (https://github.com/Ko7ayuki/Flect), Apache License 2.0,
 // Copyright 2026 Konayukiw, tag flect-1.2 (commit 9caf61b):
-// src/App/Video/Compress/Bitrate.cs, Draft.cs, Profile.cs, Pipeline.cs and
+// src/App/Video/Compress/Bitrate.cs, Draft.cs, Profile.cs, Pipeline.cs,
+// AudioPlan.cs, Plan.cs; src/App/Video/Container.cs (`CanCopyAudio`) and
 // src/App/Image/Compress.cs.
 // Rewritten in Rust and changed: MP4 only (no MKV or WebM), the run-by-run
 // decisions made pure (`Search`) so the runner only runs what they say, a

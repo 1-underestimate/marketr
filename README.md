@@ -54,6 +54,7 @@ Unless you explicitly state otherwise, any contribution intentionally submitted 
 
 Third parties:
 
+- The size and encoder rules of Convert / Compress are ported from [Flect](https://github.com/Ko7ayuki/Flect) (Apache-2.0, Copyright 2026 Konayukiw). The four files that carry them stay under Apache-2.0, each with a notice at its top; the list and the licence text are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The app runs the ffmpeg you installed yourself; ffmpeg is not part of this repository.
 - The icons are [Lucide](https://lucide.dev) (ISC License). The marks of the social sites are from [Simple Icons](https://simpleicons.org) (CC0 1.0).
 - Instagram, X, TikTok, Threads and YouTube are trademarks of their owners, shown only to say which sites the app can display.
 - The crates this is built on are under permissive licences (MIT, Apache-2.0, BSD, ISC, Zlib, CC0, Unicode), and a few, used unmodified, under MPL-2.0. No binary is distributed yet; when one is, it needs a list of these licences with it.

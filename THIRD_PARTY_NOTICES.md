@@ -17,10 +17,14 @@ for what changed). No Flect file is included as it is. The ported files are:
 
 | File in this repository | Ported from Flect |
 | --- | --- |
-| `crates/app/src/convert_size.rs` | `src/App/Video/Compress/Bitrate.cs`, `Draft.cs`, `Profile.cs`, `Pipeline.cs`; `src/App/Image/Compress.cs` |
+| `crates/app/src/convert_size.rs` | `src/App/Video/Compress/Bitrate.cs`, `Draft.cs`, `Profile.cs`, `Pipeline.cs`, `AudioPlan.cs`, `Plan.cs`; `src/App/Video/Container.cs`; `src/App/Image/Compress.cs` |
 | `crates/app/src/convert_encoder.rs` | `src/App/Video/Encoder.cs`, `src/App/Video/Hardware.cs` |
 | `crates/app/src/convert.rs` (in part) | `src/App/Video/Probe.cs`, `MediaInfo.cs`, `Compress/Command.cs`, `Compress/Compress.cs`, `Convert.cs`, `VideoSettings.cs`; `src/App/Audio/Codec.cs`; `src/App/Image/ImageSettings.cs` |
 | `crates/app/src/convert_run.rs` (in part) | `src/App/Video/Compress/Pipeline.cs`, `src/App/Video/Ffmpeg.cs`, `src/App/Video/Encoder.cs`, `src/App/Video/Hardware.cs`, `src/App/Files/TempDir.cs` |
+
+The rest of this repository is licensed under MIT OR Apache-2.0 (see
+`README.md`). These four files, as works derived from Flect, stay under the
+Apache License 2.0 with this notice.
 
 Flect's tag `flect-1.2` has no `NOTICE` file of its own; its `NOTICES.md`
 lists the components Flect itself depends on, none of which is used here.
