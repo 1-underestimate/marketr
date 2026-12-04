@@ -1024,6 +1024,10 @@ pub struct Confirmation {
     pub when: String,
     /// What is not included, and why.
     pub left_out: Vec<String>,
+    /// What "Before it goes out" (the post flow's checks) finds in the
+    /// post, as its sentences; filled by the caller, which knows the post's
+    /// files on disk and the folder's other posts.
+    pub findings: Vec<String>,
     /// The button that sends: it names the action.
     pub button: String,
 }
@@ -1093,8 +1097,36 @@ pub fn confirmation(plan: &Plan, when: When, when_text: &str) -> Confirmation {
         lines,
         when: when_line,
         left_out,
+        findings: Vec::new(),
         button,
     }
+}
+
+/// What the post holds that does not go through Postiz yet: its files and
+/// its first replies (the post flow's `assets:` and `### Reply`). Listed
+/// as not included, so the confirmation never lets them seem to go along.
+pub fn not_carried(post: &Post, plan: &Plan) -> Vec<LeftOut> {
+    let mut out = Vec::new();
+    let files = post.assets.len();
+    if files > 0 && plan.files.is_empty() {
+        let these = if files == 1 { "1 file is".to_string() } else { format!("{files} files are") };
+        out.push(LeftOut {
+            name: "Files".to_string(),
+            reason: format!("{these} not sent through Postiz yet; add them there, or post this one by hand"),
+        });
+    }
+    for target in &plan.targets {
+        if let Some(platform) = target.platform
+            && !target.reply
+            && post.reply(platform).is_some_and(|reply| !reply.trim().is_empty())
+        {
+            out.push(LeftOut {
+                name: format!("First reply on {}", target.channel.platform_name()),
+                reason: "not sent through Postiz yet; copy it under the post once it is up".to_string(),
+            });
+        }
+    }
+    out
 }
 
 #[cfg(test)]

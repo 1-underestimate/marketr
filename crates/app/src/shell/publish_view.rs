@@ -253,9 +253,17 @@ pub(super) fn row(doc: &PostDoc, cx: &mut Context<PostDoc>) -> Option<AnyElement
                 .icon(Icon::default().path("icons/send.svg"))
                 .label("Post now")
                 .disabled(none || busy.is_some())
-                .on_click(cx.listener(|_, _, window, cx| {
-                    let doc = cx.entity();
-                    Publishing::ask(window, cx, move |shell, window, cx| shell.postiz_post_now(&doc, window, cx));
+                .on_click(cx.listener(|doc, _, window, cx| {
+                    // The same yes first as Open all, when posts need one.
+                    doc.asking_first(
+                        "Post now",
+                        |_, window, cx| {
+                            let doc = cx.entity();
+                            Publishing::ask(window, cx, move |shell, window, cx| shell.postiz_post_now(&doc, window, cx));
+                        },
+                        window,
+                        cx,
+                    );
                 })),
         )
         .child(
@@ -265,9 +273,16 @@ pub(super) fn row(doc: &PostDoc, cx: &mut Context<PostDoc>) -> Option<AnyElement
                 .icon(Icon::default().path("icons/calendar-clock.svg"))
                 .label("Schedule...")
                 .disabled(none || busy.is_some())
-                .on_click(cx.listener(|_, _, window, cx| {
-                    let doc = cx.entity();
-                    Publishing::ask(window, cx, move |shell, window, cx| shell.postiz_schedule(&doc, window, cx));
+                .on_click(cx.listener(|doc, _, window, cx| {
+                    doc.asking_first(
+                        "Schedule...",
+                        |_, window, cx| {
+                            let doc = cx.entity();
+                            Publishing::ask(window, cx, move |shell, window, cx| shell.postiz_schedule(&doc, window, cx));
+                        },
+                        window,
+                        cx,
+                    );
                 })),
         );
     body = body.child(h_flex().w_full().flex_wrap().gap(px(ui::PUBLISH_GAP)).items_center().child(chips).child(buttons));
@@ -320,6 +335,16 @@ pub(super) fn confirmation_body(confirmation: &Confirmation, cx: &App) -> AnyEle
             .child(div().text_sm().child(name.clone()))
             .child(div().text_xs().text_color(if *over { warning } else { muted }).child(detail.clone()))
     }));
+    // What "Before it goes out" finds, said at the moment of sending.
+    let findings = (!confirmation.findings.is_empty()).then(|| {
+        v_flex()
+            .gap_0p5()
+            .child(div().text_xs().font_weight(FontWeight::SEMIBOLD).text_color(warning).child(format!(
+                "Things to look at before it goes out: {}",
+                confirmation.findings.len()
+            )))
+            .children(confirmation.findings.iter().map(|line| div().text_xs().child(line.clone())))
+    });
     let left = (!confirmation.left_out.is_empty()).then(|| {
         v_flex()
             .gap_0p5()
@@ -337,6 +362,7 @@ pub(super) fn confirmation_body(confirmation: &Confirmation, cx: &App) -> AnyEle
         .overflow_y_scroll()
         .gap_3()
         .child(channels)
+        .children(findings)
         .child(
             v_flex()
                 .child(div().text_xs().font_weight(FontWeight::SEMIBOLD).child("When"))

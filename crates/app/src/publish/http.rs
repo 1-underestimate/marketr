@@ -158,8 +158,12 @@ impl Client {
         if request.get().is_null() {
             return Err(last_error());
         }
+        // Redirects are never followed: if WinHTTP will not turn them off,
+        // nothing is sent.
         // SAFETY: a valid request handle and a u32 option value.
-        unsafe { set_option(&request, WINHTTP_OPTION_DISABLE_FEATURE, WINHTTP_DISABLE_REDIRECTS | WINHTTP_DISABLE_COOKIES) };
+        if !unsafe { set_option(&request, WINHTTP_OPTION_DISABLE_FEATURE, WINHTTP_DISABLE_REDIRECTS | WINHTTP_DISABLE_COOKIES) } {
+            return Err(last_error());
+        }
 
         let mut headers = wide(&header_lines(&self.key, content_type));
         let sent = send_body(&request, &headers, body);

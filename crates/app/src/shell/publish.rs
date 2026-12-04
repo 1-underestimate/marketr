@@ -162,6 +162,9 @@ fn connect(store: &Store) -> Result<Box<dyn Postiz>, ApiError> {
         .load()
         .map_err(|why| ApiError::Network(format!("{why} ")))?
         .ok_or(ApiError::NoKey)?;
+    // A key changed outside the app (in Windows' Credential Manager) is
+    // held to the same rule as one saved here: it cannot break the header.
+    publish::key::check_key(&key).map_err(|_| ApiError::NoKey)?;
     let address = Address::parse(&address).map_err(ApiError::BadAddress)?;
     client(address, key)
 }
@@ -385,7 +388,8 @@ impl Shell {
         let doc = doc.clone();
         self.postiz_resend_check(&doc.clone(), window, cx, move |shell, window, cx| {
             if let Some((rel, plan)) = shell.postiz_plan(&doc, window, cx) {
-                let confirmation = publish::confirmation(&plan, When::Now, "");
+                let mut confirmation = publish::confirmation(&plan, When::Now, "");
+                confirmation.findings = doc.read(cx).finding_lines();
                 shell.postiz_confirm(rel, plan, When::Now, None, confirmation, window, cx);
             }
         });
@@ -421,7 +425,8 @@ impl Shell {
             return Ok(());
         };
         let when_text = publish::say_time(at, &Local, now);
-        let confirmation = publish::confirmation(&plan, When::At(at), &when_text);
+        let mut confirmation = publish::confirmation(&plan, When::At(at), &when_text);
+        confirmation.findings = doc.read(cx).finding_lines();
         self.postiz_confirm(rel, plan, When::At(at), local_day(at), confirmation, window, cx);
         Ok(())
     }
@@ -438,13 +443,15 @@ impl Shell {
         }
         let rel = rel?;
         let publishing = cx.global::<Publishing>();
-        let plan = publish::plan(
+        let mut plan = publish::plan(
             &post,
             &files_of(&post),
             first_reply_of(&post),
             publishing.channel_list(),
             &publishing.picks(&rel),
         );
+        let not_carried = publish::not_carried(&post, &plan);
+        plan.left_out.extend(not_carried);
         if plan.targets.is_empty() {
             let mut text = "Nothing to send: no channel takes this post.".to_string();
             for left in &plan.left_out {
@@ -989,13 +996,17 @@ impl Shell {
     }
 }
 
-/// The files that go with a post. Posts have none yet: when the Post
-/// Draft gets its assets (another lane), they go here.
+/// The files that go to Postiz with a post: none yet. A post's own files
+/// (`assets:`, from the post flow) are not uploaded; `publish::not_carried`
+/// lists them in the confirmation as not included. Sending them is a
+/// follow-up (`memory/decisions.md`, 2026-12-04).
 fn files_of(_post: &Post) -> Vec<PathBuf> {
     Vec::new()
 }
 
-/// A post's first reply. Posts have none yet: another lane adds it.
+/// The first reply that goes to Postiz with a post: none yet. The post
+/// flow's replies are per platform (`### Reply`) and are listed as not
+/// included, as the files are.
 fn first_reply_of(_post: &Post) -> Option<&str> {
     None
 }

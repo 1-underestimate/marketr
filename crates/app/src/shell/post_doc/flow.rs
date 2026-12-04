@@ -194,6 +194,16 @@ impl PostDoc {
         checks::check(&self.post, post_plan::today(), &exists, &others)
     }
 
+    /// What to look at before the post goes out, as sentences: the
+    /// confirmation of Post now and Schedule... (Postiz) lists them.
+    pub(in crate::shell) fn finding_lines(&self) -> Vec<String> {
+        let today = post_plan::today();
+        self.findings()
+            .iter()
+            .map(|finding| post_flow::finding_line(finding, today))
+            .collect()
+    }
+
     /// Set to Ready: the status bar says how much there is to look at.
     pub(super) fn say_findings(&mut self, cx: &mut Context<Self>) {
         let found = self.findings().len();
@@ -905,8 +915,8 @@ impl PostDoc {
     }
 
     /// Runs `go` now, or after a yes when posts need one and this one has
-    /// none.
-    fn asking_first(
+    /// none. Post now and Schedule... (Postiz) ask through here too.
+    pub(in crate::shell) fn asking_first(
         &mut self,
         what: &'static str,
         go: fn(&mut PostDoc, &mut Window, &mut Context<PostDoc>),

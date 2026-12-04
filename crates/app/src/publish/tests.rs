@@ -357,6 +357,48 @@ fn a_plan_lists_what_goes_where_and_what_does_not() {
     assert_eq!(empty.requests(), 0);
 }
 
+#[test]
+fn files_and_replies_of_the_post_flow_are_said_not_to_go() {
+    let channels = vec![channel("x1", "x", "Brand"), channel("t1", "threads", "Brand")];
+    let mut post = make_post(&["x", "threads"], "Base text");
+    // Nothing of the post flow: nothing to say.
+    let plain = plan(&post, &[], None, &channels, &Picks::default());
+    assert!(not_carried(&post, &plain).is_empty());
+
+    post.assets = vec!["media/a.png".into(), "media/b.mp4".into()];
+    post.set_reply("x", "Link in the reply");
+    post.set_reply("threads", "  ");
+    let with = plan(&post, &[], None, &channels, &Picks::default());
+    let said: Vec<(String, String)> = not_carried(&post, &with)
+        .into_iter()
+        .map(|left| (left.name, left.reason))
+        .collect();
+    assert_eq!(
+        said,
+        [
+            (
+                "Files".to_string(),
+                "2 files are not sent through Postiz yet; add them there, or post this one by hand".to_string()
+            ),
+            (
+                "First reply on X".to_string(),
+                "not sent through Postiz yet; copy it under the post once it is up".to_string()
+            ),
+        ]
+    );
+    // In the confirmation, under Not included; its findings start empty.
+    let mut with = with;
+    with.left_out.extend(not_carried(&post, &with));
+    let confirmation = confirmation(&with, When::Now, "");
+    assert!(confirmation.left_out.iter().any(|line| line.starts_with("Files: 2 files are not sent")));
+    assert!(confirmation.left_out.iter().any(|line| line.starts_with("First reply on X: not sent")));
+    assert!(confirmation.findings.is_empty());
+
+    // A first reply that does go is not listed.
+    let carried = plan(&post, &[], Some("Link in the reply"), &channels, &Picks::default());
+    assert!(!not_carried(&post, &carried).iter().any(|left| left.name.starts_with("First reply")));
+}
+
 // --- When -----------------------------------------------------------------------
 
 #[test]
