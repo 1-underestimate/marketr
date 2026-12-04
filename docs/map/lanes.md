@@ -42,6 +42,8 @@
 | `motion` | ファイルツリー、ドック、並べ替えたペインが滑って動く。持ち主: 「スムーズなアニメーションつけてほしい。ヌルって入っていく感じで」 | `briefs/motion.md` | 次に出す（`arrange` が入ったので出せる） |
 | `settings` | 設定を横長のポップアップ（分類と検索）に作り直す。Keys のページで全コマンドのキーを変えられる。持ち主: 「key bind も設定から変更できる？設定が質素なので pop up で横長に」 | `briefs/settings.md` | あとで出す（`extensions`、`post-clip`、`motion` が設定に行を足すので、その後に） |
 
+| `web-light` | 画面に出ていないページのメモリを絞る（WebView2 の低メモリの指定、休止の断られ方を調べる、数字を測る）。持ち主: 「edge browser を使ってるって出てるが、重くなるくね？」 | `briefs/web-light.md` | 作業中 |
+
 同時に走らせるのは 2 本まで（16 GB の機械で、持ち主が使っている。SNS のページは重い）。取り込みの順は `social-deck` → `guide` → `post-clip` → `extensions`。ぶつかりそうな所: `shell/browser.rs`（`social-deck` は列の見出し、`post-clip` はクリップの受け口）、`shell/settings.rs`（`guide`、`post-clip`、`extensions` がそれぞれ 1 か所足す）、`crates/web-pane/src/native.rs`（`post-clip` と `extensions`）、`panes.rs` と `views.rs`（`guide` がビューを 1 つ足す）。
 
 ## 2. 取り込みの順番
