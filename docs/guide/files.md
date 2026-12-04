@@ -106,6 +106,49 @@ extract: links
 - As in a clip's quotation, the page's text is written as plain characters (`[`, `<`, `#`, `|` and the like get a `\`) and every address is cleaned.
 - At most 1 MB of Markdown. A longer extract is cut between two blocks, and its last line says `[The extract was cut here.]`.
 
+**Posts clipped from X.** On X, every post has a Clip button at the end of its row of actions (reply, repost, like, …), in the Browser and in the SNS columns alike. One press saves that post as a clip with two more keys: `author` (the name and the handle) and `posted` (when it was posted, in your local time: as the page gives it, or else as the post's number holds it; posts from before November 2010 may have none).
+
+```markdown
+---
+type: clip
+url: "https://x.com/alice/status/1795936320123456789"
+title: "Alice Example (@alice): First line of the post"
+clipped: 2026-11-29T16:12:00+09:00
+author: "Alice Example (@alice)"
+posted: 2026-11-29T15:00:30+09:00
+---
+
+# Alice Example (@alice): First line of the post
+
+> First line of the post
+> second line https://example.com/real
+> [The timeline showed only this much of the post.]
+
+Reposted by Bob (@bob).
+
+Quoting:
+
+> > Carol (@carol)
+> > The quoted post's text
+> > [The quoted post](https://x.com/carol/status/42)
+
+Pictures:
+
+- [Picture 1](https://pbs.twimg.com/media/AAA?format=jpg&name=small)
+
+The post has a video. The video itself was not saved.
+
+Counts when clipped: 12 replies, 1 repost, 3,456 likes, 1,234,567 views.
+
+[Alice Example (@alice): First line of the post](https://x.com/alice/status/1795936320123456789)
+```
+
+- `url` is the post's own address, always written as `https://x.com/<handle>/status/<number>`. The title names the author and starts the text.
+- The quotation is the post's text as the page showed it, line breaks kept; a shortened link (`t.co`) is written as the address it stands for, cleaned like every address. When the timeline showed only part of the post ("Show more"), the quotation ends with `[The timeline showed only this much of the post.]`.
+- Then, each only when the post has it: who reposted it into your timeline, the post it quotes (as a quotation inside a quotation, with its link), the addresses of its pictures (the pictures themselves are not downloaded), whether it has a video (not downloaded either), and the counts the page showed, as they were at that moment.
+- A post is saved once. Pressing Clip on a post that is already in `clips/` writes nothing; the status bar names the file it is in. That is found by the post's number, so it holds also when the post was clipped from twitter.com or with other counts.
+- To stop the buttons, turn off **Clip button on posts** in Settings. Pages opened after that have none.
+
 ### Posts
 
 A post is also a Markdown file, with `type: post` in its frontmatter.

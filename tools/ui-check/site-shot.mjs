@@ -7,8 +7,21 @@
 // Steps: "wait:ms", "y:pixels" (scroll to), "f:0.4" (scroll to that share of
 // the page), "shot:name", "click:x,y" (viewport pixels), "move:x,y",
 // "eval:javascript". Errors the page logs are printed at the end.
+//
+// For a script that runs in an isolated world of its own (web-pane's post
+// buttons), without the network:
+//   --serve <url>=<file>   answer requests for <url> with <file>; every other
+//                          request fails, so nothing reaches the network
+//   --isolated a.js,b.js --world <name> --binding <name>
+//                          join the files in one function and add it to every
+//                          new document in that world; each call of the binding
+//                          prints "binding: <payload>"
+//   --bare                 enable the Page domain only (not Runtime or Log), as
+//                          the app runs pages; page errors are then not printed
+// Step "bind" exposes the binding to that world of the page now (as the app does
+// when a document has loaded); "answer:javascript" runs in that world.
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync, rmSync, existsSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync, rmSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -19,11 +32,19 @@ const EDGE = [
 ].find(existsSync);
 
 const args = process.argv.slice(2);
-const opt = { width: 1280, height: 800, theme: null, lang: null, reduced: false };
+const opt = { width: 1280, height: 800, theme: null, lang: null, reduced: false,
+  serve: new Map(), isolated: [], world: null, binding: null, runtime: true };
 const rest = [];
 for (let i = 0; i < args.length; i++) {
   const a = args[i];
-  if (a === "--width") opt.width = Number(args[++i]);
+  if (a === "--serve") {
+    const [from, file] = args[++i].split(/=(.*)/s);
+    opt.serve.set(from, file);
+  } else if (a === "--isolated") opt.isolated = args[++i].split(",");
+  else if (a === "--world") opt.world = args[++i];
+  else if (a === "--binding") opt.binding = args[++i];
+  else if (a === "--bare") opt.runtime = false;
+  else if (a === "--width") opt.width = Number(args[++i]);
   else if (a === "--height") opt.height = Number(args[++i]);
   else if (a === "--theme") opt.theme = args[++i];
   else if (a === "--lang") opt.lang = args[++i];
@@ -58,6 +79,8 @@ async function pageSocket() {
 }
 
 const problems = [];
+// The context of the last call of the binding, for "answer:".
+let bindingContext = null;
 let ws, nextId = 1;
 const pending = new Map();
 function send(method, params = {}) {
@@ -84,11 +107,34 @@ try {
       problems.push(`log: ${msg.params.entry.text} (${msg.params.entry.url || ""})`);
     } else if (msg.method === "Runtime.consoleAPICalled" && msg.params.type === "error") {
       problems.push(`console.error: ${msg.params.args.map((a) => a.value ?? a.description).join(" ")}`);
+    } else if (msg.method === "Runtime.bindingCalled" && msg.params.name === opt.binding) {
+      bindingContext = msg.params.executionContextId;
+      console.log("binding:", msg.params.payload);
+    } else if (msg.method === "Fetch.requestPaused") {
+      const { requestId, request } = msg.params;
+      const file = opt.serve.get(request.url.split("#")[0]);
+      if (file) {
+        const type = file.endsWith(".html") ? "text/html; charset=utf-8" : "application/octet-stream";
+        send("Fetch.fulfillRequest", { requestId, responseCode: 200,
+          responseHeaders: [{ name: "Content-Type", value: type }],
+          body: readFileSync(file).toString("base64") }).catch(() => {});
+      } else {
+        send("Fetch.failRequest", { requestId, errorReason: "BlockedByClient" }).catch(() => {});
+      }
     }
   };
+  // The Page domain is what lets scripts be added to new documents.
   await send("Page.enable");
-  await send("Runtime.enable");
-  await send("Log.enable");
+  if (opt.runtime) {
+    await send("Runtime.enable");
+    await send("Log.enable");
+  }
+  if (opt.serve.size) await send("Fetch.enable", { patterns: [{ urlPattern: "*" }] });
+  if (opt.isolated.length) {
+    const joined = opt.isolated.map((file) => readFileSync(file, "utf8")).join("\n");
+    const source = `(() => {\n'use strict';\n${joined}\n})();`;
+    await send("Page.addScriptToEvaluateOnNewDocument", { source, worldName: opt.world });
+  }
   await send("Emulation.setDeviceMetricsOverride", {
     width: opt.width, height: opt.height, deviceScaleFactor: 1, mobile: opt.width < 600,
   });
@@ -119,6 +165,15 @@ try {
     } else if (kind === "eval") {
       const r = await evaluate(arg);
       console.log("eval:", JSON.stringify(r.result?.value ?? r.exceptionDetails?.text ?? null));
+    } else if (kind === "bind") {
+      const { frameTree } = await send("Page.getFrameTree");
+      const world = await send("Page.createIsolatedWorld", { frameId: frameTree.frame.id, worldName: opt.world });
+      bindingContext = world.executionContextId;
+      await send("Runtime.addBinding", { name: opt.binding, executionContextId: bindingContext });
+      console.log("bound in context", bindingContext);
+    } else if (kind === "answer") {
+      const r = await send("Runtime.evaluate", { expression: arg, contextId: bindingContext, returnByValue: true });
+      console.log("answer:", JSON.stringify(r.result?.value ?? r.exceptionDetails?.text ?? null));
     } else if (kind === "click" || kind === "move") {
       const [x, y] = arg.split(",").map(Number);
       await send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });

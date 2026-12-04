@@ -21,7 +21,7 @@ use raw_window_handle::{HandleError, HasWindowHandle, RawWindowHandle, Win32Wind
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use webview2_com::{
     AcceleratorKeyPressedEventHandler, CallDevToolsProtocolMethodCompletedHandler, CapturePreviewCompletedHandler,
-    ClearBrowsingDataCompletedHandler,
+    ClearBrowsingDataCompletedHandler, DOMContentLoadedEventHandler, DevToolsProtocolEventReceivedEventHandler,
     CoreWebView2EnvironmentOptions, CreateCoreWebView2EnvironmentCompletedHandler, ExecuteScriptCompletedHandler,
     FocusChangedEventHandler, HistoryChangedEventHandler, LaunchingExternalUriSchemeEventHandler,
     NavigationCompletedEventHandler, NavigationStartingEventHandler, NewWindowRequestedEventHandler,
@@ -49,6 +49,7 @@ use crate::keys::{KeyInput, KeyPhase, KeyRoute, Shortcut, match_reserved};
 use crate::lifecycle::{DevRect, RegionPlan};
 use crate::local::{self, LocalFolder};
 use crate::policy::{self, DownloadDecision, DownloadPlan, DownloadRequest, PermissionKind, PermissionPolicy, Refusal};
+use crate::post_clip::{self, PressOutcome};
 use crate::profile::{Launch, dir_key};
 use crate::settings::{BrowserSettings, ColorScheme, TrackingPrevention};
 
@@ -86,6 +87,9 @@ pub(crate) enum NativeEvent {
     /// says the answer is `Runtime.evaluate`'s (a pick), else the script's
     /// own JSON.
     Extract { seq: u64, devtools: bool, result: Result<String, String> },
+    /// The page script's binding was called (a post's Clip button was
+    /// pressed): the event's parameters as WebView2 gave them.
+    PostPress(String),
     ProcessFailed(i32),
 }
 
@@ -140,6 +144,18 @@ pub(crate) struct Shared {
     /// The extension whose own pages this view may show (its popup);
     /// fixed for the life of the view. `None` refuses every extension page.
     pub extension_scope: Option<String>,
+    /// Whether the posts of a post site get their Clip buttons.
+    pub post_clip: Cell<bool>,
+    /// Whether the post script should be added to new documents now: on,
+    /// and the page being opened is on a post site.
+    pub post_want: Cell<bool>,
+    /// The post script's identifier while it is added.
+    pub post_script: RefCell<Option<String>>,
+    /// A call that adds or removes the post script has not answered yet.
+    pub post_busy: Cell<bool>,
+    /// The DevTools Page domain was enabled (on the first addition of the
+    /// post script; never before, and then for the life of the view).
+    pub page_domain: Cell<bool>,
 }
 
 impl Shared {
@@ -162,6 +178,11 @@ impl Shared {
             lock,
             quiet_navigation: Cell::new(None),
             extension_scope,
+            post_clip: Cell::new(false),
+            post_want: Cell::new(false),
+            post_script: RefCell::new(None),
+            post_busy: Cell::new(false),
+            page_domain: Cell::new(false),
         })
     }
 
@@ -463,6 +484,9 @@ pub(crate) struct NativeWeb {
     region: RefCell<Option<RegionPlan>>,
     shared: Rc<Shared>,
     tx: Tx,
+    /// Receives the calls of the post script's binding; kept while the
+    /// view lives.
+    post_receiver: RefCell<Option<ICoreWebView2DevToolsProtocolEventReceiver>>,
 }
 
 impl NativeWeb {
@@ -482,6 +506,7 @@ impl NativeWeb {
             region: RefCell::new(None),
             shared,
             tx,
+            post_receiver: RefCell::new(None),
         };
         this.register().map_err(|e| format!("event registration failed: {}", e.message()))?;
         if let Some(lock) = this.shared.lock.clone() {
@@ -639,6 +664,12 @@ impl NativeWeb {
                             let mut p = PWSTR::null();
                             args.Uri(&mut p)?;
                             let url = take_pwstr(p);
+                            // The post script goes into the new document
+                            // only on a post site.
+                            if let Some(wv) = &wv {
+                                let want = shared.post_clip.get() && post_clip::is_post_site(&url);
+                                sync_post_script(wv, &shared, want);
+                            }
                             let (mut user, mut redirected) = (Default::default(), Default::default());
                             args.IsUserInitiated(&mut user)?;
                             args.IsRedirected(&mut redirected)?;
@@ -722,6 +753,48 @@ impl NativeWeb {
                             let url = take_pwstr(p);
                             let scheme = url.split(':').next().unwrap_or("").to_ascii_lowercase();
                             Self::send(&tx, NativeEvent::Refused { url, refusal: Refusal::Scheme(scheme) });
+                        }
+                        Ok(())
+                    })),
+                    &mut token,
+                )?;
+            }
+
+            // A post's Clip button (see `post_clip`): the calls of the
+            // binding arrive here; once a post site's document has loaded,
+            // the binding goes into the script's world of it. The Page
+            // domain is enabled only when the script is first added
+            // (`sync_post_script`). A locked view runs no page script and
+            // gets none.
+            if self.shared.lock.is_none() {
+                let tx = self.tx.clone();
+                let receiver = core.GetDevToolsProtocolEventReceiver(w!("Runtime.bindingCalled"))?;
+                receiver.add_DevToolsProtocolEventReceived(
+                    &DevToolsProtocolEventReceivedEventHandler::create(Box::new(move |_, args| {
+                        if let Some(args) = args {
+                            let mut p = PWSTR::null();
+                            args.ParameterObjectAsJson(&mut p)?;
+                            Self::send(&tx, NativeEvent::PostPress(take_pwstr(p)));
+                        }
+                        Ok(())
+                    })),
+                    &mut token,
+                )?;
+                *self.post_receiver.borrow_mut() = Some(receiver);
+                let shared = self.shared.clone();
+                core.cast::<ICoreWebView2_2>()?.add_DOMContentLoaded(
+                    &DOMContentLoadedEventHandler::create(Box::new(move |wv, _| {
+                        let Some(wv) = wv else { return Ok(()) };
+                        // Also when the script's addition has not answered
+                        // yet: a world without the script holds nothing
+                        // that calls the binding.
+                        if !shared.post_clip.get() {
+                            return Ok(());
+                        }
+                        let mut p = PWSTR::null();
+                        wv.Source(&mut p)?;
+                        if post_clip::is_post_site(&take_pwstr(p)) {
+                            bind_post_world(&wv);
                         }
                         Ok(())
                     })),
@@ -1127,6 +1200,26 @@ impl NativeWeb {
         let _ = unsafe { self.core.ExecuteScript(&HSTRING::from(crate::extract::CANCEL_PICK_SCRIPT), &handler) };
     }
 
+    /// Turn the posts' Clip buttons on or off for the documents this view
+    /// opens from now on. The page that shows keeps what it has.
+    pub fn set_post_clip(&self, on: bool) {
+        self.shared.post_clip.set(on);
+        let mut p = PWSTR::null();
+        // SAFETY: a plain COM getter; the string is freed by take_pwstr.
+        let url = unsafe { self.core.Source(&mut p) }.map(|()| take_pwstr(p)).unwrap_or_default();
+        sync_post_script(&self.core, &self.shared, on && post_clip::is_post_site(&url));
+    }
+
+    /// Tell the post script what came of press `press`, in the isolated
+    /// world it came from. A page that has gone answers nothing.
+    pub fn answer_post(&self, context: i64, press: u32, outcome: PressOutcome) {
+        let handler = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|_, _| Ok(())));
+        let params = HSTRING::from(post_clip::answer_params(context, press, outcome));
+        // SAFETY: a fixed method; the parameters hold numbers and a fixed
+        // word; the handler is reference counted.
+        let _ = unsafe { self.core.CallDevToolsProtocolMethod(w!("Runtime.evaluate"), &params, &handler) };
+    }
+
     /// Run `script` in the page and get its JSON result (a test hook).
     pub fn run_script(&self, script: &str) -> oneshot::Receiver<Result<String, String>> {
         let (tx, rx) = oneshot::channel();
@@ -1392,6 +1485,99 @@ fn quiet_end(wv: &ICoreWebView2, args: &ICoreWebView2NavigationCompletedEventArg
     // SAFETY: the script is a constant; the handler is reference counted.
     if let Err(e) = unsafe { wv.ExecuteScript(&HSTRING::from(PAUSE_MEDIA), &handler) } {
         log::warn!("could not pause a local file's media ({}); the view stays muted", e.message());
+    }
+}
+
+/// Adds the post script to new documents (`want`) or takes it away, one
+/// call at a time; a change asked for while a call is out is made when it
+/// answers. A call that fails is not tried again until the next navigation.
+fn sync_post_script(core: &ICoreWebView2, shared: &Rc<Shared>, want: bool) {
+    shared.post_want.set(want);
+    if shared.post_busy.get() {
+        return;
+    }
+    let added = shared.post_script.borrow().clone();
+    let (method, params) = match (want, added) {
+        (true, None) => ("Page.addScriptToEvaluateOnNewDocument", post_clip::add_script_params()),
+        (false, Some(id)) => ("Page.removeScriptToEvaluateOnNewDocument", post_clip::remove_script_params(&id)),
+        _ => return,
+    };
+    // Adding a script to new documents needs the Page domain; it is
+    // switched on here, the first time, and not before: a view that never
+    // shows a post site with the buttons on never has it. Calls run in
+    // order, so it is on before the script is added.
+    if want && !shared.page_domain.replace(true) {
+        devtools_call(core, "Page.enable", "{}".to_string(), |_| {});
+    }
+    shared.post_busy.set(true);
+    let (view, done) = (core.clone(), shared.clone());
+    let handler = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |result, json| {
+        done.post_busy.set(false);
+        match result {
+            Ok(()) if want => match post_clip::script_identifier(&json) {
+                Some(id) => *done.post_script.borrow_mut() = Some(id),
+                None => {
+                    log::warn!("the Clip buttons on posts were added without an identifier: {json}");
+                    return Ok(());
+                }
+            },
+            Ok(()) => *done.post_script.borrow_mut() = None,
+            Err(e) => {
+                log::warn!("the Clip buttons on posts could not be {}: {}", if want { "added" } else { "removed" }, e.message());
+                return Ok(());
+            }
+        }
+        sync_post_script(&view, &done, done.post_want.get());
+        Ok(())
+    }));
+    // SAFETY: a fixed method and parameters; the handler is reference counted.
+    let started = unsafe { core.CallDevToolsProtocolMethod(&HSTRING::from(method), &HSTRING::from(params), &handler) };
+    if let Err(e) = started {
+        shared.post_busy.set(false);
+        log::warn!("the Clip buttons on posts could not be changed: {}", e.message());
+    }
+}
+
+/// Exposes the post script's binding to its world of the document that
+/// shows, and to nothing else: the main frame, then that world's context
+/// (`Page.createIsolatedWorld` hands back the world of that name), then
+/// the binding for that one context.
+fn bind_post_world(core: &ICoreWebView2) {
+    let view = core.clone();
+    devtools_call(core, "Page.getFrameTree", "{}".to_string(), move |answer| {
+        let Some(frame) = post_clip::main_frame_id(&answer) else {
+            log::warn!("the Clip buttons on posts found no frame");
+            return;
+        };
+        let world = view.clone();
+        devtools_call(&view, "Page.createIsolatedWorld", post_clip::world_params(&frame), move |answer| {
+            match post_clip::world_context(&answer) {
+                Some(context) => devtools_call(&world, "Runtime.addBinding", post_clip::binding_params(context), |_| {}),
+                None => log::warn!("the Clip buttons on posts found no world: {answer}"),
+            }
+        });
+    });
+}
+
+/// Calls a DevTools protocol method and hands its answer to `then`; a call
+/// that fails is logged.
+fn devtools_call(core: &ICoreWebView2, method: &'static str, params: String, then: impl FnOnce(String) + 'static) {
+    let then = RefCell::new(Some(then));
+    let handler = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |result, json| {
+        match result {
+            Ok(()) => {
+                if let Some(then) = then.borrow_mut().take() {
+                    then(json);
+                }
+            }
+            Err(e) => log::warn!("{method} failed: {}", e.message()),
+        }
+        Ok(())
+    }));
+    // SAFETY: a fixed method; the handler is reference counted.
+    let started = unsafe { core.CallDevToolsProtocolMethod(&HSTRING::from(method), &HSTRING::from(params), &handler) };
+    if let Err(e) = started {
+        log::warn!("{method} could not be called: {}", e.message());
     }
 }
 

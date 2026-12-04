@@ -47,6 +47,7 @@ struct Values {
     rail_views: bool,
     developer_mode: bool,
     posts_need_approval: bool,
+    post_clip_buttons: bool,
 }
 
 impl Render for SettingsView {
@@ -67,6 +68,7 @@ impl Render for SettingsView {
                 rail_views: shell.rail_views,
                 developer_mode: shell.developer_mode,
                 posts_need_approval: shell.posts.need_approval,
+                post_clip_buttons: shell.post_clip_buttons,
             }
         };
         let weak = self.shell.clone();
@@ -153,6 +155,18 @@ impl Render for SettingsView {
                         cx,
                     ),
                 ],
+                cx,
+            ))
+            .child(group(
+                "Browser",
+                vec![row(
+                    "Clip button on posts",
+                    "Adds a Clip button to each post on x.com pages shown in the app; one press saves that post in clips/. Pages opened after a change follow it.",
+                    switch("settings-post-clip", "Clip button on posts", values.post_clip_buttons)
+                        .on_click(on_shell(|shell, on, _, cx| shell.set_post_clip_buttons(on, cx)))
+                        .into_any_element(),
+                    cx,
+                )],
                 cx,
             ))
             .child(group("Posting", vec![postiz_guide_link(self.shell.clone()), posting.into_any_element()], cx))
@@ -264,6 +278,16 @@ impl Shell {
         let view = cx.new(|cx| SettingsView::new(&shell, cx));
         self.settings = Some(view.downgrade());
         overlays::open_settings(view, window, cx);
+    }
+
+    /// Turns the Clip button on every post on X on or off; saved. The
+    /// open pages are told, and follow from their next page on.
+    pub fn set_post_clip_buttons(&mut self, on: bool, cx: &mut Context<Self>) {
+        if self.post_clip_buttons != on {
+            self.post_clip_buttons = on;
+            self.apply_post_clip_buttons(cx);
+            cx.notify();
+        }
     }
 
     /// Shows or hides the view buttons in the navigation rail; saved.

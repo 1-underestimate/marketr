@@ -72,7 +72,7 @@ mod on_windows {
     use web_pane::local::{MediaKind, media_kind};
     use web_pane::{
         BrowserEvent, BrowserOptions, BrowserView, ColorScheme, LocalFolder, NewWindowAction,
-        OverlayKind, OverlayToken, Profile, ReservedShortcut, WebLayer,
+        OverlayKind, OverlayToken, PostPress, PressOutcome, Profile, ReservedShortcut, WebLayer,
     };
 
     use super::super::Shell;
@@ -184,6 +184,9 @@ mod on_windows {
         /// The page that has the keyboard, if one does: a click into an SNS
         /// column's page selects that column.
         page_focus: Option<Key>,
+        /// The posts (by status number) whose Clip button was pressed and
+        /// whose note is being saved: a second press waits for the first.
+        posts_in_flight: HashSet<String>,
     }
 
     impl Web {
@@ -209,6 +212,7 @@ mod on_windows {
                 restore,
                 scratch,
                 page_focus: None,
+                posts_in_flight: HashSet::new(),
             }
         }
 
@@ -879,6 +883,8 @@ mod on_windows {
             options.card_radius = ui::CARD_RADIUS;
             options.card_border = ui::CARD_BORDER;
             options.page_background = page_background(cx);
+            // A Clip button on every post on X, in a tab and a column alike.
+            options.post_clip = self.post_clip_buttons;
             let layer = self.web.layer.clone();
             let view = cx.new(|cx| BrowserView::new(&layer, options, window, cx));
             let events = cx.subscribe_in(
@@ -1071,6 +1077,13 @@ mod on_windows {
                 BrowserEvent::PickCancelled => {
                     self.show_status("Picking was cancelled. Nothing was saved.", cx);
                 }
+                BrowserEvent::PostPressed(press) => self.on_post_pressed(view, press, window, cx),
+                // Said where it is seen, without a notification that would
+                // freeze the pages.
+                BrowserEvent::PostPressRefused(reason) => {
+                    self.log_warning(reason, cx);
+                    self.show_status(reason.clone(), cx);
+                }
                 // The view shows these itself; the log keeps them.
                 BrowserEvent::NavigationRefused { url, reason } => {
                     self.log_warning(format!("The browser refused {url} ({reason:?})"), cx);
@@ -1164,6 +1177,99 @@ mod on_windows {
                     };
                     overlays::notify_warning(message, window, cx);
                 }
+            }
+        }
+
+        /// The Clip button of a post on a page was pressed: what the post
+        /// showed (untrusted data) becomes a clip note in the open folder's
+        /// `clips/`, off the UI thread, unless the folder holds that post
+        /// already. The button is told what came of it. Nothing is asked:
+        /// a clip is small, and undone by deleting its file.
+        fn on_post_pressed(
+            &mut self,
+            view: &Entity<BrowserView>,
+            press: &PostPress,
+            window: &mut Window,
+            cx: &mut Context<Self>,
+        ) {
+            let at = UNIX_EPOCH + Duration::from_millis(press.pressed_at_ms);
+            let offset = clip_io::local_offset_minutes(at);
+            let post = match clip_io::post_from_page(&press.json, press.pressed_at_ms, offset) {
+                Ok(post) => post,
+                Err(reason) => {
+                    view.read(cx).answer_post(press, PressOutcome::Failed);
+                    let message = format!("Could not clip the post: {reason}");
+                    self.log_warning(&message, cx);
+                    self.show_status(message, cx);
+                    return;
+                }
+            };
+            let handle = post.handle_label();
+            let Some(root) = self.file_tree.read(cx).folder().map(PathBuf::from) else {
+                view.read(cx).answer_post(press, PressOutcome::Failed);
+                let message = format!("Could not clip {handle}'s post: open a folder to save clips.");
+                self.log_info(&message, cx);
+                self.show_status(message, cx);
+                return;
+            };
+            let status = post.status.clone();
+            if !self.web.posts_in_flight.insert(status.clone()) {
+                view.read(cx).answer_post(press, PressOutcome::Failed);
+                self.show_status(format!("{handle}'s post is being clipped already."), cx);
+                return;
+            }
+            let (view, press) = (view.downgrade(), press.clone());
+            let task = cx.background_spawn(async move { clip_io::save_post_into(&root, &post) });
+            cx.spawn_in(window, async move |this, cx| {
+                let saved = task.await;
+                let _ = this.update_in(cx, |shell, _, cx| shell.post_saved(view, press, status, handle, saved, cx));
+            })
+            .detach();
+        }
+
+        /// Says what came of a post's clip in the status bar and the log,
+        /// tells its button, and lists a new note at once.
+        fn post_saved(
+            &mut self,
+            view: WeakEntity<BrowserView>,
+            press: PostPress,
+            status: String,
+            handle: String,
+            saved: Result<clip_io::PostSaved, String>,
+            cx: &mut Context<Self>,
+        ) {
+            self.web.posts_in_flight.remove(&status);
+            let outcome = match &saved {
+                Ok(clip_io::PostSaved::New(_)) => PressOutcome::Saved,
+                Ok(clip_io::PostSaved::Already(_)) => PressOutcome::Already,
+                Err(_) => PressOutcome::Failed,
+            };
+            if let Some(view) = view.upgrade() {
+                view.read(cx).answer_post(&press, outcome);
+            }
+            match saved {
+                Ok(saved) => {
+                    let message = clip_io::post_message(&handle, &saved);
+                    self.log_info(&message, cx);
+                    self.show_status(message, cx);
+                    if matches!(saved, clip_io::PostSaved::New(_)) {
+                        self.index.update(cx, |index, cx| index.reload_soon(cx));
+                        self.clips_changed(cx);
+                    }
+                }
+                Err(reason) => {
+                    let message = format!("Could not clip {handle}'s post: {reason}");
+                    self.log_warning(&message, cx);
+                    self.show_status(message, cx);
+                }
+            }
+        }
+
+        /// The open pages follow the setting from their next page on.
+        pub(in super::super) fn apply_post_clip_buttons(&mut self, cx: &mut Context<Self>) {
+            let on = self.post_clip_buttons;
+            for pane in self.web.panes.values() {
+                pane.view.update(cx, |view, _| view.set_post_clip(on));
             }
         }
 
@@ -1343,6 +1449,8 @@ mod elsewhere {
         pub fn clip_focused_page(&mut self, cx: &mut Context<Self>) {
             self.show_status("There is no page to clip here.", cx);
         }
+
+        pub(in super::super) fn apply_post_clip_buttons(&mut self, _cx: &mut Context<Self>) {}
 
         pub fn extract_focused_page(&mut self, _kind: app_core::ExtractKind, cx: &mut Context<Self>) {
             self.show_status("There is no page to extract here.", cx);

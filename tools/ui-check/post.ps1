@@ -14,6 +14,11 @@ Steps (x,y are pixels in the captured picture):
   hwheel:x,y,delta        sideways wheel message (what Shift + wheel would give)
   type:text (any text, Japanese too: one WM_CHAR per UTF-16 unit; no IME)
   key:virtual-key  shot:name  wait:ms  new:path (writes a file)  mem:filter
+  pclick:x,y  pmove:x,y  a click (or a move) inside a web page: posted to the deepest child
+                          window of this app copy's own window at that point (the page's
+                          window, which WebView2 parents under it), in its own coordinates
+  steps:path              wait (up to ten minutes) for that file, then run the steps in it, one
+                          per line: to decide the next steps after looking at a picture
 App arguments with spaces are quoted. Without --folder in -AppArgs, the app gets
 --folder <a new empty scratch folder> (a debug build without it opens the owner's
 Dummy-project). -Temp gives the app copy TEMP and TMP of its own (its own throwaway
@@ -52,6 +57,9 @@ public static class PM {
     // Unicode: typed text (WM_CHAR) reaches the app as it is, Japanese too.
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
     [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+    [DllImport("user32.dll")] public static extern bool ScreenToClient(IntPtr h, ref POINT p);
+    [DllImport("user32.dll")] public static extern IntPtr ChildWindowFromPointEx(IntPtr h, POINT p, uint flags);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int n);
 }
 '@
 [PM]::SetProcessDPIAware() | Out-Null
@@ -133,8 +141,20 @@ function Post-Wheel([uint32]$msg, [string]$arg) {
 }
 
 try {
-    foreach ($step in $Steps) {
+    $queue = [System.Collections.Generic.List[string]]::new([string[]]$Steps)
+    for ($i = 0; $i -lt $queue.Count; $i++) {
+        $step = $queue[$i]
         $kind, $arg = $step -split ':', 2
+        if ($kind -eq 'steps') {
+            $deadline = (Get-Date).AddMinutes(10)
+            while (-not (Test-Path -LiteralPath $arg) -and (Get-Date) -lt $deadline -and -not $proc.HasExited) { Start-Sleep -Milliseconds 500 }
+            if (Test-Path -LiteralPath $arg) {
+                $more = @(Get-Content -LiteralPath $arg | Where-Object { $_.Trim() })
+                $queue.InsertRange($i + 1, [string[]]$more)
+                "steps from $arg`: $($more -join ' ')"
+            } else { "no steps came in $arg" }
+            continue
+        }
         if ($proc.HasExited) { "app exited during steps"; break }
         switch ($kind) {
             'wait' { Start-Sleep -Milliseconds ([int]$arg) }
@@ -161,9 +181,10 @@ try {
                 Start-Sleep -Milliseconds 120
                 Post $down $held $x1 $y1
                 Start-Sleep -Milliseconds 120
-                foreach ($i in 1..12) {
-                    $x = [int]($x1 + ($x2 - $x1) * $i / 12)
-                    $y = [int]($y1 + ($y2 - $y1) * $i / 12)
+                # Not $i: that is the step loop's place in the queue.
+                foreach ($k in 1..12) {
+                    $x = [int]($x1 + ($x2 - $x1) * $k / 12)
+                    $y = [int]($y1 + ($y2 - $y1) * $k / 12)
                     Post 0x0200 $held $x $y
                     Start-Sleep -Milliseconds 40
                 }
@@ -171,6 +192,36 @@ try {
                 Post $up 0 $x2 $y2
                 Start-Sleep -Milliseconds 900
                 "$kind $arg"
+            }
+            { $_ -eq 'pclick' -or $_ -eq 'pmove' } {
+                # The deepest visible child window under the point, below this
+                # copy's own window only.
+                $x, $y = ($arg -split ',') | ForEach-Object { [int]$_ }
+                [PM]::GetWindowRect($h, [ref]$r) | Out-Null
+                $screen = New-Object PM+POINT
+                $screen.X = $r.Left + $x; $screen.Y = $r.Top + $y
+                $target = $h
+                for ($depth = 0; $depth -lt 16; $depth++) {
+                    $p = $screen
+                    [PM]::ScreenToClient($target, [ref]$p) | Out-Null
+                    $child = [PM]::ChildWindowFromPointEx($target, $p, 5)   # skip invisible and transparent
+                    if ($child -eq [IntPtr]::Zero -or $child -eq $target) { break }
+                    $target = $child
+                }
+                $p = $screen
+                [PM]::ScreenToClient($target, [ref]$p) | Out-Null
+                $lp = [IntPtr]((($p.Y -band 0xFFFF) -shl 16) -bor ($p.X -band 0xFFFF))
+                $class = New-Object System.Text.StringBuilder 128
+                [PM]::GetClassName($target, $class, 128) | Out-Null
+                [PM]::PostMessage($target, 0x0200, [IntPtr]0, $lp) | Out-Null   # WM_MOUSEMOVE
+                Start-Sleep -Milliseconds 150
+                if ($kind -eq 'pclick') {
+                    [PM]::PostMessage($target, 0x0201, [IntPtr]1, $lp) | Out-Null   # WM_LBUTTONDOWN
+                    Start-Sleep -Milliseconds 60
+                    [PM]::PostMessage($target, 0x0202, [IntPtr]0, $lp) | Out-Null   # WM_LBUTTONUP
+                }
+                Start-Sleep -Milliseconds 900
+                "$kind $arg in $($class.ToString()) at $($p.X),$($p.Y)"
             }
             'wheel' { Post-Wheel 0x020A $arg; "wheel $arg" }    # WM_MOUSEWHEEL
             'hwheel' { Post-Wheel 0x020E $arg; "hwheel $arg" }  # WM_MOUSEHWHEEL

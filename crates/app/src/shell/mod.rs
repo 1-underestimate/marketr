@@ -133,6 +133,8 @@ pub struct Shell {
     converter: converter::Converter,
     /// The embedded browsers of Browser and SNS Columns panes.
     web: browser::Web,
+    /// Whether every post on X gets a Clip button inside the page; saved.
+    post_clip_buttons: bool,
     /// The SNS columns: which sites, in what order; saved.
     social: Columns,
     /// The column the SNS Columns panes show first; `None` is the first.
@@ -216,6 +218,7 @@ impl Shell {
             sections_fill,
             developer_mode,
             posts_need_approval,
+            post_clip_buttons,
             theme,
             guide_language,
             file_tree_visible,
@@ -318,6 +321,7 @@ impl Shell {
             posts: posts::Posts::new(posts_need_approval),
             converter: converter::Converter::default(),
             web,
+            post_clip_buttons,
             social,
             social_selected: None,
             social_room: HashMap::new(),
