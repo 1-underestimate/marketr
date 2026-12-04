@@ -75,12 +75,13 @@ fn ids(tabs: &[PageTab]) -> Vec<usize> {
 
 impl Shell {
     /// The tabs of a pane's strip, for the panes that have several: a
-    /// Browser pane's pages, an SNS Columns pane's columns, a Notes pane's
-    /// notes. `None` for a pane whose one tab is the pane itself.
+    /// Browser pane's pages, a Notes pane's notes. `None` for a pane whose
+    /// one tab is the pane itself. An SNS Columns pane's columns are not
+    /// tabs of a strip: each column's header is its tab (`social_deck`),
+    /// and with no columns the pane has its one tab.
     pub(super) fn strip_pages(&self, section: u32, pane: u32, kind: PaneKind, cx: &App) -> Option<Vec<PageTab>> {
         match kind {
             PaneKind::Browser => self.browser_tabs(section, pane, cx),
-            PaneKind::Social => self.social_tabs(),
             PaneKind::Notes => self.note_tabs(section, pane, cx),
             _ => None,
         }

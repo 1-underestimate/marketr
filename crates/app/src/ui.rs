@@ -97,13 +97,6 @@ pub const NOTE_EDITOR_INSET: f32 = 28.;
 pub const NOTE_TEXT_SIZE: f32 = 15.;
 /// Height of the line above a note with its path and whether it is saved.
 pub const NOTE_HEADER_HEIGHT: f32 = 26.;
-/// Height of a column's header in the SNS Columns pane.
-pub const SOCIAL_HEADER_HEIGHT: f32 = 34.;
-pub const SOCIAL_HEADER_PADDING_X: f32 = 10.;
-/// Gap between a column header's buttons.
-pub const SOCIAL_HEADER_GAP: f32 = 2.;
-/// Space between a column header's mark and the site's name.
-pub const SOCIAL_HEADER_NAME_GAP: f32 = 6.;
 /// How faint the mark of a column that is not the selected one is.
 pub const TAB_MARK_IDLE_OPACITY: f32 = 0.6;
 /// Narrowest a page or column tab gets in a strip with several tabs, so
@@ -711,8 +704,6 @@ pub const STATUS_NOTE_MS: u64 = 5000;
 pub const STATUS_NOTE_MAX_WIDTH: f32 = 560.;
 /// The icon of clipping a page: the Clip button of a column, the command.
 pub const CLIP_ICON: &str = "icons/bookmark-plus.svg";
-/// Room between a column's Clip button and its history buttons.
-pub const SOCIAL_HEADER_CLIP_GAP: f32 = 6.;
 /// Around the Clips view's search field and its list.
 pub const CLIPS_PADDING: f32 = 12.;
 /// Between the search field and the count of clips beside it.
@@ -748,6 +739,59 @@ pub const EXTRACT_LINKS_ICON: &str = "icons/link.svg";
 pub const EXTRACT_TABLE_ICON: &str = "icons/table.svg";
 /// Pick Similar Items: the items of a list the user points at.
 pub const EXTRACT_LIST_ICON: &str = "icons/square-dashed-mouse-pointer.svg";
+
+// SNS deck: the one row on top of an SNS Columns pane, where each column's
+// header is its tab (`shell/social_deck.rs`). It stands where the tab
+// strip stands and is as tall (`TAB_STRIP_HEIGHT`); a cell is as wide as
+// its column, directly above it.
+/// Inside a cell, left and right.
+pub const DECK_CELL_PADDING_X: f32 = 8.;
+/// Between the parts of a cell: the chips, the mark, the name, the buttons.
+pub const DECK_GAP: f32 = 4.;
+/// The site's mark at the start of a cell.
+pub const DECK_MARK_SIZE: f32 = 16.;
+/// A button of the row (Back, Reload, Home, More, Close, Add Column,
+/// Close Tab): square, and its icon.
+pub const DECK_BUTTON_SIZE: f32 = 22.;
+pub const DECK_BUTTON_ICON_SIZE: f32 = 14.;
+/// Between neighbouring buttons, and between neighbouring chips.
+pub const DECK_BUTTON_GAP: f32 = 2.;
+/// A chip, a column that does not fit beside the others: square around
+/// its mark at rest. Under the pointer its name grows beside the mark, up
+/// to the width here, after the gap here.
+pub const DECK_CHIP_SIZE: f32 = 24.;
+pub const DECK_CHIP_NAME_MAX_WIDTH: f32 = 96.;
+pub const DECK_CHIP_NAME_GAP: f32 = 4.;
+/// The hairline between the chips and a cell's own parts: its height, and
+/// the room it adds on each side.
+pub const DECK_DIVIDER_HEIGHT: f32 = 16.;
+pub const DECK_DIVIDER_MARGIN: f32 = 2.;
+/// The selected column's "here now" line along the top of its cell, in
+/// the focused pane.
+pub const DECK_HERE_LINE: f32 = 2.;
+/// Under this width a cell folds Back, Reload and Home into its More menu.
+pub const DECK_NARROW_WIDTH: f32 = 260.;
+/// The least room a site's name shows in; with less, only its mark.
+pub const DECK_NAME_MIN_WIDTH: f32 = 40.;
+/// The More menu: its width, its inside padding, a row's height and the
+/// room left and right in it, the room between the menu and its button,
+/// and its corners (a popover's).
+pub const DECK_MENU_WIDTH: f32 = 220.;
+pub const DECK_MENU_PADDING: f32 = 4.;
+pub const DECK_MENU_ROW_HEIGHT: f32 = 28.;
+pub const DECK_MENU_ROW_PADDING_X: f32 = 8.;
+pub const DECK_MENU_OFFSET: f32 = 4.;
+pub const DECK_MENU_RADIUS: f32 = 14.;
+/// Between a menu row's icon and its name, and above and below a
+/// separator line.
+pub const DECK_MENU_ROW_GAP: f32 = 8.;
+pub const DECK_MENU_SEPARATOR_MARGIN: f32 = 4.;
+/// No columns: the icon, the room around and between icon, line and
+/// button, and how wide the line gets.
+pub const DECK_EMPTY_ICON_SIZE: f32 = 28.;
+pub const DECK_EMPTY_GAP: f32 = 12.;
+pub const DECK_EMPTY_PADDING: f32 = 16.;
+pub const DECK_EMPTY_MAX_WIDTH: f32 = 360.;
 
 /// How panes and tabs move as they open and close: quick at first, then
 /// settling into place (a cubic ease-out). `t` and the result run 0 to 1.

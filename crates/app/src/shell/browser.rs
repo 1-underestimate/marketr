@@ -67,13 +67,7 @@ mod on_windows {
     use std::path::PathBuf;
     use std::time::{Duration, UNIX_EPOCH};
 
-    use gpui_kit::base::ElementExt as _;
-    use gpui_kit::component::{
-        ActiveTheme as _, Disableable as _, Icon, Sizable as _, WindowExt as _,
-        button::{Button, ButtonVariants as _},
-        h_flex, v_flex,
-    };
-    use gpui_kit::prelude::FluentBuilder as _;
+    use gpui_kit::component::{ActiveTheme as _, WindowExt as _, v_flex};
     use gpui_kit::*;
     use web_pane::local::{MediaKind, media_kind};
     use web_pane::{
@@ -91,7 +85,6 @@ mod on_windows {
     use crate::extract_io;
     use crate::panes::PaneKind;
     use crate::persist::SavedPages;
-    use crate::social::{self, Column, Move};
     use crate::tabs::{Closed, TabSet};
     use crate::ui;
 
@@ -188,8 +181,8 @@ mod on_windows {
         /// An automated or fresh run (`--fresh`): it also leaves the
         /// user's clipboard alone.
         scratch: bool,
-        /// The page that has the keyboard, if one does: Clip Page in an
-        /// SNS Columns pane clips the column the user is in.
+        /// The page that has the keyboard, if one does: a click into an SNS
+        /// column's page selects that column.
         page_focus: Option<Key>,
     }
 
@@ -217,6 +210,17 @@ mod on_windows {
                 scratch,
                 page_focus: None,
             }
+        }
+
+        /// The page of a Browser tab or an SNS column, by its place.
+        pub(in super::super) fn page(&self, key: Key) -> Option<&Entity<BrowserView>> {
+            self.panes.get(&key).map(|pane| &pane.view)
+        }
+
+        /// The layer the pages are drawn in: native UI over them is
+        /// announced to it (the SNS row's More menu, `social_deck`).
+        pub(in super::super) fn layer(&self) -> &WebLayer {
+            &self.layer
         }
     }
 
@@ -594,8 +598,7 @@ mod on_windows {
                 self.web.media.insert((section, a), media);
             }
 
-            // The page that has the keyboard is found at its new place, so
-            // Clip Page still clips it.
+            // The page that has the keyboard is found at its new place.
             if let Some(key) = self.web.page_focus.filter(|key| touched(key)) {
                 self.web.page_focus = Some((section, other(key.1), key.2));
             }
@@ -691,6 +694,7 @@ mod on_windows {
                 self.open_browser(key, site, window, cx);
             }
             self.sync_media(window, cx);
+            self.sync_column_menu(window);
 
             // Changing the guard refreshes the window, so it waits until
             // this frame is drawn.
@@ -913,9 +917,9 @@ mod on_windows {
         }
 
         /// Clip Page (Ctrl+D): clips the showing tab of the focused Browser
-        /// pane, or the column of the focused SNS Columns pane that has the
-        /// keyboard (else its selected column). Elsewhere it says there is
-        /// no page to clip.
+        /// pane, or the selected column of the focused SNS Columns pane (the
+        /// one its row lights; a click into a column's page selects it).
+        /// Elsewhere it says there is no page to clip.
         pub fn clip_focused_page(&mut self, cx: &mut Context<Self>) {
             let active = self.sections.active();
             let (section, pane) = (active.id, active.panes.focused());
@@ -925,12 +929,7 @@ mod on_windows {
                     .tabs
                     .get(&(section, pane))
                     .map(|tabs| (section, pane, tabs.active())),
-                Some(PaneKind::Social) => {
-                    let typed_in = self.web.page_focus.filter(|key| {
-                        key.0 == section && key.1 == pane && self.social.get(key.2).is_some()
-                    });
-                    typed_in.or_else(|| self.selected_column().map(|column| (section, pane, column)))
-                }
+                Some(PaneKind::Social) => self.selected_column().map(|column| (section, pane, column)),
                 _ => None,
             };
             match key.and_then(|key| self.web.panes.get(&key)) {
@@ -993,6 +992,13 @@ mod on_windows {
                     self.web.page_focus = self.key_of(view);
                     if let Some((section, pane)) = self.pane_of(view) {
                         self.focus_pane(section, pane, cx);
+                    }
+                    // A click into a page goes past the SNS row's More menu.
+                    self.close_column_menu(window, cx);
+                    // A click into a column's page selects that column;
+                    // nothing moves, it shows already.
+                    if let Some(key) = self.web.page_focus.filter(|_| self.is_column(view)) {
+                        self.select_column(key.2, cx);
                     }
                 }
                 BrowserEvent::FocusChanged(false) => {
@@ -1207,200 +1213,6 @@ mod on_windows {
                 (_, token) => self.web.guard = token,
             }
         }
-
-        // ------------------------------------------------------ SNS columns
-
-        /// The columns as tabs for the pane's strip: every column, with the
-        /// selected one marked. A column that does not fit beside the
-        /// others is one click away.
-        pub(in super::super) fn social_tabs(&self) -> Option<Vec<PageTab>> {
-            let selected = self.selected_column();
-            let tabs = self
-                .social
-                .items()
-                .iter()
-                .map(|column| PageTab {
-                    id: column.id,
-                    title: column.site.name.into(),
-                    active: Some(column.id) == selected,
-                    mark: Some((column.site.icon, column.site.accent)),
-                })
-                .collect();
-            Some(tabs)
-        }
-
-        /// The columns of an SNS Columns pane side by side, each the real
-        /// site in its own browser under a header. As many show as fit at
-        /// their minimum width, starting from the selected one; a page that
-        /// is not drawn is hidden and then suspended by the layer, so only
-        /// what shows runs. `None` until the browsers exist.
-        pub(in super::super) fn social_columns(
-            &self,
-            section: u32,
-            pane: u32,
-            cx: &mut Context<Self>,
-        ) -> Option<AnyElement> {
-            let columns = self.social.items();
-            if columns.is_empty() {
-                let muted = cx.theme().muted_foreground;
-                return Some(
-                    div()
-                        .size_full()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .text_sm()
-                        .text_color(muted)
-                        .child("No columns. Add one with the + in this pane's tab strip.")
-                        .into_any_element(),
-                );
-            }
-            let border = cx.theme().border;
-            let count = columns.len();
-            // Room for one until the pane has been measured.
-            let fit = self.social_room.get(&(section, pane)).copied().unwrap_or(1);
-            let selected = self
-                .selected_column()
-                .and_then(|id| self.social.position(id))
-                .unwrap_or(0);
-            let shell = cx.entity().downgrade();
-            let mut row = h_flex()
-                .size_full()
-                .overflow_hidden()
-                // Measured rather than computed: splits and docks resize it.
-                .on_prepaint(move |bounds, _, cx| {
-                    let width = f32::from(bounds.size.width);
-                    let room = (width / ui::SOCIAL_COLUMN_MIN_WIDTH).floor().max(1.) as usize;
-                    let shell = shell.clone();
-                    // After the frame: this one is being drawn.
-                    cx.defer(move |cx| {
-                        let _ = shell.update(cx, |shell, cx| {
-                            if shell.social_room.insert((section, pane), room) != Some(room) {
-                                cx.notify();
-                            }
-                        });
-                    });
-                });
-            let mut shown = 0;
-            for index in social::window(count, selected, fit) {
-                let column = columns[index];
-                let Some(page) = self.web.panes.get(&(section, pane, column.id)) else {
-                    continue;
-                };
-                let view = page.view.clone();
-                let header = self.render_column_header(column, index, count, &view, cx);
-                row = row.child(
-                    v_flex()
-                        .flex_1()
-                        .min_w_0()
-                        .h_full()
-                        .border_color(border)
-                        .when(shown > 0, |column| column.border_l_1())
-                        .child(header)
-                        .child(div().flex_1().min_h_0().child(view)),
-                );
-                shown += 1;
-            }
-            (shown > 0).then(|| row.into_any_element())
-        }
-
-        /// A column's header: the site's name, then Clip, history, reload
-        /// and home for its page, and moving the column. No tooltips: they
-        /// would open under the page.
-        fn render_column_header(
-            &self,
-            column: Column,
-            index: usize,
-            count: usize,
-            view: &Entity<BrowserView>,
-            cx: &mut Context<Self>,
-        ) -> impl IntoElement {
-            let (can_go_back, loading) = {
-                let page = view.read(cx);
-                (page.can_go_back(), page.is_loading())
-            };
-            let id = column.id;
-            let button = |name: &str, icon: &'static str| {
-                Button::new(SharedString::from(format!("column-{name}-{id}")))
-                    .ghost()
-                    .xsmall()
-                    .rounded(px(ui::PILL_RADIUS))
-                    .icon(Icon::default().path(icon))
-            };
-            // What the Browser toolbar's Clip does, for this column's page.
-            let clip = {
-                let view = view.clone();
-                button("clip", ui::CLIP_ICON)
-                    .label("Clip")
-                    .on_click(move |_, _, cx| view.update(cx, |page, cx| page.clip(cx)))
-            };
-            let back = {
-                let view = view.clone();
-                button("back", "icons/arrow-left.svg")
-                    .disabled(!can_go_back)
-                    .on_click(move |_, _, cx| view.update(cx, |page, cx| page.back(cx)))
-            };
-            let reload = {
-                let view = view.clone();
-                let icon = if loading { "icons/x.svg" } else { "icons/rotate-cw.svg" };
-                button("reload", icon).on_click(move |_, _, cx| {
-                    view.update(cx, |page, cx| {
-                        if page.is_loading() {
-                            page.stop(cx);
-                        } else {
-                            page.reload(cx);
-                        }
-                    });
-                })
-            };
-            let home = {
-                let view = view.clone();
-                button("home", "icons/house.svg")
-                    .on_click(move |_, _, cx| view.update(cx, |page, cx| page.go_home(cx)))
-            };
-            let left = button("left", "icons/chevrons-left.svg")
-                .disabled(index == 0)
-                .on_click(cx.listener(move |this, _, _, cx| this.move_column(id, Move::Left, cx)));
-            let right = button("right", "icons/chevrons-right.svg")
-                .disabled(index + 1 >= count)
-                .on_click(cx.listener(move |this, _, _, cx| this.move_column(id, Move::Right, cx)));
-            // The site's own background and mark: the header and the page
-            // under it read as one piece, like the site's own app.
-            h_flex()
-                .flex_none()
-                .h(px(ui::SOCIAL_HEADER_HEIGHT))
-                .px(px(ui::SOCIAL_HEADER_PADDING_X))
-                .gap(px(ui::SOCIAL_HEADER_GAP))
-                .items_center()
-                .bg(rgb(column.site.frame))
-                .child(
-                    Icon::default()
-                        .path(column.site.icon)
-                        .small()
-                        .flex_none()
-                        .text_color(rgb(column.site.accent)),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .pl(px(ui::SOCIAL_HEADER_NAME_GAP))
-                        .overflow_hidden()
-                        .whitespace_nowrap()
-                        .text_ellipsis()
-                        .text_sm()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(column.site.name),
-                )
-                .child(clip)
-                .child(div().w(px(ui::SOCIAL_HEADER_CLIP_GAP)).flex_none())
-                .child(back)
-                .child(reload)
-                .child(home)
-                .child(div().w(px(ui::SOCIAL_HEADER_GAP * 3.)).flex_none())
-                .child(left)
-                .child(right)
-        }
     }
 }
 
@@ -1519,10 +1331,6 @@ mod elsewhere {
         pub(in super::super) fn swap_browsers(&mut self, _section: u32, _a: u32, _b: u32) {}
 
         pub(in super::super) fn sync_browsers(&mut self, _window: &mut Window, _cx: &mut Context<Self>) {}
-
-        pub(in super::super) fn social_tabs(&self) -> Option<Vec<PageTab>> {
-            None
-        }
 
         pub(in super::super) fn media_view(&self, _section: u32, _pane: u32, _cx: &App) -> Option<AnyElement> {
             None
