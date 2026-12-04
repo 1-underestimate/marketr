@@ -174,6 +174,68 @@ impl Vault {
             .collect()
     }
 
+    /// [`Vault::search`] with the notes sorted into groups, for a box that
+    /// finds notes of several kinds at once: `group` names the group of a
+    /// note (`None` leaves it out, before its text is searched), and each
+    /// group keeps its best `limit`. The hits come best first, ranked as
+    /// `search` ranks them, each with its group.
+    pub fn search_grouped<G: Copy + PartialEq>(
+        &self,
+        query: &str,
+        limit: usize,
+        group: impl Fn(&Note) -> Option<G>,
+    ) -> Vec<(G, SearchHit)> {
+        let terms = parse_query(query);
+        if terms.is_empty() || limit == 0 {
+            return Vec::new();
+        }
+        let mut scored: Vec<(u32, G, &Indexed)> = self
+            .notes
+            .values()
+            .filter_map(|e| {
+                let g = group(&e.note)?;
+                score(e, &terms).map(|s| (s, g, e))
+            })
+            .collect();
+        scored.sort_by(|a, b| {
+            b.0.cmp(&a.0)
+                .then_with(|| newer_first(&a.2.note, &b.2.note))
+                .then_with(|| path_cmp(&a.2.note.path, &b.2.note.path))
+        });
+        let texts: Vec<&str> = terms
+            .iter()
+            .filter_map(|t| match t {
+                Term::Text(t) => Some(t.as_str()),
+                _ => None,
+            })
+            .collect();
+        let mut kept: Vec<(G, usize)> = Vec::new();
+        let mut out = Vec::new();
+        for (score, g, e) in scored {
+            let count = match kept.iter_mut().find(|(k, _)| *k == g) {
+                Some((_, count)) => count,
+                None => {
+                    kept.push((g, 0));
+                    &mut kept.last_mut().expect("just pushed").1
+                }
+            };
+            if *count >= limit {
+                continue;
+            }
+            *count += 1;
+            out.push((
+                g,
+                SearchHit {
+                    path: e.note.path.clone(),
+                    title: e.note.title.clone(),
+                    score,
+                    snippets: snippets(&e.note, &texts),
+                },
+            ));
+        }
+        out
+    }
+
     /// Notes for a quick switcher or `[[` completion, best first, at most
     /// `limit`: those whose title, an alias or the path contains the
     /// characters of `text` in order (case-insensitive). Whole-word and

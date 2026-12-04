@@ -122,6 +122,9 @@ pub(super) struct NoteDoc {
     /// The editor takes the keyboard once the text is in (a note just made
     /// to be written in).
     focus_when_loaded: bool,
+    /// A line (from 0) to show with the cursor at its start once the text
+    /// is in (a note Search Everything found at that line).
+    line_when_loaded: Option<usize>,
     _watch: Task<()>,
     _subscriptions: Vec<Subscription>,
 }
@@ -193,6 +196,7 @@ impl NoteDoc {
             save_error: None,
             save_timer: None,
             focus_when_loaded: false,
+            line_when_loaded: None,
             _watch: watch,
             _subscriptions: subscriptions,
         };
@@ -258,6 +262,29 @@ impl NoteDoc {
         }
     }
 
+    /// Shows the source with the cursor at the start of `line` (from 0) and
+    /// that line in view; once the text is in, for a note still loading.
+    pub(super) fn reveal_line(&mut self, line: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if self.load != LoadState::Ready {
+            self.line_when_loaded = Some(line);
+            return;
+        }
+        self.mode = NoteMode::Edit;
+        let at = gpui_kit::component::input::Position::new(u32::try_from(line).unwrap_or(u32::MAX), 0);
+        self.editor.update(cx, |editor, cx| editor.set_cursor_position(at, window, cx));
+        // The editor scrolls to its cursor only once it has been laid out,
+        // which a source just shown has not: again after the next frames.
+        let editor = self.editor.downgrade();
+        window.on_next_frame(move |window, cx| {
+            let _ = editor.update(cx, |editor, cx| editor.set_cursor_position(at, window, cx));
+            let editor = editor.clone();
+            window.on_next_frame(move |window, cx| {
+                let _ = editor.update(cx, |editor, cx| editor.set_cursor_position(at, window, cx));
+            });
+        });
+        cx.notify();
+    }
+
     /// Reads the file again and shows it, dropping unsaved text.
     fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let answer = self.writer.load(self.id, self.place());
@@ -310,6 +337,9 @@ impl NoteDoc {
                 self.save_timer = None;
                 if focus {
                     self.focus_editor(window, cx);
+                }
+                if let Some(line) = self.line_when_loaded.take() {
+                    self.reveal_line(line, window, cx);
                 }
             }
             Err(LoadError::TooLarge(bytes)) => {
@@ -1167,6 +1197,17 @@ impl Shell {
         }
         self.insert_note((section, pane, tab), &folder, &rel, window, cx);
         cx.notify();
+    }
+
+    /// The note at `rel`, just opened in the focused pane, shows its line
+    /// `line` (from 0) with the cursor at its start (Search Everything).
+    pub(super) fn reveal_note_line(&mut self, rel: &str, line: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(doc) = self.focused_note() else {
+            return;
+        };
+        if doc.read(cx).rel() == rel {
+            doc.update(cx, |doc, cx| doc.reveal_line(line, window, cx));
+        }
     }
 
     /// A link in the note `from` was clicked: opens what `target` names,

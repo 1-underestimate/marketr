@@ -36,7 +36,9 @@ pub(super) struct GraphPoint {
 }
 
 pub(super) struct Index {
-    vault: Vault,
+    /// Shared with the searches that run off the UI thread
+    /// (`search_box`); a change while one still holds it copies it.
+    vault: Arc<Vault>,
     root: Option<PathBuf>,
     /// Counts the changes to the vault, so what is derived from it knows
     /// when it is out of date.
@@ -54,7 +56,7 @@ pub(super) struct Index {
 impl Index {
     pub(super) fn new() -> Self {
         Self {
-            vault: Vault::new(),
+            vault: Arc::new(Vault::new()),
             root: None,
             generation: 0,
             loading: false,
@@ -68,6 +70,18 @@ impl Index {
 
     pub(super) fn vault(&self) -> &Vault {
         &self.vault
+    }
+
+    /// The index as it is now, for a search off the UI thread. It stays as
+    /// it is: a later change goes to a copy.
+    pub(super) fn shared(&self) -> Arc<Vault> {
+        self.vault.clone()
+    }
+
+    /// Counts the changes to the index: a search made at another count
+    /// is out of date.
+    pub(super) fn generation(&self) -> u64 {
+        self.generation
     }
 
     pub(super) fn root(&self) -> Option<&PathBuf> {
@@ -85,7 +99,7 @@ impl Index {
         if let Some(control) = self.control.take() {
             control.cancel();
         }
-        self.vault = Vault::new();
+        self.vault = Arc::new(Vault::new());
         self.generation += 1;
         self.graph = None;
         self.graph_task = None;
@@ -134,7 +148,7 @@ impl Index {
                     return;
                 }
                 if let Ok(vault) = loaded {
-                    index.vault = vault;
+                    index.vault = Arc::new(vault);
                     index.generation += 1;
                 }
                 index.loading = false;
@@ -148,20 +162,20 @@ impl Index {
         let Ok(path) = RelPath::new(rel) else {
             return;
         };
-        self.vault.upsert_note(path, text, Some(SystemTime::now()));
+        Arc::make_mut(&mut self.vault).upsert_note(path, text, Some(SystemTime::now()));
         self.changed(cx);
     }
 
     /// The file tree renamed or moved a file or a folder.
     pub(super) fn renamed(&mut self, from: &RelPath, to: &RelPath, cx: &mut Context<Self>) {
-        if self.vault.rename(from, to.clone()) {
+        if Arc::make_mut(&mut self.vault).rename(from, to.clone()) {
             self.changed(cx);
         }
     }
 
     /// The file tree sent a file or a folder to the trash.
     pub(super) fn removed(&mut self, path: &RelPath, cx: &mut Context<Self>) {
-        if self.vault.remove(path) {
+        if Arc::make_mut(&mut self.vault).remove(path) {
             self.changed(cx);
         }
     }

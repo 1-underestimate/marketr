@@ -12,7 +12,8 @@ Steps (x,y are pixels in the captured picture):
                           GPUI ignores those flags: it reads the real keyboard (GetKeyState),
                           so Ctrl + wheel and Shift + wheel cannot be posted.
   hwheel:x,y,delta        sideways wheel message (what Shift + wheel would give)
-  type:text  key:virtual-key  shot:name  wait:ms  new:path (writes a file)  mem:filter
+  type:text (any text, Japanese too: one WM_CHAR per UTF-16 unit; no IME)
+  key:virtual-key  shot:name  wait:ms  new:path (writes a file)  mem:filter
 App arguments with spaces are quoted. Without --folder in -AppArgs, the app gets
 --folder <a new empty scratch folder> (a debug build without it opens the owner's
 Dummy-project). -Temp gives the app copy TEMP and TMP of its own (its own throwaway
@@ -48,7 +49,8 @@ public static class PM {
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
     [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
     [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
-    [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
+    // Unicode: typed text (WM_CHAR) reaches the app as it is, Japanese too.
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
     [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
 }
 '@

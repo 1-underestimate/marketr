@@ -31,6 +31,7 @@ mod persist;
 mod post_flow;
 mod post_plan;
 mod publish;
+mod search_all;
 mod sections;
 mod shell;
 mod social;

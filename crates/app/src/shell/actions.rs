@@ -11,6 +11,7 @@ use super::asset_library;
 use super::board;
 use super::file_tree;
 use super::overlays;
+use super::search_box;
 use crate::commands::{self, Command, Labels, MenuEntry};
 use crate::nav::Nav;
 
@@ -88,7 +89,18 @@ pub fn register_actions(shell: &Entity<Shell>, window: AnyWindowHandle, cx: &mut
         })
         .collect();
     cx.bind_keys(bindings);
+    // A second key for a command, where its first applies (Alt+Space).
+    let second: Vec<KeyBinding> = Command::all()
+        .into_iter()
+        .filter_map(|command| {
+            command
+                .second_key()
+                .map(|key| KeyBinding::new(key, RunCommand(command), command.key_context()))
+        })
+        .collect();
+    cx.bind_keys(second);
     overlays::bind_keys(cx);
+    search_box::bind_keys(cx);
     file_tree::bind_keys(cx);
     board::bind_keys(cx);
     asset_library::bind_keys(cx);
@@ -155,6 +167,7 @@ impl Shell {
             Command::SaveNote => self.save_note(cx),
             Command::GoToNote => self.open_palette(overlays::PaletteMode::Notes, window, cx),
             Command::SearchNotes => self.open_palette(overlays::PaletteMode::Search, window, cx),
+            Command::SearchEverything => self.open_search_everything(window, cx),
             Command::ToggleSectionFill => self.toggle_section_fill(cx),
             Command::ToggleTheme => self.toggle_theme(window, cx),
             Command::ToggleDock(side) => self.toggle_dock(side, cx),
@@ -207,6 +220,22 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn every_second_key_parses() {
+        for command in Command::all() {
+            if let Some(key) = command.second_key() {
+                let stroke = Keystroke::parse(key);
+                assert!(stroke.is_ok(), "{command:?}: {key}");
+            }
+        }
+        // Alt+Space is the alt modifier with the space key, as GPUI's
+        // Windows backend builds it from WM_SYSKEYDOWN (VK_SPACE, and the
+        // Alt state the keyboard reports).
+        let stroke = Keystroke::parse("alt-space").unwrap();
+        assert!(stroke.modifiers.alt && !stroke.modifiers.control);
+        assert_eq!(stroke.key, "space");
     }
 
     #[test]
