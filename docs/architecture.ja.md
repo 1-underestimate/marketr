@@ -134,6 +134,7 @@ marketr/
 | `post_flow.rs` | 投稿を出すまで: フォルダのキャンペーンとその絞り込み、共有の印と「出す前に見ること」の文、投稿画面を開いたあとのステータスバーの文、出す前に確認するかどうか |
 | `publish.rs`、`publish/` | ユーザー自身の Postiz から出す: どのチャンネルへ、媒体のどの設定で出すか（公開範囲は推測しない）、ユーザーの時計での時刻、1 時間の上限をアプリで数える、確認の一覧、送る・取り消す・動かす・状態を読む。どれも `Postiz` のトレイト越し（テストは偽物）。`api.rs`（公開 API の要求と答えの型）、`http.rs`（WinHTTP: このコンピューターの中を除いて HTTPS だけ、時間と大きさの上限、リダイレクトはたどらない、キーは `Authorization` にだけ）、`key.rs`（アドレスとキーを資格情報マネージャーに置く。`--fresh` と `--state-file` ではメモリだけ） |
 | `convert.rs`、`convert_size.rs`、`convert_encoder.rs`、`convert_run.rs`、`tied_child.rs` | Convert / Compress: プリセット、ffprobe の答え、ファイルと行き先からの計画、試しごとの ffmpeg の正確な引数（配列で渡し、シェルを通さない。メタデータは落とす）、`exports/` の空いている名前、ffmpeg の進み具合の行、キュー（`convert.rs`）。大きさに収める: ビットレート、絵の大きさとコマ数、試しの順番（`convert_size.rs`）。どの H.264 エンコーダーか、GPU か CPU か（`convert_encoder.rs`）。大きさとエンコーダーの決まりは Flect から写した。`convert_run.rs` は、ユーザーの ffprobe と ffmpeg（`PATH` の `.exe`）を、`exports/` の中のジョブ専用の作業フォルダで動かし、取り消し、残す試しを空いている名前で移す。`tied_child.rs` は子プロセスを 1 つずつ Job Object に入れ、アプリと一緒に終わらせる |
+| `extensions.rs` | ユーザー自身の拡張機能のフォルダ（Developer mode）: 保存する一覧（パスとスイッチだけ）、同じフォルダの二重登録を断る、行が何と言うか（ブラウザから読み直したことだけ）、ブラウザを拡張機能つきで始めるか（Developer mode が ON で、ON のフォルダがあるとき）、`manifest.json` があるフォルダを探す |
 | `social.rs`、`viewer.rs` | SNS のサイトの表と、ペインがどの列を見せるか（並びの始まり、両側のチップ、狭いセルに残すもの）、ファイルの種類の判定 |
 | `fuzzy.rs`、`graph_layout.rs`、`applog.rs` | あいまい一致、グラフの配置、ログ |
 
@@ -154,6 +155,7 @@ marketr/
 | `converter.rs` | Convert / Compress と Convert Queue のパネル: 選んだファイル、行き先、キュー（1 度に 1 本、専用のスレッドで） |
 | `post_draft.rs`、`post_doc.rs`、`post_doc/flow.rs`、`calendar.rs` | Post Draft（一覧と、開いている 1 つの投稿。出すまでの部分: キャンペーン、ファイル、リプライ、リンク、チェック、手で出す行、レビュー、Plan again）と Content Calendar |
 | `publish.rs`、`publish_view.rs` | Postiz から出す画面: 共有の状態（`Publishing`、グローバル）、Post now・Schedule...・Unschedule・Refresh・カレンダーで動かすときの動き、投稿の Postiz の行、確認、予約の欄、Settings → Posting |
+| `extensions.rs`、`extension_page.rs` | 設定の Extensions のかたまり（Developer mode が ON のときだけ）: 最初のフォルダの前の説明、足す、切り替える、Remove（確認してから）、Reload Pages、閲覧用のプロファイルに何を読み込むかを伝える。拡張機能のポップアップや options のページを出す小さな窓 |
 | `saving.rs` | 並びの保存 |
 
 ## `web-pane`: 埋め込みブラウザ
@@ -167,6 +169,7 @@ WebView2 を、GPUI のペインの中の決まった矩形に置く部品です
 - **Extract は、読むだけの決まったスクリプト**（`src/extract/*.js`）を、ユーザーがいま見ているページで、頼まれたときだけ走らせます。ページを書き換えず、何も取りに行かず、Cookie や保存領域を読みません。答えは JSON で、大きさの上限をページの中と Rust の側の 2 度かけ、データとして扱います。Pick similar items はユーザーのクリックを待つので、DevTools プロトコルの `Runtime.evaluate`（呼ぶのはこの 1 つだけ）で走らせます。ページからアプリへメッセージを送る道は、今も閉じたままです。
 - **Preview**（動画・音声・PDF）も同じ部品で表示しますが、開いているフォルダのファイルしか出せず、ネットワークにつながらず、スクリプトも動かしません。
 - **プロファイル**（ログインと Cookie）は、このアプリ専用の場所に置きます。`--fresh` で起動したときは、使い捨てのプロファイルを使います。
+- **ユーザー自身の拡張機能**（決まりは `src/extension.rs`、WebView2 の呼び出しは `src/ext_native.rs`）は、閲覧用のプロファイル（Browser のタブと SNS の列）にだけ、Developer mode が ON で、一覧のフォルダが ON のときだけ読み込みます。ブラウザが拡張機能を動かすかどうかは、環境を作るときに決まる（WebView2 の `AreBrowserExtensionsEnabled`）ので、変えるには再起動が要ります。それ以外のときは、この機能が無いときとまったく同じにブラウザが始まります。各フォルダの manifest は、WebView2 に頼む前に UI スレッドの外で確かめます。一覧に出す状態は、変更のあとに WebView2 から読み直したものだけです（入れ直した拡張機能は、止まったままなのに ON と答えるため）。ローカルのファイルのプレビュー用のプロファイルは拡張機能を動かさず、ローカルのファイルのビューは拡張機能を動かすプロファイルを断ります。拡張機能自身のページは、その拡張機能のために作った小さな窓でだけ開き、ほかのビューは `chrome-extension://` のアドレスを断ります。`--fresh` の起動では、`--extension <フォルダ>` でその起動だけ名指ししない限り、何も読み込みません。
 
 ## データの流れ
 

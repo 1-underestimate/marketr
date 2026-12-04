@@ -23,6 +23,7 @@ How the screen is laid out, and what each view does. Read it top to bottom, or l
 - [Post Draft and Content Calendar](#post-draft-and-content-calendar)
 - [The command palette](#the-command-palette)
 - [Settings and themes](#settings-and-themes)
+- [Your own browser extensions (Developer mode)](#your-own-browser-extensions-developer-mode)
 - [The bottom and right panels](#the-bottom-and-right-panels)
 - [Not there yet](#not-there-yet)
 
@@ -410,8 +411,47 @@ The gear in the title bar, or <kbd>Ctrl</kbd>+<kbd>,</kbd>.
 | Posting | Your Postiz address and API key, Test connection and the channels it found (see [Posting through your own Postiz](#posting-through-your-own-postiz)). The address and the key live in Windows' Credential Manager, not with the other settings |
 | Posts need approval before they go out | Open all, Mark as posted, Post now and Schedule... ask first unless the post is Ready |
 | Developer mode | Features for experts. Off by default; turning it on first explains what can happen |
+| Extensions | Only while Developer mode is on: extension folders of your own that run in the app's browser (see [Your own browser extensions](#your-own-browser-extensions-developer-mode)). The settings scroll when they are taller than the window |
 
 All of them are saved and stay the same the next time you start.
+
+## Your own browser extensions (Developer mode)
+
+An extension you wrote yourself, or one you trust, can run in the app's browser: in Browser tabs and in SNS columns. You add a folder that is already on your disk (an unpacked extension, the folder with its `manifest.json`), and it stays where it is. The app never downloads, installs, updates or bundles an extension, and has no store.
+
+1. Turn on Developer mode (Settings, Developer).
+2. At the bottom of Settings, under **Extensions**, press **Add Folder...**. Before the first folder the app tells you what an extension can do (below); go on with **Choose a Folder...**.
+3. Pick the folder that holds `manifest.json`. If the folder you pick has exactly one such folder inside it (a downloaded archive often unpacks like that), the inner one is added.
+4. Read the row. If it says **Takes effect after restart**, close the app and open it again.
+
+What the app tells you before the first folder: an extension can read and change every page in this app's browser, including pages you are signed in to. The app does not check what an extension does: add only extensions you wrote yourself or trust. Some sites' terms restrict tools that change their pages.
+
+Each row shows the extension's name and version, its folder (cut in the middle; point at it for the whole path), a switch and its state:
+
+| State | What it means |
+|---|---|
+| Running | Loaded and switched on. A page that was open before shows it after a reload |
+| Off | Switched off: it does not run. What it saved is kept |
+| Loads with the first page | No page has opened yet; it loads before the first one |
+| Takes effect after restart | The browser started without extensions (Developer mode was off, or no folder was switched on). Close the app and open it again |
+| Applying... | A change is being made in the running browser |
+| Not loaded | The folder or the browser refused it; the reason is under the row |
+| The folder is missing | The folder is gone. **Remove** takes it off the list |
+
+- **Open** shows the extension's popup (or its options page) in a small window of its own, so you can change its settings. An extension with both also gets **Options**.
+- The switch stops or starts it while the browser runs. Pages that are already open show the change after **Reload Pages**.
+- **Remove** asks first, then takes the folder off the list. The folder on your disk is never touched. If the browser is running the extension, the settings it saved in the app's browser are deleted with it; the question says which case it is.
+- The same folder twice is refused.
+- Turning Developer mode off switches every extension off at once and keeps the list. From the next start the browser runs without extensions, as before.
+- With Developer mode off, or with no folder switched on, the browser starts exactly as it does without this feature.
+
+What an extension cannot do here:
+
+- There is no toolbar button for it: use **Open**.
+- A window the extension opens by itself (a new browser window, its options page opened from its own code) is not handled.
+- A download the extension starts by itself does not go through the app's download rule; WebView2 saves it in its own default folder.
+- Previews of your own files never run extensions: they use a separate browser profile.
+- If this computer's WebView2 is too old for extensions, or older than the extension asks for, the row says so. Updating the Microsoft Edge WebView2 Runtime fixes it.
 
 ## The bottom and right panels
 
@@ -428,7 +468,7 @@ The main things:
 
 - Structured scripts (scenes, shots), and exporting a board.
 - The content of the views in the "Coming later" row.
-- The content of the AI panel, browser extensions, a Japanese interface.
+- The content of the AI panel, a Japanese interface.
 - macOS.
 
 The exact list, and the operations nobody has yet checked by hand, are in the [README](../../README.md) under 「今の状態」 and 「まだ無いもの」 (in Japanese). Where the product is going is in [the map](../map/README.md) (in Japanese).
