@@ -4,7 +4,7 @@
 
 ## 1. いまの枝（2026-12-04 13:00 時点）
 
-本線は v0.3.54-beta（v0.3.54 で `guide` を取り込んだ。v0.3.53 は指示書だけ（`arrange`）。v0.3.52 で `social-deck` を取り込んだ。v0.3.51 は指示書だけ。v0.3.50 で `convert` を、v0.3.49 で `publish` を、v0.3.48 で `post-flow` を取り込んだ。v0.3.47 は `extract` の画面の確かめの記録だけ）。作業用の複製は `.worktrees/<名前>/`、ブランチは `lane/<名前>`、指示書は `briefs/<名前>.md`。
+本線は v0.3.55-beta（v0.3.55 で `arrange` を取り込んだ。v0.3.54 で `guide` を取り込んだ。v0.3.53 は指示書だけ（`arrange`）。v0.3.52 で `social-deck` を取り込んだ。v0.3.51 は指示書だけ。v0.3.50 で `convert` を、v0.3.49 で `publish` を、v0.3.48 で `post-flow` を取り込んだ。v0.3.47 は `extract` の画面の確かめの記録だけ）。作業用の複製は `.worktrees/<名前>/`、ブランチは `lane/<名前>`、指示書は `briefs/<名前>.md`。
 
 **取り込みを待っている枝は無い**（`extract` は v0.3.46-beta、`post-flow` は v0.3.48-beta、`publish` は v0.3.49-beta、`convert` は v0.3.50-beta で取り込んだ）。次は 3 節の波。作業役の報告は [`reports/`](reports/) に写してある（複製の `.lane/report.md` と同じもの）。
 
@@ -36,7 +36,7 @@
 | `post-clip` | ページの中の投稿ごとに Clip ボタン（まず X）。開かずに 1 回で取る | `briefs/post-clip.md` | 次に出す（`guide` は v0.3.54 で入った: `shell/settings.rs` の Posting の先頭に 1 行、`persist.rs` に `guide_language`。`social-deck` は取り込み済み。v0.3.52 から切る。列の見出しの Clip ボタンは無くなり、列の Clip は `⋯` のメニューと `Ctrl+D`（選んでいる列）。`shell/browser.rs` の旧 `social_columns` などは `shell/social_deck.rs` に移った） |
 | `extensions` | ユーザー自身の拡張機能のフォルダを読み込む（Developer mode の中）。最初の 1 つは持ち主の X Score | `briefs/extensions.md` | 次に出す（`post-clip` と同じく `crates/web-pane` を触る） |
 
-| `arrange` | ペインは横並びを先に。並べ方（Columns / Rows / Grid、Turn Split、Even Out）を自分で選べる。持ち主: 「4 分割して 2x2 にすると正方形になって見づらい」 | `briefs/arrange.md` | 作業中（`panes.rs` の分け方を変えてよい、ただ 1 つの枝） |
+| `arrange` | ペインは横並びを先に。並べ方（Columns / Rows / Grid、Turn Split、Even Out）を自分で選べる。持ち主: 「4 分割して 2x2 にすると正方形になって見づらい」 | `briefs/arrange.md` | 取り込み済み（2026-12-04、v0.3.55-beta。v0.3.51 から切った枝。別の複製 `integrate-arrange`（ブランチ `lane/integrate-arrange`）でマージ。文字の上でぶつかった所は無し。意味の上で合わせたのは: v0.3.54 の `Guide` を読むビュー（快適な幅 320）に入れ、テストの一覧にも。直したのは: 快適な幅でも上下でも割れないとき、前の版どおり最小の幅で横に割る（前の版が開けた所で、置き換えも断りもしない）、自動でできた 2 列 × 2 段を Grid と呼び、Grid でペインが入れ替わらないように。記録は `memory/decisions.md`、報告は `reports/arrange.md`。ブランチ `lane/arrange` は残す） |
 
 同時に走らせるのは 2 本まで（16 GB の機械で、持ち主が使っている。SNS のページは重い）。取り込みの順は `social-deck` → `guide` → `post-clip` → `extensions`。ぶつかりそうな所: `shell/browser.rs`（`social-deck` は列の見出し、`post-clip` はクリップの受け口）、`shell/settings.rs`（`guide`、`post-clip`、`extensions` がそれぞれ 1 か所足す）、`crates/web-pane/src/native.rs`（`post-clip` と `extensions`）、`panes.rs` と `views.rs`（`guide` がビューを 1 つ足す）。
 

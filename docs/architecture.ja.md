@@ -117,7 +117,7 @@ marketr/
 
 | ファイル | 中身 |
 |---|---|
-| `panes.rs` | `PaneKind`（ビューの種類: id、名前、アイコン、説明、動くかどうか）と `PaneTree`（タイル分割の木） |
+| `panes.rs`、`panes/arrange.rs` | `PaneKind`（ビューの種類: id、名前、アイコン、説明、動くかどうか、ほかのビューの横で読みやすく保てる幅）と `PaneTree`（タイル分割の木）。新しいペインの置き場（`plan`: まず横に、各ビューが快適な幅を保てるところ。次に縦に。最後に最小の幅まで細くして横に）と、手で選ぶ並び（Columns、Rows、Grid、Turn Split、Even Out）。並びは木の形と分割の比率だけを変え、ペインの id は変えない |
 | `sections.rs`、`tabs.rs`、`docks.rs`、`nav.rs` | セクション、ペインの中のタブ、パネル、ナビゲーション |
 | `commands.rs` | **コマンドの登録簿。** メニュー、キー、コマンドパレットは、全部ここから作られる |
 | `ui.rs` | **見た目の値。** 大きさ、隙間、角の丸み、色、動きの時間 |
@@ -144,6 +144,7 @@ marketr/
 | `mod.rs` | `Shell`: 全体の状態と、画面の組み立て |
 | `actions.rs` | コマンドの実行（`Shell::run`）、キーの割り当て、メニュー |
 | `chrome.rs`、`nav_rail.rs`、`sidebar.rs`、`section_row.rs`、`dock_view.rs` | タイトルバーとステータスバー、ナビゲーション、ツリーの枠、セクションの帯、パネル |
+| `arrange.rs` | 画面の側の並べ替え: いまのセクションに Columns、Rows、Grid、Turn Split、Even Out をかけ、変わった分割に大きさを与え、断ったときはステータスバーに理由を出す。ステータスバーのペイン数（Arrange のメニューを開くボタン） |
 | `tiles.rs` | ペインのカード、タブの帯、ドラッグと落とす先。ビューの中身を種類で選ぶ所（`render_pane`） |
 | `new_tab.rs`、`settings.rs`、`overlays.rs` | 新しいタブの選ぶ画面、設定、パレット・ダイアログ・通知 |
 | `file_tree/`、`notes.rs`、`index.rs`、`graph_view.rs` | ツリー、メモ、メモの索引、グラフ |

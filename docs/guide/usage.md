@@ -99,7 +99,30 @@ Views listed under "Coming later" in the lower row of a new tab are still sketch
 
 ## Arranging panes
 
-Opening a view splits the focused pane in half and puts the view there (left and right if the pane is wide, top and bottom if it is tall). If there is an empty tab, the view goes into it without a split.
+Opening a view splits a pane in half and puts the view there. If there is an empty tab, the view goes into it without a split. Panes go **side by side first**, because almost everything here is read from top to bottom:
+
+1. The focused pane splits left and right, if both halves stay wide enough for their views.
+2. Otherwise the widest pane that can, does.
+3. Only when no pane has room for another column does a pane split top and bottom (the focused one first, else the tallest).
+4. With no room for that either, a pane still splits left and right, down to 320 px wide.
+
+"Wide enough" is 320 px for views you read down (Browser, SNS Columns, Notes, Clips, Post Draft, Preview, Guide, the empty tab) and 520 px for views that need breadth (Storyboard, Content Calendar, Asset Library, Convert / Compress, Analytics). On a wide window, four views opened one after another stand as four columns; on a narrower one, two sit side by side and the next two stack.
+
+To lay the panes out yourself, click the pane count at the left of the status bar (`Story · 4 panes`), or use Window → Arrange, or the command palette (type `Arrange`):
+
+| Command | What it does |
+|---|---|
+| Columns | Every pane of the section side by side, in reading order, equal widths |
+| Rows | Every pane stacked, equal heights |
+| Grid | Rows and columns as even as the count allows, columns first (four panes: two by two; three: two above one) |
+| Turn Split (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>R</kbd>) | The split that holds the focused pane turns: side by side becomes stacked, and back. Both sides keep their share |
+| Even Out | Every split of the section back to equal shares |
+
+- The menu on the status bar marks the arrangement the section has now.
+- Arranging moves the panes and nothing else: each keeps its view, its tabs, its page (no reload) and the focus.
+- A layout you choose may be narrower than the app would pick, down to 240×160 per pane. Past that nothing changes, and the status bar says why and what to do, for example "Four columns need a wider window. Widen it or close a pane."
+- When a pane closes and two are left stacked across a wide window, they turn side by side, unless you chose that shape yourself (Rows, Turn Split).
+- Views that scroll (the note preview, the Calendar, a new tab's tiles) go back to the top after Columns, Rows or Grid, as they do after a split or a close.
 
 | To | Do |
 |---|---|
@@ -110,7 +133,7 @@ Opening a view splits the focused pane in half and puts the view there (left and
 | Switch tabs inside a pane | <kbd>Ctrl</kbd>+<kbd>PageDown</kbd> / <kbd>Ctrl</kbd>+<kbd>PageUp</kbd> |
 | Reorder tabs inside a pane | Drag a tab onto another tab of the same strip |
 
-- A section holds up to eight panes. If a half would be smaller than 320×220, the pane is not split and a notice appears at the top right.
+- A section holds up to eight panes. When no pane can be halved without going under 320×220, a view you open takes the place of the focused pane's view, and a new tab is refused with a notice at the top right.
 - The arrangement, the sizes, and the notes and Browser tabs that were open are saved and come back the next time you start.
 
 ## The file tree

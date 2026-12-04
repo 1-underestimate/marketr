@@ -27,6 +27,7 @@ Every keyboard shortcut on one page. Inside the app, [the command palette](usage
 | <kbd>Ctrl</kbd>+<kbd>T</kbd> | A new tab (the screen where you choose a view) |
 | <kbd>Ctrl</kbd>+<kbd>W</kbd> | Close the pane (in Browser with several pages, close the page showing) |
 | <kbd>Ctrl</kbd>+<kbd>PageDown</kbd> / <kbd>Ctrl</kbd>+<kbd>PageUp</kbd> | The next / previous tab inside the pane (pages, notes); in SNS Columns, the next / previous column |
+| <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>R</kbd> | Turn Split: the split that holds the focused pane turns (side by side ⇄ stacked). Columns, Rows, Grid and Even Out have no key: they are on the status bar's pane count and in Window → Arrange |
 
 ## Opening a view
 

@@ -117,7 +117,7 @@ What lives here is the file formats themselves. For the formats, read [Folders a
 
 | File | What is in it |
 |---|---|
-| `panes.rs` | `PaneKind` (the kinds of view: id, name, icon, description, whether it works yet) and `PaneTree` (the tree of the tiled layout) |
+| `panes.rs`, `panes/arrange.rs` | `PaneKind` (the kinds of view: id, name, icon, description, whether it works yet, the width it reads well at beside another view) and `PaneTree` (the tree of the tiled layout). Where a new pane goes (`plan`: side by side first, each view keeping its comfortable width, then stacked, then side by side down to the minimum), and the arrangements chosen by hand (Columns, Rows, Grid, Turn Split, Even Out), which change only the tree's shape and the splits' shares, never a pane's id |
 | `sections.rs`, `tabs.rs`, `docks.rs`, `nav.rs` | Sections, tabs inside a pane, panels, the navigation rail |
 | `commands.rs` | **The registry of commands.** Menus, keys and the command palette are all made from it |
 | `ui.rs` | **The values of the look.** Sizes, gaps, corner radii, colours, durations of motion |
@@ -144,6 +144,7 @@ What lives here is the file formats themselves. For the formats, read [Folders a
 | `mod.rs` | `Shell`: the state of the whole, and assembling the screen |
 | `actions.rs` | Running commands (`Shell::run`), binding keys, the menus |
 | `chrome.rs`, `nav_rail.rs`, `sidebar.rs`, `section_row.rs`, `dock_view.rs` | Title bar and status bar, the navigation rail, the tree's frame, the row of sections, the panels |
+| `arrange.rs` | Arranging on screen: runs Columns, Rows, Grid, Turn Split and Even Out on the active section, gives the changed splits their sizes, says in the status bar why a choice was refused, and the status bar's pane count, the button that opens the Arrange menu |
 | `tiles.rs` | A pane's card, the tab strip, dragging and where things can be dropped. Where a view's content is chosen by kind (`render_pane`) |
 | `new_tab.rs`, `settings.rs`, `overlays.rs` | The chooser of a new tab, Settings, the palette, dialogs and notifications |
 | `file_tree/`, `notes.rs`, `index.rs`, `graph_view.rs` | The tree, notes, the index of notes, the graph |

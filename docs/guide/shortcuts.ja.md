@@ -27,6 +27,7 @@
 | <kbd>Ctrl</kbd>+<kbd>T</kbd> | 新しいタブ（開くビューを選ぶ画面） |
 | <kbd>Ctrl</kbd>+<kbd>W</kbd> | ペインを閉じる（Browser でページが複数あれば、表示中のページを閉じる） |
 | <kbd>Ctrl</kbd>+<kbd>PageDown</kbd> / <kbd>Ctrl</kbd>+<kbd>PageUp</kbd> | ペインの中の次 / 前のタブ（ページ、メモ）。SNS Columns では次 / 前の列 |
+| <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>R</kbd> | Turn Split: フォーカスのあるペインを含む分割を回す（左右 ⇄ 上下）。Columns、Rows、Grid、Even Out にキーは無く、ステータスバーのペイン数と Window → Arrange にある |
 
 ## ビューを開く
 

@@ -28,7 +28,7 @@ Rust のワークスペースで、クレートは 3 つ。
 
 | ファイル | 中身 |
 |---|---|
-| `panes.rs` | `PaneKind`（ビューの種類。id、名前、アイコン、説明、`is_built`）と `PaneTree`（タイル分割の木） |
+| `panes.rs`、`panes/arrange.rs` | `PaneKind`（ビューの種類。id、名前、アイコン、説明、`is_built`、`comfortable_width`）と `PaneTree`（タイル分割の木）。新しいペインの置き場は `plan`（横並びが先）。手で選ぶ並び（Columns / Rows / Grid、Turn Split、Even Out）は `arrange.rs`。木の形と比率だけを変え、ペインの id は変えない |
 | `sections.rs`、`tabs.rs`、`docks.rs`、`nav.rs` | セクション、帯の中のタブ、ドックとパネル、左バー |
 | `commands.rs` | **コマンドの登録簿**。メニュー、キー、パレットは全部ここから作られる |
 | `persist.rs`、`store.rs` | 保存するレイアウトの形（読みは寛容、書きは安定）と、保存ファイルの読み書き |
@@ -48,6 +48,7 @@ Rust のワークスペースで、クレートは 3 つ。
 | `mod.rs` | `Shell`: 全体の状態と、画面の組み立て |
 | `actions.rs` | コマンドの実行（`Shell::run`）、キーの割り当て、メニュー |
 | `chrome.rs`、`nav_rail.rs`、`sidebar.rs`、`section_row.rs`、`dock_view.rs` | タイトルバーとステータスバー、左バー、ツリーの枠、セクションの帯、ドック |
+| `arrange.rs` | 並べ替えの画面の側: Arrange のコマンドの実行、変わった分割に大きさを与える、断りの文、ステータスバーのペイン数（Arrange のメニューを開くボタン） |
 | `tiles.rs` | ペインのカード、タブの帯、ドラッグと落とす先。**ビューの中身を種類で選ぶ所**（`render_pane`） |
 | `new_tab.rs`、`settings.rs`、`overlays.rs` | 空のタブの選ぶ画面、設定、パレット・ダイアログ・通知（**開くのは必ず `overlays.rs` 経由**） |
 | `saving.rs` | レイアウトの保存 |
@@ -66,7 +67,7 @@ Rust のワークスペースで、クレートは 3 つ。
 1. **データ**を純ロジックとして書く。ファイルの話は `app-core`、それ以外は `app/src/<名前>.rs`。テストを付ける。
 2. **画面**を `app/src/shell/<名前>.rs` に書く。状態は `Shell` の欄か、自前の `Entity`（`BoardView`、`SettingsView` が例）。ペインごとの状態は `(セクションの id, ペインの id)` を鍵にし、ペインが消えたら捨てる。
 3. `shell/tiles.rs` の `render_pane` の `match kind` に 1 行足す。タブの帯にボタンが要るなら `render_tab_strip`（Notes が例）。
-4. `panes.rs`: `is_built` を true に、`summary` を今の姿に、両方の一覧を名指しするテストを直す。新しい種類なら、`ALL`、`OPENABLE`、`id`、`title`、`icon_path` と、`nav.rs`、数を数えているテスト。**`id` は一度決めたら変えない**（保存したレイアウトがそのビューを失う）。
+4. `panes.rs`: `is_built` を true に、`summary` を今の姿に、両方の一覧を名指しするテストを直す。新しい種類なら、`ALL`、`OPENABLE`、`id`、`title`、`icon_path` と、`nav.rs`、数を数えているテスト。**`id` は一度決めたら変えない**（保存したレイアウトがそのビューを失う）。新しい種類には `comfortable_width` も要る（横に並べたとき読みやすく保てる幅。上から下へ読むなら `MIN_PANE_WIDTH`、板や月の表のように横の広さが要るなら `ui::WIDE_VIEW_MIN_WIDTH`）。2 つの一覧を名指すテストは `panes/plan_tests.rs` の `the_wide_views_are_named_and_the_rest_read_at_the_minimum`。
 5. `views.rs` の下絵を消す。
 6. `ui.rs` に、その機能の定数を 1 つのかたまりで足す（見出しのコメントに機能名）。
 7. 空の画面を 3 通り（フォルダ無し、中身無し、合うもの無し）。
