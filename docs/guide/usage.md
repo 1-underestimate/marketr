@@ -335,7 +335,7 @@ New to Postiz? [Posting with Postiz](postiz.md) explains, step by step, how to g
 
 | To | Do |
 |---|---|
-| Connect | Settings → Posting: the address (cloud: `https://api.postiz.com/public/v1`; your own: `https://<your domain>/api/public/v1`, or `http://localhost:5000/api/public/v1` on this computer) and the key, then Connect.... Before the first key a notice says what connecting means. The address and the key are kept in Windows' Credential Manager and nowhere else (not in a file, the saved layout or the Log). Remove deletes them |
+| Connect | Settings → Posting: the address (cloud: `https://api.postiz.com/public/v1`; your own: `https://<your domain>/api/public/v1`; how to find yours is in [Your own Postiz](postiz.md#your-own-postiz)) and the key, then Connect.... Before the first key a notice says what connecting means. The address and the key are kept in Windows' Credential Manager and nowhere else (not in a file, the saved layout or the Log). Remove deletes them |
 | See your channels | Test connection (Settings), or Load channels in a post. Nothing is asked of Postiz at start-up or in the background |
 | See where a post goes | The Postiz row of a post (only while connected): each of the post's platforms with the channel it will use. Several accounts on one platform: click the chip for the next. Channels of platforms the app does not know (Bluesky, LinkedIn and others): click to add them to this post |
 | Send it now | Post now. A confirmation lists each channel with the length of its text, when, what "Before it goes out" found and what is not included; its button names the action ("Post to 3 channels now") |

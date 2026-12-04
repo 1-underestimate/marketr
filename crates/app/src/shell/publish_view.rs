@@ -24,7 +24,7 @@ use super::overlays;
 use super::post_doc::{PostDoc, from_picker, to_picker};
 use super::publish::{Channels, Connection, Line, Publishing, lines, sent_time};
 use super::settings;
-use crate::publish::{self, CLOUD_ADDRESS, Confirmation, LOCAL_ADDRESS};
+use crate::publish::{self, CLOUD_ADDRESS, Confirmation};
 use crate::social;
 use crate::ui;
 
@@ -593,13 +593,13 @@ impl Render for PostingSettings {
             .gap(px(ui::SETTINGS_ROW_GAP))
             .child(settings::row(
                 "Postiz address",
-                "Cloud: https://api.postiz.com/public/v1. Your own: http://localhost:5000/api/public/v1 or its https address.",
+                "Cloud: https://api.postiz.com/public/v1. Your own: https://<your domain>/api/public/v1.",
                 field(&self.address).into_any_element(),
                 cx,
             ))
             .child(settings::row(
                 "API key",
-                "From Postiz: Settings, Public API. Kept in Windows' Credential Manager, nowhere else.",
+                "From Postiz: Settings, Developers. Kept in Windows' Credential Manager, nowhere else.",
                 v_flex()
                     .items_end()
                     .gap_1()
@@ -620,9 +620,7 @@ impl Render for PostingSettings {
                         .children(found.into_iter().map(|line| div().text_xs().child(line))),
                 )
             })
-            .child(div().text_xs().text_color(muted).child(format!(
-                "Nothing is sent until you press Post now or Schedule in a post. Self-hosted on this computer: {LOCAL_ADDRESS}."
-            )))
+            .child(div().text_xs().text_color(muted).child("Nothing is sent until you press Post now or Schedule in a post."))
             .into_any_element()
     }
 }

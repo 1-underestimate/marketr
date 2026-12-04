@@ -882,6 +882,8 @@ fn only_https_or_this_machine_is_an_address() {
     );
     assert_eq!(cloud.path("/posts"), "/public/v1/posts");
     assert_eq!(cloud.display(), CLOUD_ADDRESS);
+    // A self-hosted Postiz on this machine (the port is whatever it runs on).
+    const LOCAL_ADDRESS: &str = "http://localhost:5000/api/public/v1";
     let local = Address::parse(LOCAL_ADDRESS).unwrap();
     assert_eq!((local.secure, local.host.as_str(), local.port), (false, "localhost", 5000));
     assert_eq!(local.display(), LOCAL_ADDRESS);

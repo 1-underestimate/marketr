@@ -335,7 +335,7 @@ Postiz が初めてなら、[Postiz で投稿する](postiz.ja.md)に、用意�
 
 | すること | 操作 |
 |---|---|
-| つなぐ | Settings → Posting: アドレス（クラウド: `https://api.postiz.com/public/v1`。自前: `https://<ドメイン>/api/public/v1`。このコンピューターの中なら `http://localhost:5000/api/public/v1`）とキーを入れ、Connect...。最初のキーの前に、つなぐと何が起きるかの説明が出る。アドレスとキーは Windows の資格情報マネージャーにだけ置く（ファイル、保存した並び、Log には書かない）。Remove で消える |
+| つなぐ | Settings → Posting: アドレス（クラウド: `https://api.postiz.com/public/v1`。自前: `https://<ドメイン>/api/public/v1`。自分のアドレスの見つけ方は[自分で動かす Postiz](postiz.ja.md#自分で動かす-postiz)）とキーを入れ、Connect...。最初のキーの前に、つなぐと何が起きるかの説明が出る。アドレスとキーは Windows の資格情報マネージャーにだけ置く（ファイル、保存した並び、Log には書かない）。Remove で消える |
 | チャンネルを見る | Test connection（Settings）か、投稿の中の Load channels。起動時や裏で Postiz に問い合わせることはない |
 | どこへ出るかを見る | 投稿の Postiz の行（つないでいるときだけ出る）: 投稿の媒体ごとに、使うチャンネル。1 つの媒体にアカウントが複数あれば、チップのクリックで次へ。アプリが知らない媒体のチャンネル（Bluesky、LinkedIn など）は、クリックでその投稿に足す |
 | いますぐ出す | Post now。確認に、チャンネルごとの文字数、いつ、「Before it goes out」が見つけたこと、送らないものが並ぶ。ボタンは動作を名指しする（「Post to 3 channels now」） |

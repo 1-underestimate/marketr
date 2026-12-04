@@ -47,10 +47,11 @@ pub const UPLOAD_TIMEOUT: Duration = Duration::from_secs(300);
 pub const MAX_ANSWER_BYTES: usize = 4 * 1024 * 1024;
 /// Biggest file uploaded.
 pub const MAX_UPLOAD_BYTES: u64 = 1024 * 1024 * 1024;
-/// The address of Postiz's cloud, as the documentation gives it.
+/// The address of Postiz's cloud, as the documentation gives it. A
+/// self-hosted Postiz has no one address: the API reference writes it as
+/// `https://<your domain>/api/public/v1` (read 2026-12-04), and the guide's
+/// Postiz page says how to find it.
 pub const CLOUD_ADDRESS: &str = "https://api.postiz.com/public/v1";
-/// A self-hosted Postiz on this machine, as the documentation gives it.
-pub const LOCAL_ADDRESS: &str = "http://localhost:5000/api/public/v1";
 
 // --- The key ----------------------------------------------------------------
 

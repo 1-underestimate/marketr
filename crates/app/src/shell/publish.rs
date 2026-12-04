@@ -226,7 +226,7 @@ impl Shell {
         };
         let first = !cx.global::<Publishing>().is_connected();
         if first && key.is_none() {
-            return self.postiz_say(Line::bad("Paste your Postiz API key (in Postiz: Settings, Public API)."), cx);
+            return self.postiz_say(Line::bad("Paste your Postiz API key (in Postiz: Settings, Developers)."), cx);
         }
         if let Some(key) = &key
             && let Err(why) = publish::key::check_key(key)

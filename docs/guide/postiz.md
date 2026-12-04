@@ -36,14 +36,14 @@ Postiz runs it for you, at platform.postiz.com.
 
 You run Postiz yourself, on a computer or a server of yours.
 
-- Postiz's documentation recommends its official Docker Compose setup, on a machine with at least 2 CPU cores, 2 GB of memory and 20 GB of disk. The steps are in [Docker Compose](https://docs.postiz.com/self-host/installation/docker-compose) and [System requirements](https://docs.postiz.com/self-host/installation/system-requirements); this page does not repeat them.
+- Postiz's documentation describes an official Docker Compose setup. For light use it needs at least 2 CPU cores, 2 GB of memory and 20 GB of disk; the documentation recommends 4 cores, 8 GB and 50 GB. The steps are in [Docker Compose](https://docs.postiz.com/self-host/installation/docker-compose) and [System requirements](https://docs.postiz.com/self-host/installation/system-requirements); this page does not repeat them.
 - With that setup, Postiz opens in your browser at `http://localhost:4007`.
 - To connect most platforms, your own Postiz needs a developer app of your own on each platform, with its keys set on your Postiz. X, for one, needs your own X developer app. See [Providers](https://docs.postiz.com/self-host/providers/overview).
-- The address to type in the app: Postiz's API reference writes the self-hosted address as `https://<your domain>/api/public/v1`, with `localhost:5000` as its example, which is also what the app suggests. The Docker Compose setup above puts Postiz at port 4007 of this computer (it maps 4007 to Postiz's 5000), so on that setup try `http://localhost:4007/api/public/v1`. **Test connection** tells you at once whether an address answers.
+- The address to type in the app: Postiz's API reference writes it as `https://<your domain>/api/public/v1`, where `<your domain>` is your Postiz's own. On the Docker Compose setup above, on this computer, the official compose file gives Postiz's backend the address `http://localhost:4007/api`, so try `http://localhost:4007/api/public/v1`. On another setup, start from the backend address your Postiz was given (`NEXT_PUBLIC_BACKEND_URL`, see the [configuration reference](https://docs.postiz.com/self-host/configuration/reference)) and add `/public/v1`. Either way, connect and press **Test connection**: it tells you at once whether the address answers. Nobody has checked these addresses against a real Postiz yet.
 
 ### Your API key
 
-In Postiz, open **Settings**, then **Developers**: the key is under **Your API key** ([Developers settings](https://docs.postiz.com/general/settings/developers)). The hint under the key field in the app's Settings calls that place "Public API"; Postiz's documentation, as read on 2026-12-04, calls it Developers.
+In Postiz, open **Settings**, then **Developers**: the key is under **Your API key** ([Developers settings](https://docs.postiz.com/general/settings/developers)).
 
 - Keep the key like a password. With it, anyone can post to your accounts through your Postiz.
 - Keys do not expire. If one leaks, rotate it in Postiz (its documentation calls this the only fix) and give the app the new one.
@@ -93,7 +93,7 @@ While the app is connected, each post in Post Draft has a row headed **Postiz**,
 
 ### Post now
 
-Press **Post now**. A confirmation lists what will happen, and its button says what it does ("Post to 2 channels now"). Press it, and the post goes to Postiz, which posts it within a minute or two. The row then lists each channel: `X: sent`, or why Postiz refused it.
+Press **Post now**. A confirmation lists what will happen, and its button says what it does ("Post to 2 channels now"). Press it, and the post goes to Postiz, which posts it. The row then lists each channel: `X: sent`, or why Postiz refused it.
 
 ### Schedule...
 
@@ -154,7 +154,7 @@ What the app says, and what to check. The Log (<kbd>Ctrl</kbd>+<kbd>J</kbd>, the
 
 ### The hourly limit, and why the app counts 30
 
-Postiz limits how many requests a key may make in an hour. Its documentation gives two figures: 90 an hour for creating posts (100 on the cloud), on the API's overview page, and "30 requests per hour" on the pages of each request; the official Docker Compose setup sets the limit to 30. The app counts every request it makes against 30 an hour, the lowest figure, so it never sends one that Postiz would turn away:
+Postiz limits how many requests it takes in an hour. Its documentation gives two figures: 90 an hour for creating posts (100 on the cloud), on the API's overview page, and "30 requests per hour" on the pages of each request; the official Docker Compose setup sets the limit to 30. The app counts every request it makes against 30 an hour, the lowest figure, so it never sends one that Postiz would turn away:
 
 - Test connection, Load channels, Refresh: 1 each.
 - Post now and Schedule...: 1 for each channel.

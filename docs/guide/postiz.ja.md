@@ -36,14 +36,14 @@ Postiz の運営元が動かしているものを使います。場所は platfo
 
 自分のコンピューターやサーバーで Postiz を動かします。
 
-- Postiz の文書が勧めているのは、公式の Docker Compose の構成です。必要なのは、CPU 2 コア、メモリー 2 GB、ディスク 20 GB 以上。手順は [Docker Compose](https://docs.postiz.com/self-host/installation/docker-compose) と[動かすのに要るもの](https://docs.postiz.com/self-host/installation/system-requirements)にあり、このページでは繰り返しません。
+- Postiz の文書には、公式の Docker Compose の構成が載っています。軽く使うだけでも CPU 2 コア、メモリー 2 GB、ディスク 20 GB は要り、文書が勧めるのは 4 コア、8 GB、50 GB です。手順は [Docker Compose](https://docs.postiz.com/self-host/installation/docker-compose) と[動かすのに要るもの](https://docs.postiz.com/self-host/installation/system-requirements)にあり、このページでは繰り返しません。
 - この構成では、ブラウザで `http://localhost:4007` を開くと Postiz が出ます。
 - 自分で動かす Postiz では、ほとんどの媒体について、その媒体の開発者向けサイトで自分用のアプリを登録し、そのキーを Postiz に設定する必要があります。たとえば X なら、自分の X の開発者アプリが要ります。[Providers](https://docs.postiz.com/self-host/providers/overview) を見てください。
-- アプリに入れるアドレス: Postiz の API の説明では、自分で動かす場合のアドレスは `https://<ドメイン>/api/public/v1` と書かれ、例は `localhost:5000` です。アプリが示しているのも同じ形です。上の Docker Compose の構成では、Postiz はこのコンピューターの 4007 番で開きます（4007 番を Postiz の 5000 番につないでいる）。その構成なら `http://localhost:4007/api/public/v1` を試してください。そのアドレスが答えるかどうかは、**Test connection** ですぐ分かります。
+- アプリに入れるアドレス: Postiz の API の説明では `https://<ドメイン>/api/public/v1` と書かれています。`<ドメイン>` のところは、あなたの Postiz のものです。上の Docker Compose の構成をこのコンピューターで動かしているなら、公式の compose ファイルが Postiz のバックエンドのアドレスを `http://localhost:4007/api` にしているので、`http://localhost:4007/api/public/v1` を試してください。ほかの構成なら、Postiz に設定したバックエンドのアドレス（`NEXT_PUBLIC_BACKEND_URL`。[設定の一覧](https://docs.postiz.com/self-host/configuration/reference)を参照）の後ろに `/public/v1` を付けます。どちらの場合も、つないで **Test connection** を押せば、そのアドレスが答えるかどうかがすぐ分かります。これらのアドレスは、まだ本物の Postiz で確かめていません。
 
 ### API キー
 
-Postiz で **Settings** を開き、**Developers** へ。**Your API key** の下にキーがあります（[Developers の設定](https://docs.postiz.com/general/settings/developers)）。アプリの Settings のキーの欄の説明では、この場所を「Public API」と呼んでいますが、2026-12-04 に読んだ Postiz の文書では Developers です。
+Postiz で **Settings** を開き、**Developers** へ。**Your API key** の下にキーがあります（[Developers の設定](https://docs.postiz.com/general/settings/developers)）。
 
 - キーはパスワードと同じように扱ってください。キーがあれば、誰でもあなたの Postiz を通して、あなたのアカウントに投稿できます。
 - キーに期限はありません。漏れたら Postiz でキーを作り直し（文書によれば、それが唯一の対処です）、新しいキーをアプリに入れ直します。
@@ -93,7 +93,7 @@ Postiz では、つないだアカウントを**チャンネル**と呼びます
 
 ### Post now（いますぐ出す）
 
-**Post now** を押すと、何が起きるかを並べた確認が出ます。ボタンには、することがそのまま書かれています（「Post to 2 channels now」）。押すと投稿が Postiz に渡り、1、2 分のうちに Postiz が投稿します。行には、チャンネルごとに `X: sent`、または Postiz が断った理由が出ます。
+**Post now** を押すと、何が起きるかを並べた確認が出ます。ボタンには、することがそのまま書かれています（「Post to 2 channels now」）。押すと投稿が Postiz に渡り、Postiz が投稿します。行には、チャンネルごとに `X: sent`、または Postiz が断った理由が出ます。
 
 ### Schedule...（時刻を決めて出す）
 
@@ -154,7 +154,7 @@ Content Calendar で、Postiz に予約した投稿のチップには小さな�
 
 ### 1 時間の上限と、アプリが 30 回で数える理由
 
-Postiz は、1 つのキーが 1 時間に送れる要求の数を制限しています。文書には 2 つの数があります。API の概要のページでは、投稿を作る要求が 1 時間 90 回（クラウドは 100 回）。個々の要求のページでは「1 時間 30 回」。そして公式の Docker Compose の構成は、上限を 30 にしています。アプリは、自分が送る要求をすべて、いちばん少ない 1 時間 30 回で数えます。Postiz に断られる要求を送らないためです。
+Postiz は、1 時間に受け付ける要求の数を制限しています。文書には 2 つの数があります。API の概要のページでは、投稿を作る要求が 1 時間 90 回（クラウドは 100 回）。個々の要求のページでは「1 時間 30 回」。そして公式の Docker Compose の構成は、上限を 30 にしています。アプリは、自分が送る要求をすべて、いちばん少ない 1 時間 30 回で数えます。Postiz に断られる要求を送らないためです。
 
 - Test connection、Load channels、Refresh: 1 回ずつ。
 - Post now と Schedule...: チャンネル 1 つにつき 1 回。

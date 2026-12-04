@@ -319,7 +319,7 @@ Browser と Notes のペインは、タブの帯に複数のタブ（ページ�
   - posted の投稿の `Plan again...`: 日を選び（最初は 7 日後）、同じ文・リプライ・ファイル・キャンペーンで新しい下書き（`from:` が元を指す）を作って開く。
   - 状態の色: review は紫、scheduled は青（scheduled のボタンは、その状態の投稿でだけ出る。付けるのは Postiz から予約したとき）。
 - 自分の Postiz から出す（v0.3.49、枝 `publish`）。**本物の Postiz では、まだ誰も確かめていない。** Postiz の公開 API の文書（2026-12-03 に作業役、2026-12-04 に取り込み役が読んだ）から作り、127.0.0.1 で待ち受ける代役とテストでだけ確かめた。持ち主が最初に試す順番:
-  1. Settings → Posting にアドレス（クラウドは `https://api.postiz.com/public/v1`、自前は `https://<ドメイン>/api/public/v1`）とキー（Postiz の Settings → Public API）を入れ、`Connect...` → 説明を読んで `Connect`。続けて `Test connection` で自分のチャンネルが並ぶかを見る。
+  1. Settings → Posting にアドレス（クラウドは `https://api.postiz.com/public/v1`、自前は `https://<ドメイン>/api/public/v1`）とキー（Postiz の Settings → Developers の Your API key）を入れ、`Connect...` → 説明を読んで `Connect`。続けて `Test connection` で自分のチャンネルが並ぶかを見る。
   2. 媒体を 1 つだけ（X だけなど）にした投稿で `Schedule...` → 来月など遠い日時 → 確認の `Schedule for ...`。Postiz のカレンダーで、時刻・文・アカウントが正しいかを見る。
   3. アプリで `Refresh` →「waiting for its time」と出るか。
   4. `Unschedule` → Postiz から消えたかを Postiz で見る。
