@@ -41,5 +41,5 @@ Not built: the app driving a web page to post for you, automatic replies or dire
 
 - Beta. Checked on Windows only.
 - There is no installer yet: you build it from source.
-- Licensed under either of [MIT](../LICENSE-MIT) or [Apache-2.0](../LICENSE-APACHE), at your option. The repository itself is still private.
+- Licensed under either of [MIT](../LICENSE-MIT) or [Apache-2.0](../LICENSE-APACHE), at your option. The four files ported from Flect (Convert / Compress) stay under Apache-2.0 with their notice ([THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)). The repository itself is still private.
 - The name (Marktr) is provisional.

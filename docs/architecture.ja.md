@@ -93,7 +93,7 @@ marketr/
 
 依存は一方向です: `app` → `app-core`、`app` → `web-pane`。`app-core` と `web-pane` は、互いを知りません。
 
-外のクレートは少なく保っています。主なものは、描画の `gpui-kit`、ファイル監視の `notify`、無視規則の `ignore`、ごみ箱の `trash`、WebView の `lb-wry` と `webview2-com`、JSON の `serde_json`、Windows 自身の HTTP クライアント（WinHTTP）と資格情報マネージャーの `windows-sys` です（どれも、MIT、Apache-2.0、CC0 のような緩いライセンス）。
+外のクレートは少なく保っています。主なものは、描画の `gpui-kit`、ファイル監視の `notify`、無視規則の `ignore`、ごみ箱の `trash`、WebView の `lb-wry` と `webview2-com`、JSON の `serde_json`、Windows 自身の HTTP クライアント（WinHTTP）・資格情報マネージャー・ffmpeg をアプリと一緒に終わらせる Job Object の `windows-sys` です（どれも、MIT、Apache-2.0、CC0 のような緩いライセンス）。Convert / Compress の大きさとエンコーダーの決まりは Flect（Apache-2.0）から写したもので、その 4 ファイルは、そのライセンスと告知を保ちます（[THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)）。ffmpeg そのものはアプリに含まれず、ユーザーが入れたものを動かします。
 
 ## `app-core`: ファイルと、その中身
 
@@ -133,6 +133,7 @@ marketr/
 | `post_plan.rs` | 投稿の下書きとカレンダーが見せるもの: 媒体の表、検索、日付と数の読み方、カレンダーの 1 日に入る数 |
 | `post_flow.rs` | 投稿を出すまで: フォルダのキャンペーンとその絞り込み、共有の印と「出す前に見ること」の文、投稿画面を開いたあとのステータスバーの文、出す前に確認するかどうか |
 | `publish.rs`、`publish/` | ユーザー自身の Postiz から出す: どのチャンネルへ、媒体のどの設定で出すか（公開範囲は推測しない）、ユーザーの時計での時刻、1 時間の上限をアプリで数える、確認の一覧、送る・取り消す・動かす・状態を読む。どれも `Postiz` のトレイト越し（テストは偽物）。`api.rs`（公開 API の要求と答えの型）、`http.rs`（WinHTTP: このコンピューターの中を除いて HTTPS だけ、時間と大きさの上限、リダイレクトはたどらない、キーは `Authorization` にだけ）、`key.rs`（アドレスとキーを資格情報マネージャーに置く。`--fresh` と `--state-file` ではメモリだけ） |
+| `convert.rs`、`convert_size.rs`、`convert_encoder.rs`、`convert_run.rs`、`tied_child.rs` | Convert / Compress: プリセット、ffprobe の答え、ファイルと行き先からの計画、試しごとの ffmpeg の正確な引数（配列で渡し、シェルを通さない。メタデータは落とす）、`exports/` の空いている名前、ffmpeg の進み具合の行、キュー（`convert.rs`）。大きさに収める: ビットレート、絵の大きさとコマ数、試しの順番（`convert_size.rs`）。どの H.264 エンコーダーか、GPU か CPU か（`convert_encoder.rs`）。大きさとエンコーダーの決まりは Flect から写した。`convert_run.rs` は、ユーザーの ffprobe と ffmpeg（`PATH` の `.exe`）を、`exports/` の中のジョブ専用の作業フォルダで動かし、取り消し、残す試しを空いている名前で移す。`tied_child.rs` は子プロセスを 1 つずつ Job Object に入れ、アプリと一緒に終わらせる |
 | `social.rs`、`viewer.rs` | SNS のサイトの表、ファイルの種類の判定 |
 | `fuzzy.rs`、`graph_layout.rs`、`applog.rs` | あいまい一致、グラフの配置、ログ |
 
@@ -149,6 +150,7 @@ marketr/
 | `browser.rs`、`social.rs` | ブラウザと SNS の列（`web-pane` を使う側） |
 | `board/`、`storyboard.rs` | 描く板と、Storyboard のタブ |
 | `clips.rs`、`asset_library.rs` | Clips と Asset Library のビュー |
+| `converter.rs` | Convert / Compress と Convert Queue のパネル: 選んだファイル、行き先、キュー（1 度に 1 本、専用のスレッドで） |
 | `post_draft.rs`、`post_doc.rs`、`post_doc/flow.rs`、`calendar.rs` | Post Draft（一覧と、開いている 1 つの投稿。出すまでの部分: キャンペーン、ファイル、リプライ、リンク、チェック、手で出す行、レビュー、Plan again）と Content Calendar |
 | `publish.rs`、`publish_view.rs` | Postiz から出す画面: 共有の状態（`Publishing`、グローバル）、Post now・Schedule...・Unschedule・Refresh・カレンダーで動かすときの動き、投稿の Postiz の行、確認、予約の欄、Settings → Posting |
 | `saving.rs` | 並びの保存 |
@@ -222,6 +224,7 @@ UI スレッドは、ディスクにも重い計算にも触りません。
 | 素材の走査、サムネイルの縮小（同時に 2 枚） | 別スレッド。ペインが出ている間だけ |
 | ページの表示 | WebView2 のプロセス |
 | Postiz への要求、そのキーの読み書き | バックグラウンドで 1 つずつ。押したあとだけ |
+| ffmpeg を探す、ffprobe、変換 | バックグラウンド。変換は、専用のスレッドから ffmpeg を子プロセスとして動かす。1 度に 1 本 |
 
 裏の仕事の結果が戻ってきたときは、まだ同じ対象を見ているかを確かめてから反映します（フォルダを替えたあとに、前のフォルダの一覧が画面に出ない、ということです）。
 

@@ -41,5 +41,5 @@ Marktr（仮称）は、調べたものを手で投稿の形まで運ぶため�
 
 - ベータ版。Windows でだけ確かめています。
 - 配布物（インストーラー）はまだ無く、ソースからビルドします。
-- ライセンスは [MIT](../LICENSE-MIT) か [Apache-2.0](../LICENSE-APACHE) の、どちらか好きなほう。リポジトリは、まだ非公開です。
+- ライセンスは [MIT](../LICENSE-MIT) か [Apache-2.0](../LICENSE-APACHE) の、どちらか好きなほう。Flect から写した 4 ファイル（Convert / Compress）は、Apache-2.0 のまま告知を付けています（[THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)）。リポジトリは、まだ非公開です。
 - 名前（Marktr）は仮のものです。

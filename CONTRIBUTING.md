@@ -4,7 +4,7 @@
 
 The way in for people who write and fix Marktr's code. The same rules hold for people and for AI workers.
 
-> Where things stand: the repository is still private. The code is licensed under MIT OR Apache-2.0 ([LICENSE-MIT](LICENSE-MIT), [LICENSE-APACHE](LICENSE-APACHE)), and a contribution is taken under the same two licences unless you say otherwise.
+> Where things stand: the repository is still private. The code is licensed under MIT OR Apache-2.0 ([LICENSE-MIT](LICENSE-MIT), [LICENSE-APACHE](LICENSE-APACHE)), and a contribution is taken under the same two licences unless you say otherwise. The four files ported from Flect stay under Apache-2.0 with their notice ([THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)); a change to one of them keeps that header.
 
 ## Read first
 

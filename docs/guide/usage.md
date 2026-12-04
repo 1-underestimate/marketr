@@ -19,6 +19,7 @@ How the screen is laid out, and what each view does. Read it top to bottom, or l
 - [Clips](#clips)
 - [Storyboard](#storyboard)
 - [Asset Library and Preview](#asset-library-and-preview)
+- [Convert / Compress](#convert--compress)
 - [Post Draft and Content Calendar](#post-draft-and-content-calendar)
 - [The command palette](#the-command-palette)
 - [Settings and themes](#settings-and-themes)
@@ -90,6 +91,7 @@ There are three ways in, and they all do the same thing.
 | Browser | <kbd>Ctrl</kbd>+<kbd>6</kbd> | Look at pages, clip them and extract from them | clips and extracts go to `clips/` |
 | SNS Columns | <kbd>Ctrl</kbd>+<kbd>7</kbd> | See your own feeds side by side | the order of columns is an app setting |
 | Clips | (no key) | The list of pages you kept | reads `clips/` |
+| Convert / Compress | <kbd>Ctrl</kbd>+<kbd>9</kbd> | Shrink or convert a video, a sound or a picture for where it is going, with the ffmpeg you installed | results go to `exports/` |
 | Preview | (from the tree) | Show an image, a video, audio or a PDF | read only |
 
 Views listed under "Coming later" in the lower row of a new tab are still sketches. Open one and a **Sketch** mark appears beside its title. As development goes on they move up to the tiles (for which views work right now, see 「今の状態」 in the [README](../../README.md)).
@@ -249,6 +251,19 @@ A board to draw on, and a text area beside it. The board is the app's own: no We
 
 **Preview** shows a file inside a pane: video (mp4, m4v, webm, mkv), audio (mp3, wav, m4a, flac, ogg, opus), PDF and images. It starts stopped and silent. This view is not connected to the network and can only show files of the open folder.
 
+## Convert / Compress
+
+Shrinks or converts a video, a sound or a picture so it fits where it is going. The work is done by **ffmpeg, which you install yourself** (on Windows, `winget install Gyan.FFmpeg` in a terminal, or a build from ffmpeg.org; ffprobe comes with it). The app does not bundle or download it, and nothing is sent anywhere. Without it, the view says so and offers `Check Again`; if it is still not found after installing, restart the app, which reads the `PATH` it was started with.
+
+- **Choosing files**: `Choose Files...` (several at once), files dropped on the view from File Explorer, or `Add <name>` for the file open in Preview. Each file shows what ffprobe found (length, size in pixels, size on disk) and, for the chosen target, the plan in plain words, such as `1080p, about 8.7 MB, MP4`. "About" is an estimate; the real size is shown once it is made.
+- **Where it is going**: Discord (under 10 MB), X (MP4, up to 1920x1200 and 140 seconds), Instagram Reel and TikTok (MP4, up to 1080x1920), GIF (15 frames a second, at most 640 wide), MP3 (the sound alone), WebP and JPEG (a picture; of a clip, its first frame), and Custom (a size in MB, a longest side in pixels, a format). Sites change their limits; these are the ones they gave in late 2026.
+- A file that cannot fit says why instead of being made badly: too long for the size, a still picture for a video target, no sound for MP3, already under the size.
+- **Encode on**: the CPU (with the H.264 encoder your ffmpeg has), or a graphics card whose test encode passed on this computer (NVIDIA NVENC, Intel Quick Sync, AMD AMF). If the card fails, the same step runs again on the CPU.
+- `Add to Queue`: one job runs at a time, with its progress. `Cancel` stops ffmpeg and removes what it had written. A finished job shows the result's real size and how much smaller it is, with `Show in Folder` and `Open`; a missed size target is said in the warning colour. What became of each job also goes to the status bar and the Log. The **Convert Queue** panel (bottom) shows the same jobs.
+- **What a result leaves behind**: the source's metadata (place, device, dates, titles, comments), its chapters, any other tracks (more sound tracks, subtitles, data tracks) and a photo's EXIF. Only the picture and the first sound are kept. A phone clip's quarter turn and the colour tags stay, as they belong to the picture.
+- **Where results go**: `exports/` in the open folder, named from the source and the target (`clip discord.mp4`, `photo.webp`). A taken name gets a number (`clip discord 2.mp4`); nothing is overwritten. The source is only read.
+- Closing the app stops a running job and removes what it wrote. If the app is killed, Windows ends ffmpeg with it.
+
 ## Post Draft and Content Calendar
 
 A post is a Markdown file in `posts/` in your folder. You write it once, fit it to each platform and choose the day it goes out.
@@ -371,7 +386,7 @@ All of them are saved and stay the same the next time you start.
 
 | Panel | How to show it | What is in it |
 |---|---|---|
-| Bottom | <kbd>Ctrl</kbd>+<kbd>J</kbd>, or the button at the right end of the status bar | **Log**: what the app did and what went wrong, newest first. Terminal and Convert Queue are still empty frames |
+| Bottom | <kbd>Ctrl</kbd>+<kbd>J</kbd>, or the button at the right end of the status bar | **Log**: what the app did and what went wrong, newest first. **Convert Queue**: the jobs of [Convert / Compress](#convert--compress). Terminal is still an empty frame |
 | Right | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>B</kbd>, or the button at the right end of the status bar | AI and Collab are still empty frames. Developer, while Developer mode is on |
 
 When you cannot tell what happened, look at the Log first.

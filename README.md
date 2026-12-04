@@ -86,7 +86,7 @@ Third parties:
 
 ## 今の状態
 
-GPUI（GPUI Kit 経由）のネイティブアプリ。殻、ファイルツリー、メモ、ブラウザ、SNS の列、メディアの表示、Storyboard（自前の描く板とテキスト欄。図形、画像、メモの付箋、いくつもの板）、クリップ（Browser と SNS の列から。一覧は Clips のビュー）、ページからの抜き出し（Browser の Extract。本文・リンク・表・似た並びをメモに）、Asset Library（フォルダの画像・動画・音声・PDF のサムネイルの一覧）、Post Draft と Content Calendar（投稿を 1 度書いて媒体ごとに合わせ、出す日を月の表で決める。各媒体の公式の投稿画面を文面入りで開き、Post を押すのは人。または、自分でつないだ Postiz に、押して確認した投稿を渡す）が動く。クリップしたページは、付箋として板に置ける。構造化した脚本・絵コンテはまだ無い（2026-12-04、v0.3.49-beta。v0.3.49 で、自分の Postiz から出せるようになった: Settings → Posting でつなぎ、投稿の Postiz の行から `Post now` と `Schedule...`、予約の `Unschedule` と `Refresh`、カレンダーの時計の印とドラッグで動かす（下の「自分の Postiz から出す」）。**本物の Postiz では、まだ誰も確かめていない**（代役でだけ）。取り込み待ちの枝は残り 1 本（Convert）。v0.3.48 で、投稿の流れが入った: キャンペーン、添えるファイル、最初のリプライ、リンクの共有の印の掃除と UTM、出す前のチェック、媒体ごとの手順の行（Copy text → Open X → Copy reply → Show files → Mark as posted）、Open all、Ask for review と Approve、設定「Posts need approval before they go out」、Plan again（下の「Post Draft と Content Calendar」）。v0.3.47 は記録だけ: Extract の「似たものを選ぶ」を、ページの上のクリックまで画面で確かめた。v0.3.46 で、Browser のツールバーに Extract が入った: 見ているページの本文、リンク、表、似た並びを、`clips/` のメモにする（下の「ページからの抜き出し」）。v0.3.45 は記録だけ: コミットの名義を 1-underestimate にした（履歴も書き換えた。古いコミット番号は使えない）。v0.3.43 は文書だけ（「結果と Analytics」の指示書、取り込み待ちの枝がどこでぶつかるかの表）。v0.3.42 は道具だけ: 枝を回すスクリプト（`tools/lane/`、`tools/dev/`。説明は `tools/README.md`）。状態と続け方は `docs/map/lanes.md`。v0.3.41 は文書だけ。v0.3.40 は道具だけ: 確認用の Edge を閉じ残さない。v0.3.39 で板に図形・大きさ変更・画像と付箋・いくつもの板が入った。v0.3.38 は文書だけ、v0.3.36 で Post Draft と Content Calendar が本物になった。これからの方向と作り方は `docs/map/README.md`）。
+GPUI（GPUI Kit 経由）のネイティブアプリ。殻、ファイルツリー、メモ、ブラウザ、SNS の列、メディアの表示、Storyboard（自前の描く板とテキスト欄。図形、画像、メモの付箋、いくつもの板）、クリップ（Browser と SNS の列から。一覧は Clips のビュー）、ページからの抜き出し（Browser の Extract。本文・リンク・表・似た並びをメモに）、Asset Library（フォルダの画像・動画・音声・PDF のサムネイルの一覧）、Post Draft と Content Calendar（投稿を 1 度書いて媒体ごとに合わせ、出す日を月の表で決める。各媒体の公式の投稿画面を文面入りで開き、Post を押すのは人。または、自分でつないだ Postiz に、押して確認した投稿を渡す）、Convert / Compress（自分で入れた ffmpeg で、動画・音声・画像を行き先に合わせて小さくする・形式を変える。結果は `exports/`）が動く。クリップしたページは、付箋として板に置ける。構造化した脚本・絵コンテはまだ無い（2026-12-04、v0.3.50-beta。v0.3.50 で、Convert / Compress が動くようになった: ファイルを選び、行き先（Discord、X、Instagram Reel、TikTok、GIF、MP3、WebP、JPEG、Custom）を選び、Add to Queue。大きさとエンコーダーの決まりは Flect から写した。結果に元のメタデータを残さない。アプリが落ちても ffmpeg は残らない（下の「Convert / Compress」）。取り込み待ちの枝は無くなった。v0.3.49 で、自分の Postiz から出せるようになった: Settings → Posting でつなぎ、投稿の Postiz の行から `Post now` と `Schedule...`、予約の `Unschedule` と `Refresh`、カレンダーの時計の印とドラッグで動かす（下の「自分の Postiz から出す」）。**本物の Postiz では、まだ誰も確かめていない**（代役でだけ）。v0.3.48 で、投稿の流れが入った: キャンペーン、添えるファイル、最初のリプライ、リンクの共有の印の掃除と UTM、出す前のチェック、媒体ごとの手順の行（Copy text → Open X → Copy reply → Show files → Mark as posted）、Open all、Ask for review と Approve、設定「Posts need approval before they go out」、Plan again（下の「Post Draft と Content Calendar」）。v0.3.47 は記録だけ: Extract の「似たものを選ぶ」を、ページの上のクリックまで画面で確かめた。v0.3.46 で、Browser のツールバーに Extract が入った: 見ているページの本文、リンク、表、似た並びを、`clips/` のメモにする（下の「ページからの抜き出し」）。v0.3.45 は記録だけ: コミットの名義を 1-underestimate にした（履歴も書き換えた。古いコミット番号は使えない）。v0.3.43 は文書だけ（「結果と Analytics」の指示書、取り込み待ちの枝がどこでぶつかるかの表）。v0.3.42 は道具だけ: 枝を回すスクリプト（`tools/lane/`、`tools/dev/`。説明は `tools/README.md`）。状態と続け方は `docs/map/lanes.md`。v0.3.41 は文書だけ。v0.3.40 は道具だけ: 確認用の Edge を閉じ残さない。v0.3.39 で板に図形・大きさ変更・画像と付箋・いくつもの板が入った。v0.3.38 は文書だけ、v0.3.36 で Post Draft と Content Calendar が本物になった。これからの方向と作り方は `docs/map/README.md`）。
 
 | 部分 | 状態 |
 | --- | --- |
@@ -105,7 +105,8 @@ GPUI（GPUI Kit 経由）のネイティブアプリ。殻、ファイルツリ�
 | Post Draft（`posts/` の投稿、媒体ごとの版、文字数とハッシュタグの数、Copy、自動保存。キャンペーン、添えるファイル、最初のリプライ、リンクの掃除と UTM、出す前のチェック、手で出す行、Open all、レビュー、Plan again） | 動く（アプリは自分から投稿しない。公式の投稿画面を開くか Copy して、Post は人が押す） |
 | 自分の Postiz から出す（Settings → Posting、Test connection、投稿の Postiz の行、Post now、Schedule...、Unschedule、Refresh、カレンダーで予約を動かす） | 動く。ただし**本物の Postiz では誰も確かめていない**（127.0.0.1 の代役とテストだけ）。添えるファイルと最初のリプライは、まだ Postiz に渡らない |
 | Content Calendar（月の表、チップのドラッグで日付を変える、日付の無い投稿、キャンペーンの絞り込み、予約の時計の印） | 動く |
-| Analytics、Convert / Compress のビュー。AI、Collab、Terminal、Convert Queue のパネル | 枠だけ（プレースホルダー） |
+| Convert / Compress と Convert Queue のパネル（ffmpeg で小さくする・形式を変える。9 つの行き先、1 本ずつのキュー、Cancel、結果は `exports/`） | 動く（ffmpeg は自分で入れる。アプリは同梱も取得もしない） |
+| Analytics のビュー。AI、Collab、Terminal のパネル | 枠だけ（プレースホルダー） |
 | 構造化した脚本・絵コンテ、板の書き出し、ブラウザの拡張機能 | まだ無い |
 
 ![殻の画面](docs/screenshots/2026-11-29_shell.png)
@@ -275,6 +276,19 @@ Browser、Notes、SNS Columns のペインは、タブの帯に複数のタブ�
 - まだ無いもの: 動画のサムネイル、タグ、名前の中央の省略、ペインごとの設定の保存、Asset Library の操作のコマンド（パレットとキー）。
 - 人の手でまだ確かめていないこと: Reveal in File Explorer、2 つの Copy（確かめる人のクリップボードを上書きするので押していない。文面はテストで確かめた）、ホイールでのスクロール（矢印キーで下りて確かめた）、検索欄での日本語入力。
 
+### Convert / Compress（変換と圧縮）
+
+- Convert / Compress のビュー（新しいタブのタイル、左のナビゲーション、`Ctrl+9`、パレット）: 開いたフォルダの動画・音声・画像を、行き先に収まる形にする。仕事をするのは**ユーザーが自分で入れた ffmpeg**（`PATH` の `ffmpeg.exe` と `ffprobe.exe`。`.bat` や `.cmd` は使わない）。アプリは同梱も取得もせず、通信もしない。無ければ「ffmpeg is not installed」と入れ方（`winget install Gyan.FFmpeg` か ffmpeg.org）、`Check Again`、`Get ffmpeg`（ffmpeg.org を自分のブラウザで開くだけ）。
+- ファイルを選ぶ: `Choose Files...`（システムの選び画面。いくつでも）、エクスプローラーからのドロップ、Preview で開いているファイルの `Add <名前>`。ファイルごとに、ffprobe が読んだこと（長さ、縦横、大きさ）と計画（例「1080p, about 8.7 MB, MP4」。about は見積もり）。収まらないものは理由を言う（長すぎる、静止画、音が無い、もう小さい）。
+- 行き先: Discord（10 MB 未満）、X、Instagram Reel、TikTok、GIF、MP3、WebP、JPEG、Custom（MB、長い辺、形式）。MP4 には「Encode on」で CPU（入っている ffmpeg の H.264。libx264 → OpenH264 → Media Foundation → MPEG-4 の順）か、この PC で試しのエンコードが通った GPU（NVENC、Quick Sync、AMF）。GPU で失敗したら同じ段を CPU でやり直す。大きさの決まりとエンコーダーの選び方は Flect（Apache-2.0）から写した（`THIRD_PARTY_NOTICES.md`）。
+- `Add to Queue`: 1 本ずつ、進み具合のバーつき。`Cancel` で ffmpeg を止め、書きかけを消す。終わったら本当の大きさと減った割合、`Show in Folder`、`Open`。目標を超えたら警告の色。どうなったかはステータスバーと Log にも出る。下のドックの Convert Queue にも同じ一覧。
+- 結果: 開いたフォルダの `exports/<元の名前> <行き先>.<拡張子>`（`clip discord.mp4`。GIF・MP3・WebP・JPEG は行き先を付けない）。名前が使われていれば番号（`photo exif 2.webp`）。上書きしない。元のファイルは読むだけ。作っている間は `exports/.convert-…/` の中で作り、できたものだけを名前を付けて移す。
+- **結果に元のメタデータを残さない**（場所、機種、日時、題、コメント、チャプター、写真の EXIF。写すのは絵と最初の音声だけ）。画面の行き先の下にもそう書いてある。回転と色の情報は絵の一部なので残る。
+- アプリを閉じると、走っているジョブは止まり、書いた物は消える。アプリが強制終了しても、Windows が ffmpeg も止める（Job Object）。そのとき `exports/.convert-…/` が残り、そのフォルダで次に走るジョブが 1 時間後に消す。
+- 画面で確かめたこと（v0.3.50 の取り込み。`--fresh`、試験用のフォルダ、自分で作った素材。ffmpeg 8.1、この PC は RTX 3050）: ファイルの事実と計画、8 秒・1080p・105.7 MB のノイズ入りの動画 → Discord で `noise clip discord.mp4` 9,240,810 バイト（目標 10,000,000、最後までデコードできる、元の題・場所・機種・日時・チャプターの文字列は 0 件）、EXIF（機種、GPS、日時、向き 6）つきの JPEG → WebP（正立の 1200x1600、EXIF も XMP の塊も無い）、名前が `-` で始まり空白・引用符・`%`・日本語を含む動画 → GIF（640x360、15 fps）、もう一度 WebP で `photo exif 2.webp`（元の結果はハッシュが同じ）、`50%d.jpg` という名前の画像が隣の `500.jpg` でなく自分として読まれること、20 秒の動画を 62% で Cancel（ffmpeg は次の見回りで消え、結果も作業フォルダも残らない）、変換中にアプリを強制終了（ffmpeg は 0.4 秒以内に消えた）と、窓を閉じる（ffmpeg が止まり、作業フォルダも消えた）、ffmpeg の無い `PATH` で起動（ペインとパネルの両方に入れ方）、明るいテーマ、約 335×220 のペイン（折り返し、ホイールで最後まで届く）、Storyboard と Notes と Preview の横、Convert Queue のパネル、ステータスバーと Log の行。撮った画像は全部読んだ。
+- 人の手でまだ確かめていないこと: `Choose Files...`（システムの選び画面）、エクスプローラーからのドロップ、`Show in Folder`、`Open`、`Get ffmpeg`、ffmpeg を入れたあとの `Check Again`、MP3・X・Instagram Reel・TikTok・JPEG・Custom の実行（取り込みでは走らせていない。作業役は Flect に合わせる前の版で全部を走らせた。いまの引数はテストだけ）、GPU（NVENC）での実行、Quick Sync と AMF（この PC に無い。テストだけ）、OpenH264 と Media Foundation だけの LGPL 版の ffmpeg、回転のメタデータを持つスマートフォンの動画。
+- まだ無いもの: 操作のコマンド（`Choose Files...`、`Add to Queue` はボタンだけ）、GIF・WebP・JPEG の大きさの見積もり、選んだファイルとキューの保存。表示の「MB」（1,048,576 バイト）と目標の「10 MB」（1,000,000 バイト）の単位がそろっていない。コピーの段は、元が目標よりはるかに大きくても試す（Flect と同じ）。
+
 ### Post Draft と Content Calendar（投稿の下書きと計画）
 
 - 投稿は、開いたフォルダの `posts/` にある Markdown のファイル。frontmatter に `type: post`、`title`、`status`（`idea` / `draft` / `review` / `ready` / `scheduled` / `posted`）、`date`（`YYYY-MM-DD`）、`platforms`（`[x, instagram]`）、任意で `campaign`、`assets`（フォルダの中のパスの一覧）、`from`（元にしたメモやクリップ）。本文の最初の媒体の見出し（か `## Review`）までが元の文で、`## X`、`## Instagram` などの見出しの下が、その媒体の版。媒体の見出しの下の `### Reply` からが、その媒体の最初のリプライ。`## Review` は見た人のメモで、アプリは読むだけ。版の無い媒体は元の文を使う。Obsidian でもそのまま読み書きできる。形の詳細は `docs/guide/files.md`。
@@ -322,7 +336,7 @@ Browser、Notes、SNS Columns のペインは、タブの帯に複数のタブ�
 
 ![下と右のドックを出した画面（右は AI／Collab、下は Terminal／Convert Queue／Log）](docs/screenshots/2026-11-28_docks.png)
 
-- ドック（Zed と同じ考え方）: 右のドックに AI、Collab、Developer、下のドックに Terminal、Convert Queue、Log のパネルがある（中身があるのは Log と Developer。ほかはプレースホルダー）。ドックの上の段にパネルのタブと、隠すボタン（×）がある。ドックの内側の端（隙間）をドラッグして大きさを変える。ドックはセクションを切り替えても変わらない。右のドックは上から下まで、下のドックはツリーと右のドックの間に入る。ペインの領域は残りの部分で、分割の判定はその実寸を使う。
+- ドック（Zed と同じ考え方）: 右のドックに AI、Collab、Developer、下のドックに Terminal、Convert Queue、Log のパネルがある（中身があるのは Log、Developer、Convert Queue。ほかはプレースホルダー）。ドックの上の段にパネルのタブと、隠すボタン（×）がある。ドックの内側の端（隙間）をドラッグして大きさを変える。ドックはセクションを切り替えても変わらない。右のドックは上から下まで、下のドックはツリーと右のドックの間に入る。ペインの領域は残りの部分で、分割の判定はその実寸を使う。
 - ドックの出し入れ: ステータスバーの右端のボタン（出ている間は灰色に塗られる）、View メニューの「Toggle Bottom Dock」「Toggle Right Dock」、`Ctrl+J`（下）、`Ctrl+Alt+B`（右）。View メニューの「Show AI」などで、そのパネルをドックごと出す。`Ctrl+B` はこれまでどおりツリー。
 - 下のドックの Log パネルに、アプリがしたことと問題が新しい順に出る（開いたフォルダ、保存した並びの修復、保存できなかったメモ、ファイルと食い違ったメモ、ブラウザが拒否したもの）。
 - パネルを足すときは、`crates/app/src/docks.rs` の `PANELS` に 1 行足す。コマンド（「Show …」）とメニュー項目は自動で増える。
@@ -373,7 +387,7 @@ Browser、Notes、SNS Columns のペインは、タブの帯に複数のタブ�
 - 見た目（サイズ、角の丸み、隙間、色、ナビゲーションの幅、タブのグラデーション・斜線・ハイライトの強さ、ドックとパレットの大きさ）は `crates/app/src/ui.rs` の 1 か所にまとめてある。数字を変えてビルドし直すと反映される。
 - クレートは 3 つ。`crates/app` がアプリ。`crates/app-core` は GPUI を使わない基盤で、ファイルツリー、ファイルの安全な読み書き、メモのモデル（リンク、逆リンク、タグ、検索、グラフ）、クリップの保存、上限つきのフォルダの走査（`walk`）を持つ。`crates/web-pane` は、WebView2 を GPUI のペインに埋め込むブラウザ部品。
 - 殻のコードは `crates/app/src/shell/` に分けてある（`mod.rs` が状態と並べ方、ほかは部品ごと: `chrome`、`nav_rail`、`sidebar`（ツリーのカード）、`section_row`、`tiles`、`dock_view`、`file_tree`（ファイルツリーのビュー。`mod.rs` が状態とディスクの仕事の振り分け、`render.rs` が描画）、`overlays`（パレット、About、通知。オーバーレイを開け閉めするのはここだけ）、`actions`、`saving`）。GPUI を使わない純ロジックは `panes`、`sections`、`nav`、`docks`、`commands`、`fuzzy`、`persist`、`store`、`start`、`tree_model`（ツリーの行・選択・古い結果の判定）にあり、それぞれテストがある。`tree_io` は app-core の呼び出しをまとめたもので、一時フォルダで試す。
-- あとから足した部品。`shell/` には `browser`（Browser、SNS の列、Preview の再生）、`notes`（メモのタブと編集）、`index`（メモの索引）、`graph_view`、`log_view`、`social`、`developer`、`strip_motion`（タブの出入りの動き）、`clips`（Clips のビュー）、`status_note`（ステータスバーの短い知らせ）、`asset_library`（Asset Library のビュー）がある。純ロジックは `tabs`、`social`、`note_io`、`note_view`、`graph_layout`、`applog`、`developer`、`viewer`、`clip_io`、`clip_list`、`asset_library`（一覧、検索、並び、矢印、コピーの文）、`thumbnail`（サムネイルの縮小と、メモリの上限つきの置き場）で、それぞれテストがある。
+- あとから足した部品。`shell/` には `browser`（Browser、SNS の列、Preview の再生）、`notes`（メモのタブと編集）、`index`（メモの索引）、`graph_view`、`log_view`、`social`、`developer`、`strip_motion`（タブの出入りの動き）、`clips`（Clips のビュー）、`status_note`（ステータスバーの短い知らせ）、`asset_library`（Asset Library のビュー）、`converter`（Convert / Compress と Convert Queue のパネル）がある。純ロジックは `tabs`、`social`、`note_io`、`note_view`、`graph_layout`、`applog`、`developer`、`viewer`、`clip_io`、`clip_list`、`asset_library`（一覧、検索、並び、矢印、コピーの文）、`thumbnail`（サムネイルの縮小と、メモリの上限つきの置き場）、`convert`・`convert_size`・`convert_encoder`（変換の計画と ffmpeg の引数。大きさとエンコーダーの決まりは Flect から写した）、`convert_run`（ffprobe と ffmpeg を動かす）、`tied_child`（子プロセスを Job Object に入れて、アプリと一緒に終わらせる）で、それぞれテストがある。
 
 ### ウェブサイト（`site/`）
 
@@ -398,7 +412,7 @@ Browser、Notes、SNS Columns のペインは、タブの帯に複数のタブ�
 - 板の書き出し（画像や PDF）。ファイルツリーから板へのドラッグ（ツリーの行がまだドラッグできない）。
 - 構造化した脚本・絵コンテ（シーン、ショットなど）。いまの Storyboard は、描く板とテキスト欄だけ。
 - SQLite のインデックス。いまのメモの索引はメモリ上にあり、フォルダを開くたびにファイルから作る。
-- AI、Collab、Terminal、Convert Queue のパネルの中身。
+- AI、Collab、Terminal のパネルの中身。
 - ブラウザの拡張機能。uBlock Origin だけを対象にして、2026-11-29 に後回しにした。ブラウザ部品への組み込みは途中まで作ってあり、`wip/extensions` ブランチに置いてある（main には入っていない）。
 - メモの `[[` の補完、シンタックスハイライト、プレビューへの画像の埋め込み、タグの一覧、見出しの一覧、グラフの拡大と移動。
 - SNS の列をアカウントごとのプロファイルに分けること。手動閲覧用の固定プロキシ。mov と aac の再生。設定ファイル。

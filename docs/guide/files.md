@@ -15,7 +15,7 @@ What is saved, where, and in what form. In Marktr the files on disk are the trut
 
 ## Inside the folder you open
 
-The folder can have any shape. The app uses only these names of its own: `clips/`, `boards/`, `posts/` and `exports/review/`.
+The folder can have any shape. The app uses only these names of its own: `clips/`, `boards/`, `posts/` and `exports/` (with `exports/review/`).
 
 ```
 your folder/
@@ -26,8 +26,10 @@ your folder/
 │   └─ storyboard.md              the text area beside it (same name as the board)
 ├─ posts/                         drafts of posts, one post per file
 │   └─ Launch teaser.md
-├─ exports/review/                a post written out for someone to review (Ask for review)
-│   └─ Launch teaser.md
+├─ exports/                       what Convert / Compress made
+│   ├─ clip discord.mp4
+│   └─ review/                    a post written out for someone to review (Ask for review)
+│       └─ Launch teaser.md
 ├─ notes/                         notes can live in any folder
 │   ├─ Hooks.md
 │   └─ Formats.md
@@ -167,6 +169,15 @@ Each `.json` file in `boards/` is one board, and the file's name is the board's 
 - Items and fields of a kind this version does not know are written back as they were, not dropped.
 - A file written by a newer version of the app can be looked at but not changed. A file that is not valid JSON is not opened and not overwritten.
 
+### Converted files
+
+[Convert / Compress](usage.md#convert--compress) writes into `exports/` of the open folder, whichever folder the source came from.
+
+- The name is the source's name and the target: `clip discord.mp4`, `clip x.mp4`, `photo.webp`, `song.mp3`. A taken name gets a number (`clip discord 2.mp4`); a file that is there is never replaced.
+- The source is only read: never changed, moved or removed.
+- A result carries no metadata of its source: no place, device, dates, titles, comments or chapters, and no EXIF in a picture. Only the picture and the first sound are kept.
+- While a job runs, its tries are made in a folder of its own, `exports/.convert-<numbers>/`, and only the finished result is moved out under its name. A cancelled or failed job removes that folder, and so does closing the app. If the app was killed, the folder stays; the next job in that folder removes it once it is an hour old (and only if it holds nothing but the job's tries).
+
 ## The rules that protect your files
 
 What the app does to your files stays inside these limits.
@@ -208,3 +219,5 @@ The app does not contact anything by itself. It sends no usage data and does not
 - Your own Postiz, once you connected it, and only when you press Test connection, Load channels, Post now or Schedule... (after confirming), Unschedule or Refresh, or confirm moving a scheduled post on the calendar. What goes is the post's text for each channel and the platform's settings; the key goes only in the `Authorization` header. HTTPS only (plain HTTP only to this computer), and a redirect is never followed.
 
 The contents of your notes, clips and boards are never sent anywhere.
+
+Convert / Compress does not talk to the network either: it runs the ffmpeg installed on this computer. Its `Get ffmpeg` button only opens ffmpeg.org in your own browser.

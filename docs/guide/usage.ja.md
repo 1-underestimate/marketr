@@ -19,6 +19,7 @@
 - [クリップの一覧（Clips）](#クリップの一覧clips)
 - [絵コンテ（Storyboard）](#絵コンテstoryboard)
 - [素材（Asset Library と Preview）](#素材asset-library-と-preview)
+- [変換と圧縮（Convert / Compress）](#変換と圧縮convert--compress)
 - [投稿の下書きと計画（Post Draft と Content Calendar）](#投稿の下書きと計画post-draft-と-content-calendar)
 - [コマンドパレット](#コマンドパレット)
 - [設定とテーマ](#設定とテーマ)
@@ -90,6 +91,7 @@
 | Browser | <kbd>Ctrl</kbd>+<kbd>6</kbd> | ページを見て、クリップする・抜き出す | クリップも抜き出しも `clips/` |
 | SNS Columns | <kbd>Ctrl</kbd>+<kbd>7</kbd> | 自分のフィードを横に並べて見る | 列の並びはアプリの設定 |
 | Clips | （キーなし） | 取ったページの一覧 | `clips/` を読む |
+| Convert / Compress | <kbd>Ctrl</kbd>+<kbd>9</kbd> | 動画・音声・画像を、行き先に合わせて小さくする・形式を変える（自分で入れた ffmpeg で） | 結果は `exports/` |
 | Preview | （ツリーから） | 画像、動画、音声、PDF を表示する | 読むだけ |
 
 新しいタブの下の段に「Coming later」として出るビューは、まだ下絵です。開くと、タイトルの横に **Sketch** の印が出ます。開発が進むと、上の段のタイルに移ります（どれが動くかの、いまの正確な一覧は [README](../../README.md) の「今の状態」）。
@@ -249,6 +251,19 @@ Instagram、X、TikTok などの本物のサイトを、横に並べて同時に
 
 **Preview** は、ファイルをペインの中で表示します。動画（mp4、m4v、webm、mkv）、音声（mp3、wav、m4a、flac、ogg、opus）、PDF、画像。開いた時点では止まっていて、音は出ません。この画面はネットワークにつながらず、開いているフォルダのファイルしか出せません。
 
+## 変換と圧縮（Convert / Compress）
+
+動画・音声・画像を、行き先に合わせて小さくしたり、形式を変えたりします。仕事をするのは、**自分で入れた ffmpeg** です（Windows ならターミナルで `winget install Gyan.FFmpeg`、または ffmpeg.org のビルド。ffprobe も一緒に入ります）。アプリは ffmpeg を同梱も取得もせず、どこにも何も送りません。見つからなければ、ビューがそう言い、`Check Again` を出します。入れたあとも見つからないときは、アプリを起動し直します（起動したときの `PATH` を読むため）。
+
+- **ファイルを選ぶ**: `Choose Files...`（いくつでも）、エクスプローラーからビューへのドロップ、Preview で開いているファイルの `Add <名前>`。ファイルごとに、ffprobe が読んだこと（長さ、縦横の画素、ディスクでの大きさ）と、選んだ行き先での計画が出ます（例 `1080p, about 8.7 MB, MP4`）。「about」は見積もりで、本当の大きさはできてから出ます。
+- **行き先**: Discord（10 MB 未満）、X（MP4、1920x1200 と 140 秒まで）、Instagram Reel と TikTok（MP4、1080x1920 まで）、GIF（毎秒 15 コマ、幅 640 まで）、MP3（音だけ）、WebP と JPEG（画像。動画なら最初のコマ）、Custom（MB での大きさ、長い辺の画素、形式）。上限は各サイトが変えます。ここにあるのは 2026 年の終わりの値です。
+- 収まらないファイルは、無理に作らず理由を言います: その大きさには長すぎる、動画の行き先に静止画、MP3 に音が無い、もう目標より小さい。
+- **Encode on**: CPU（入っている ffmpeg が持つ H.264 のエンコーダー）か、この PC で試しのエンコードが通ったグラフィックカード（NVIDIA NVENC、Intel Quick Sync、AMD AMF）。カードで失敗したら、同じ段を CPU でやり直します。
+- `Add to Queue`: 1 度に 1 本ずつ、進み具合つきで走ります。`Cancel` は ffmpeg を止め、書きかけを消します。終わったジョブには、結果の本当の大きさと減った割合、`Show in Folder` と `Open`。大きさの目標を超えたら、警告の色でそう出ます。どうなったかは、ステータスバーと Log にも出ます。下のパネルの **Convert Queue** にも同じジョブが並びます。
+- **結果に残らないもの**: 元のファイルのメタデータ（場所、機種、日時、題、コメント）、チャプター、ほかのトラック（2 本目からの音声、字幕、データのトラック）、写真の EXIF。残るのは絵と最初の音声だけです。スマートフォンの動画の 90 度の向きと色の情報は、絵の一部なので残ります。
+- **結果の置き場**: 開いたフォルダの `exports/`。名前は元の名前と行き先から（`clip discord.mp4`、`photo.webp`）。名前が使われていれば番号を足し（`clip discord 2.mp4`）、上書きしません。元のファイルは読むだけです。
+- アプリを閉じると、走っているジョブは止まり、書いた物は消えます。アプリが強制終了しても、Windows が ffmpeg も一緒に止めます。
+
 ## 投稿の下書きと計画（Post Draft と Content Calendar）
 
 投稿は、開いたフォルダの `posts/` にある Markdown のファイルです。1 度書いて、媒体ごとに合わせ、出す日を決めます。
@@ -371,7 +386,7 @@ X、Threads、Bluesky は、画面のアドレスに文を入れて開けます�
 
 | パネル | 出し方 | 中身 |
 |---|---|---|
-| 下 | <kbd>Ctrl</kbd>+<kbd>J</kbd>、ステータスバーの右端のボタン | **Log**: アプリがしたことと問題が、新しい順に出る。Terminal と Convert Queue は、まだ枠だけ |
+| 下 | <kbd>Ctrl</kbd>+<kbd>J</kbd>、ステータスバーの右端のボタン | **Log**: アプリがしたことと問題が、新しい順に出る。**Convert Queue**: [変換と圧縮](#変換と圧縮convert--compress)のジョブ。Terminal は、まだ枠だけ |
 | 右 | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>B</kbd>、ステータスバーの右端のボタン | AI と Collab は、まだ枠だけ。Developer mode が ON のときは Developer |
 
 何が起きたか分からないときは、まず Log を見ます。

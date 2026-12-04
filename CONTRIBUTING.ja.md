@@ -4,7 +4,7 @@
 
 Marktr（仮称）のコードを書く人、直す人のための入口です。人にも、AI の作業者にも同じ決まりが当てはまります。
 
-> いまの状態: リポジトリは、まだ非公開です。コードのライセンスは MIT OR Apache-2.0（[LICENSE-MIT](LICENSE-MIT)、[LICENSE-APACHE](LICENSE-APACHE)）で、貢献も、断りが無ければ同じ 2 つのライセンスで受け取ります。
+> いまの状態: リポジトリは、まだ非公開です。コードのライセンスは MIT OR Apache-2.0（[LICENSE-MIT](LICENSE-MIT)、[LICENSE-APACHE](LICENSE-APACHE)）で、貢献も、断りが無ければ同じ 2 つのライセンスで受け取ります。Flect から写した 4 ファイルは、Apache-2.0 のまま告知を付けています（[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)）。そのファイルを直すときも、先頭の告知は残します。
 
 ## 最初に読むもの
 

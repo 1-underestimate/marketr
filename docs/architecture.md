@@ -93,7 +93,7 @@ marketr/
 
 Dependencies go one way: `app` → `app-core`, `app` → `web-pane`. `app-core` and `web-pane` do not know each other.
 
-Outside crates are kept few. The main ones: `gpui-kit` for drawing, `notify` for watching files, `ignore` for ignore rules, `trash` for the Recycle Bin, `lb-wry` and `webview2-com` for the WebView, `serde_json` for JSON, `windows-sys` for Windows' own HTTP client (WinHTTP) and the Credential Manager. All are under permissive licences (MIT, Apache-2.0 or CC0).
+Outside crates are kept few. The main ones: `gpui-kit` for drawing, `notify` for watching files, `ignore` for ignore rules, `trash` for the Recycle Bin, `lb-wry` and `webview2-com` for the WebView, `serde_json` for JSON, `windows-sys` for Windows' own HTTP client (WinHTTP), the Credential Manager and the Job Object that ends ffmpeg with the app. All are under permissive licences (MIT, Apache-2.0 or CC0). The size and encoder rules of Convert / Compress are ported from Flect (Apache-2.0); those four files keep that licence and its notice ([THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)). ffmpeg itself is not part of the app: it runs the one the user installed.
 
 ## `app-core`: files and what is in them
 
@@ -133,6 +133,7 @@ What lives here is the file formats themselves. For the formats, read [Folders a
 | `post_plan.rs` | What Post Draft and Content Calendar show: the table of platforms, search, how a day and a count read, how many posts fit in a day of the calendar |
 | `post_flow.rs` | A post's way out: the folder's campaigns and the campaign filter, the sentences for share marks and findings, what the status bar says after a platform's page opens, when a post asks first before it goes out |
 | `publish.rs`, `publish/` | Posting through the user's own Postiz: what goes to which channel with which platform settings (a privacy setting is never guessed), the time on the user's clock, the hourly limit counted here, the confirmation's list, sending, unscheduling, moving and the state of posts, all against a `Postiz` trait (tests use a fake). `api.rs` (the public API's requests and answers as types), `http.rs` (WinHTTP: HTTPS only but to this machine, time and size limits, no redirect followed, the key only in `Authorization`), `key.rs` (the address and key in the Credential Manager; in memory for `--fresh` and `--state-file`) |
+| `convert.rs`, `convert_size.rs`, `convert_encoder.rs`, `convert_run.rs`, `tied_child.rs` | Convert / Compress: the presets, what ffprobe says, the plan for a file and a target, the exact ffmpeg arguments of each try (a list, never a shell; metadata left behind), the output's free name in `exports/`, ffmpeg's progress lines and the queue (`convert.rs`); fitting a size: rates, picture size and frame rate, the order of tries (`convert_size.rs`); which H.264 encoder, a GPU's or the CPU's (`convert_encoder.rs`). The size and encoder rules are ported from Flect. `convert_run.rs` runs the user's ffprobe and ffmpeg (an `.exe` found on the `PATH`) in a scratch folder of the job's own in `exports/`, cancels them and moves the kept try in under a free name; `tied_child.rs` puts each child in a Job Object so it ends with the app |
 | `social.rs`, `viewer.rs` | The table of social sites, telling kinds of file apart |
 | `fuzzy.rs`, `graph_layout.rs`, `applog.rs` | Fuzzy matching, laying out the graph, the log |
 
@@ -149,6 +150,7 @@ What lives here is the file formats themselves. For the formats, read [Folders a
 | `browser.rs`, `social.rs` | The browser and the social columns (the side that uses `web-pane`) |
 | `board/`, `storyboard.rs` | The board you draw on, and the Storyboard tab |
 | `clips.rs`, `asset_library.rs` | The Clips and Asset Library views |
+| `converter.rs` | Convert / Compress and the Convert Queue panel: the chosen files, the targets, the queue (one job at a time on a thread of its own) |
 | `post_draft.rs`, `post_doc.rs`, `post_doc/flow.rs`, `calendar.rs` | Post Draft (the list, and the one post that is open, with its way out: campaign, files, replies, links, checks, the rows that take it out by hand, review, Plan again) and Content Calendar |
 | `publish.rs`, `publish_view.rs` | Posting through Postiz on screen: the shared state (`Publishing`, a global), what Post now, Schedule..., Unschedule, Refresh and a calendar move do, the Postiz row of a post, the confirmation, the schedule form, Settings → Posting |
 | `saving.rs` | Saving the layout |
@@ -222,6 +224,7 @@ The UI thread touches neither the disk nor heavy computation.
 | Scanning for assets, shrinking thumbnails (two at a time) | Another thread, only while the pane is showing |
 | Showing pages | WebView2's own processes |
 | Requests to Postiz, reading and writing its key | In the background, one at a time, only after a press |
+| Looking ffmpeg up, ffprobe, a conversion | In the background; a conversion runs ffmpeg as a child process on a thread of its own, one job at a time |
 
 When background work comes back, it is applied only after checking that the screen is still looking at the same thing (so the listing of the previous folder never shows up after you switched folders).
 

@@ -2,11 +2,11 @@
 
 作業を回す人、取り込む人が読む。枝の作り方と取り込みの手順は `build.md` の 5〜6 節。ここは「いま何が走っていて、次に何を、どの順で出すか」。**枝を出したら・取り込んだら、この表を直す。**
 
-## 1. いまの枝（2026-12-04 11:30 時点）
+## 1. いまの枝（2026-12-04 13:00 時点）
 
-本線は v0.3.49-beta（v0.3.49 で `publish` を、v0.3.48 で `post-flow` を取り込んだ。v0.3.47 は `extract` の画面の確かめの記録だけ）。作業用の複製は `.worktrees/<名前>/`、ブランチは `lane/<名前>`、指示書は `briefs/<名前>.md`。
+本線は v0.3.50-beta（v0.3.50 で `convert` を、v0.3.49 で `publish` を、v0.3.48 で `post-flow` を取り込んだ。v0.3.47 は `extract` の画面の確かめの記録だけ）。作業用の複製は `.worktrees/<名前>/`、ブランチは `lane/<名前>`、指示書は `briefs/<名前>.md`。
 
-**いま止まっている所: 実装が終わって保存した枝が 1 本（`convert`）、取り込みを待っている（`extract` は v0.3.46-beta、`post-flow` は v0.3.48-beta、`publish` は v0.3.49-beta で取り込んだ）。** push 済みなので、複製が無くても `origin/lane/convert` から取り込める。作業役の報告は [`reports/`](reports/) に写してある（複製の `.lane/report.md` と同じもの）。
+**取り込みを待っている枝は無い**（`extract` は v0.3.46-beta、`post-flow` は v0.3.48-beta、`publish` は v0.3.49-beta、`convert` は v0.3.50-beta で取り込んだ）。次は 3 節の波。作業役の報告は [`reports/`](reports/) に写してある（複製の `.lane/report.md` と同じもの）。
 
 | 枝 | 中身 | 作り手 | 状態 |
 |---|---|---|---|
@@ -15,7 +15,7 @@
 | `assets` | Asset Library | Claude Opus | 取り込み済み（2026-12-03、v0.3.34-beta。複製は消してよい） |
 | `posts` | Post Draft と Content Calendar | Claude Opus | 取り込み済み（2026-12-03、v0.3.36-beta。複製は消してよい） |
 | `board2` | 板の図形、大きさ変更、画像とメモのカード、複数の板 | Claude Opus | 取り込み済み（2026-12-03、v0.3.39-beta。複製は消してよい） |
-| `convert` | Convert / Compress（ffmpeg。Flect の大きさと画質の決まり、個人情報のメタデータを落とす、アプリが落ちても ffmpeg を残さない） | Claude Opus | **保存済み、取り込み待ち**（`lane/convert` `de949c6`、v0.3.30 から切った。5,400 行） |
+| `convert` | Convert / Compress（ffmpeg。Flect の大きさと画質の決まり、個人情報のメタデータを落とす、アプリが落ちても ffmpeg を残さない） | Claude Opus | 取り込み済み（2026-12-04、v0.3.50-beta。v0.3.30 から切った枝。別の複製 `integrate-convert`（ブランチ `lane/integrate-convert`）でマージ。ぶつかったのは予告どおりの 6 ファイルと `crates/app/Cargo.toml` で、どれも両方を残した（`windows-sys` は 1 つにして機能の和）。直したのは: `50%d.jpg` のような名前の画像が別のファイル（`500.jpg`）として読まれていた、PATH の `ffmpeg.bat`/`.cmd` を cmd.exe 経由で動かしうる、画面にメタデータを落とすことを書く、など。記録は `memory/decisions.md`。ブランチ `lane/convert` は残す） |
 | `extract` | 開いているページから、本文・リンク・表・似た並びを抜き出してメモにする | Claude Opus | 取り込み済み（2026-12-04、v0.3.46-beta。別の複製 `integrate/extract` でマージした。ぶつかった所は無し。ブランチ `lane/extract` は残す） |
 | `devtools` | 枝を回すスクリプト（`tools/lane/`、`tools/dev/`）、`post.ps1` の追加 | Claude Opus | 取り込み済み（2026-12-04、v0.3.42-beta。`rust-toolchain.toml` は外した: 持ち主の判断待ち。複製は消してよい） |
 | `post-flow` | 投稿の流れ: キャンペーン、添えるファイル、最初のリプライ、リンクの印の掃除と UTM、出す前のチェック、レビュー、もう一度計画 | Claude Opus | 取り込み済み（2026-12-04、v0.3.48-beta。別の複製 `integrate-post-flow`（ブランチ `lane/integrate-post-flow`）でマージ。ぶつかった所は無し。直したのは 1 つ: 秘密を持つリンクのある文は投稿画面のアドレスに入れない。作業役が見ていなかった Open all、承認の確認、SNS の列で開く経路は画面で見た。ブランチ `lane/post-flow` は残す） |
@@ -39,7 +39,7 @@
 
 `board2` は v0.3.39-beta で取り込んだ（その前に、別のセッションが `docs` を v0.3.38-beta で入れていた）。ぶつかったのは `crates/app/Cargo.toml`（本線の `image` と `jiff`、枝の `tiny-skia-path`）と `ui.rs` の定数のかたまりだけで、どちらも両方を残した（板の定数は Storyboard の定数のすぐ後）。`Cargo.lock` は辺が 1 本増えただけ。残りの枝は、`board2` の変更にも会う: `ui.rs` に `BOARD_` のかたまり（`BOARD_IMAGE_MAX_SIDE` を含む）、`crates/app/Cargo.toml` に `tiny-skia-path`、`thumbnail.rs` に `decode_whole`（画像を丸ごと展開するときは、これか `decode` を通す。GPUI の `ImageAssetLoader` は大きさを確かめずに展開する）、登録簿のキーはどこでも効くので、ビューの中のキーに同じキーを使わない（板の中のキーはテストが登録簿と比べる）。
 
-取り込み済み: `fix1`、`clips`、`assets`、`posts`、`board2`、`devtools`、`extract`、`post-flow`、`publish`（と、別のセッションの `site`、`docs`）。
+取り込み済み: `fix1`、`clips`、`assets`、`posts`、`board2`、`devtools`、`extract`、`post-flow`、`publish`、`convert`（と、別のセッションの `site`、`docs`）。**2 節で待っている枝は、もう無い。次は 3 節。**
 
 `extract` は v0.3.46-beta で取り込んだ（2026-12-04）。v0.3.34 から切った枝だったが、文字の上でも意味の上でもぶつからなかった（ビルド、テスト、画面で確かめた。記録は `memory/decisions.md`）。残りの枝は、`extract` の変更にも会う: `crates/app-core/src/clips.rs` の `head_markdown` と `save_in_clips`（クリップのメモの頭と、上書きしない保存を、抜き出しと共用にした）と、`escape`・`clean_text`・`one_line`・`is_web_url` が `pub(crate)` になったこと、`commands.rs` の `Command::Extract(kind)` と Browser メニューの 4 行（Clip Page のすぐ後）、`ui.rs` の `EXTRACT_` のかたまり（Clips の定数のすぐ後）、`crates/web-pane` の `extract` と `BrowserView` の `extract`・`cancel_pick`・`CancelPick`（Browser の範囲の `escape`）、`crates/web-pane/Cargo.toml` の `serde_json` の `raw_value`。
 
@@ -47,9 +47,11 @@
 
 `publish` は v0.3.49-beta で取り込んだ（2026-12-04）。v0.3.37 から切った枝で、`post-flow` の入った本線に会った。ぶつかったのは予告どおり `posts.rs`（`mod` の行、`Scheduled` の説明、`ALL`）、`posts/tests.rs`（知らない状態の例は本線の `queued`）、`shell/posts.rs`（`Scheduled` の色は本線の青）、`ui.rs`（定数のかたまり。Post flow のあとに Postiz）で、どれも両方を残した（`Scheduled` は 1 つ）。取り込みで直したことと、Postiz の文書と照らした結果は `memory/decisions.md`。**残りの `convert` は、`publish` の変更にも会う**: `crates/app/Cargo.toml` の `[target.'cfg(windows)'.dependencies]` に `windows-sys = 0.61.2`（機能は `Win32_Foundation`、`Win32_Networking_WinHttp`、`Win32_Security_Credentials`。`convert` が足す機能と和を取る。`Cargo.lock` の `app` の依存に `windows-sys 0.61.2` の 1 行）、`main.rs` の `mod publish;`、`shell/mod.rs` の `mod publish;` `mod publish_view;` と `init_publishing`、`ui.rs` の `PUBLISH_` のかたまり（Post flow のかたまりのすぐ後）、`overlays.rs` の `confirm_with`・`open_form`・`close_form`、`settings.rs` の `group` と `row` が `pub(super)` になり、Posting のかたまりが Layout と Posts の間に入ったこと、`post_doc/flow.rs` の `asking_first` が `pub(in crate::shell)` になり `finding_lines` が増えたこと、`post_doc.rs` の `to_picker`・`from_picker` が `pub(super)` になったこと。
 
-**残りの順番（2026-12-04）: `convert` だけ。**（`devtools` は v0.3.42-beta で取り込んだ。ぶつかった所は無かった。Rust を触らないので、ビルドは要らなかった。） それぞれで気を付けること:
+`convert` は v0.3.50-beta で取り込んだ（2026-12-04）。v0.3.30 から切った最も古い枝で、ぶつかったのは予告どおり `crates/app/Cargo.toml`、`main.rs`、`panes.rs`、`shell/mod.rs`、`shell/tiles.rs`、`ui.rs`、`views.rs`。どれも両方を残した（`windows-sys` は本線の場所と版で 1 つにし、機能は本線の 3 つと枝の 3 つの和。`Cargo.lock` は本線と同じで、パッケージは増えていない）。文字の上でぶつからなかったファイルも、そのままビルドとテストが通った（枝は `show_status` も `overlays::confirm` も使っていなかった）。直したことと画面で確かめたことは `memory/decisions.md`。
 
-1. **`convert`**: いちばん古い所（v0.3.30）から切ってあるので、上の段落に書いた変更の全部に会う。`crates/app/Cargo.toml` に `windows-sys` が足されている（持ち主は了承済み）。`THIRD_PARTY_NOTICES.md` が新しく入る（Flect の決まりを写した出どころ）。ffmpeg はユーザーが自分で入れたものを呼ぶ（同梱しない）。
+**取り込みの順番（記録として残す。2026-12-04 に全部終わった）:**（`devtools` は v0.3.42-beta で取り込んだ。ぶつかった所は無かった。Rust を触らないので、ビルドは要らなかった。） それぞれで気を付けたこと:
+
+1. （`convert` は v0.3.50-beta で取り込み済み。以下は取り込む前に書いた注意。）**`convert`**: いちばん古い所（v0.3.30）から切ってあるので、上の段落に書いた変更の全部に会う。`crates/app/Cargo.toml` に `windows-sys` が足されている（持ち主は了承済み）。`THIRD_PARTY_NOTICES.md` が新しく入る（Flect の決まりを写した出どころ）。ffmpeg はユーザーが自分で入れたものを呼ぶ（同梱しない）。
 2. （`extract` は v0.3.46-beta で取り込み済み。）
 3. （`devtools` は取り込み済み。）
 4. （`post-flow` は v0.3.48-beta で取り込み済み。）
@@ -75,7 +77,7 @@
 
 文字の上でぶつからなくても、意味がぶつかることはある（同じ一覧に両方が足した、片方が名前を変えた）。必ずビルドとテストで確かめる。順番は変えてよい: ぶつからない `extract` と `post-flow` を先に入れ、古くて大きい `convert` を落ち着いてやる、でもよい（`publish` は `post-flow` のあと）。
 
-4 本を入れ終えたら、3 節の波へ進む。
+4 本を入れ終えた（2026-12-04、v0.3.50-beta）。次は 3 節の波。
 
 ぶつかる所の見当: `panes.rs` の `is_built` と、その 2 つの一覧を名指しするテスト（どの枝も 1〜2 個の種類を動かす）、`ui.rs` の定数のかたまり、`views.rs` の下絵の削除、`shell/tiles.rs` の `render_pane`、`shell/mod.rs` の欄。どれも「両方を残す」で解ける（`build.md` の 5 節）。`shell/browser.rs` は `fix1` と `clips` の両方が触る（別の関数）。
 
