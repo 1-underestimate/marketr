@@ -189,6 +189,59 @@ impl Shape {
             rows => Shape::Line(SplitAxis::Vertical, rows.iter().map(|panes| row(*panes)).collect()),
         }
     }
+
+    /// The same rows built column by column (columns side by side, each
+    /// with a pane per row), which looks the same: only when every row
+    /// holds as many panes, and there are two rows of two or more.
+    fn columns_of(rows: &[usize]) -> Option<Shape> {
+        let (&across, rest) = rows.split_first()?;
+        if rest.is_empty() || across < 2 || rest.iter().any(|row| *row != across) {
+            return None;
+        }
+        let column = Shape::Line(SplitAxis::Vertical, vec![Shape::Pane; rows.len()]);
+        Some(Shape::Line(SplitAxis::Horizontal, vec![column; across]))
+    }
+}
+
+/// The parts of `node` in one line along `along`: splits along it inside
+/// each other count as one line, as in `Shape::of`.
+fn parts<'a>(node: &'a Node, along: SplitAxis, out: &mut Vec<&'a Node>) {
+    match node {
+        Node::Split {
+            axis, first, second, ..
+        } if *axis == along => {
+            parts(first, along, out);
+            parts(second, along, out);
+        }
+        other => out.push(other),
+    }
+}
+
+/// The panes in the order a grid takes them, row by row. That is reading
+/// order (`leaves`), except for columns of single panes stacked (what
+/// views opened one after another on a narrow window end as, see
+/// `PaneTree::plan`): those are read across, the top pane of each column,
+/// then the second of each, and so on. So two columns of two keep every
+/// pane where it is when they become a grid (added when the lane was
+/// merged, 2026-12-04: they used to swap two panes).
+fn grid_order(root: &Node) -> Vec<Node> {
+    let mut columns = Vec::new();
+    parts(root, SplitAxis::Horizontal, &mut columns);
+    let mut stacks = Vec::with_capacity(columns.len());
+    for column in columns {
+        let mut cells = Vec::new();
+        parts(column, SplitAxis::Vertical, &mut cells);
+        if cells.iter().any(|cell| !matches!(cell, Node::Leaf { .. })) {
+            let mut panes = Vec::new();
+            leaves(root, &mut panes);
+            return panes;
+        }
+        stacks.push(cells);
+    }
+    let deepest = stacks.iter().map(Vec::len).max().unwrap_or(0);
+    (0..deepest)
+        .flat_map(|row| stacks.iter().filter_map(move |cells| cells.get(row).map(|cell| (*cell).clone())))
+        .collect()
 }
 
 /// The leaves of `node`, in reading order.
@@ -269,7 +322,8 @@ fn split_mut(node: &mut Node, split: u32) -> Option<&mut Node> {
 
 impl PaneTree {
     /// Lays every pane out again as `arrangement`: in reading order, left
-    /// to right and then top to bottom, each row of the same height and
+    /// to right and then top to bottom (a Grid reads columns of stacked
+    /// panes across, see `grid_order`), each row of the same height and
     /// each pane in a row of the same width. Returns the share of each new
     /// split, for the split sizes the shell keeps.
     ///
@@ -277,8 +331,14 @@ impl PaneTree {
     /// card would be under `ARRANGE_MIN_WIDTH` by `ARRANGE_MIN_HEIGHT` in
     /// `space`.
     pub fn arrange(&mut self, arrangement: Arrangement, space: &Space) -> Result<Vec<(u32, f32)>, Refusal> {
-        let mut panes = Vec::new();
-        leaves(&self.root, &mut panes);
+        let panes = match arrangement {
+            Arrangement::Grid => grid_order(&self.root),
+            Arrangement::Columns | Arrangement::Rows => {
+                let mut panes = Vec::new();
+                leaves(&self.root, &mut panes);
+                panes
+            }
+        };
         if panes.len() < 2 {
             return Err(Refusal::Alone);
         }
@@ -330,16 +390,20 @@ impl PaneTree {
 
     /// The arrangement the section has, when its shape is one of the three
     /// (the shares do not matter). Two panes side by side are Columns, not
-    /// also a Grid; one pane has none.
+    /// also a Grid; one pane has none. A grid built column by column (two
+    /// columns of two, as views opened on a narrow window end) is a Grid
+    /// too: it looks the same, and Grid keeps its panes in place.
     pub fn arrangement(&self) -> Option<Arrangement> {
         let panes = self.leaf_count();
         if panes < 2 {
             return None;
         }
         let shape = Shape::of(&self.root);
-        Arrangement::ALL
-            .into_iter()
-            .find(|arrangement| Shape::rows(&arrangement.rows(panes)) == shape)
+        Arrangement::ALL.into_iter().find(|arrangement| {
+            let rows = arrangement.rows(panes);
+            Shape::rows(&rows) == shape
+                || (*arrangement == Arrangement::Grid && Shape::columns_of(&rows).as_ref() == Some(&shape))
+        })
     }
 
     /// Turns the split that holds the focused pane: side by side becomes
@@ -538,6 +602,104 @@ mod tests {
         for (_, card) in cards(&tree, WIDE, &shares) {
             assert_eq!(card, (425.0 - 8.0, 950.0 - 8.0));
         }
+    }
+
+    /// A tree from nested splits written as `h(..)`, `v(..)` and pane ids
+    /// (kinds go round `OPENABLE`), focused on its first pane.
+    fn build(root: Node) -> PaneTree {
+        let first = root.first_leaf();
+        PaneTree::restore(root, first)
+    }
+
+    fn leaf(id: u32) -> Node {
+        Node::Leaf {
+            id,
+            kind: PaneKind::OPENABLE[id as usize % PaneKind::OPENABLE.len()],
+        }
+    }
+
+    fn split(id: u32, axis: SplitAxis, first: Node, second: Node) -> Node {
+        Node::Split {
+            id,
+            axis,
+            first: Box::new(first),
+            second: Box::new(second),
+        }
+    }
+
+    #[test]
+    fn two_columns_of_two_are_a_grid_and_grid_keeps_each_pane_in_place() {
+        // Added at the merge (2026-12-04). Four views opened one after
+        // another on a narrow window end as two columns of two. Grid used
+        // to take them in reading order (down the first column), so two
+        // panes swapped places, and the menu did not mark them as a grid.
+        let narrow = space((1050.0, 900.0));
+        let mut tree = PaneTree::new();
+        for kind in [PaneKind::Notes, PaneKind::Browser, PaneKind::Clips, PaneKind::PostEditor] {
+            tree.open_in(kind, &narrow);
+        }
+        // Notes over Post Draft | Browser over Clips.
+        let order: Vec<PaneKind> = kinds(&tree).into_iter().map(|(_, kind)| kind).collect();
+        assert_eq!(order, [PaneKind::Notes, PaneKind::PostEditor, PaneKind::Browser, PaneKind::Clips]);
+        assert_eq!(tree.arrangement(), Some(Arrangement::Grid));
+        let focused = tree.focused();
+        tree.arrange(Arrangement::Grid, &narrow).unwrap();
+        // Rows now: Notes | Browser above Post Draft | Clips, as they were.
+        let order: Vec<PaneKind> = kinds(&tree).into_iter().map(|(_, kind)| kind).collect();
+        assert_eq!(order, [PaneKind::Notes, PaneKind::Browser, PaneKind::PostEditor, PaneKind::Clips]);
+        let Node::Split { axis, first, second, .. } = tree.root() else { panic!() };
+        assert_eq!(*axis, SplitAxis::Vertical);
+        assert!(matches!(**first, Node::Split { axis: SplitAxis::Horizontal, .. }));
+        assert!(matches!(**second, Node::Split { axis: SplitAxis::Horizontal, .. }));
+        assert_eq!(tree.focused(), focused);
+        assert_eq!(tree.arrangement(), Some(Arrangement::Grid));
+
+        // Three columns of two look like a grid of two rows of three.
+        let six = build(split(
+            20,
+            SplitAxis::Horizontal,
+            split(21, SplitAxis::Vertical, leaf(1), leaf(2)),
+            split(
+                22,
+                SplitAxis::Horizontal,
+                split(23, SplitAxis::Vertical, leaf(3), leaf(4)),
+                split(24, SplitAxis::Vertical, leaf(5), leaf(6)),
+            ),
+        ));
+        assert_eq!(six.arrangement(), Some(Arrangement::Grid));
+        // Columns of uneven depth are not a grid, and are read across:
+        // 1 over 2, beside 3, becomes 1 | 3 above 2.
+        let mut three = build(split(
+            10,
+            SplitAxis::Horizontal,
+            split(11, SplitAxis::Vertical, leaf(1), leaf(2)),
+            leaf(3),
+        ));
+        assert_eq!(three.arrangement(), None);
+        three.arrange(Arrangement::Grid, &space(WIDE)).unwrap();
+        let ids: Vec<u32> = kinds(&three).into_iter().map(|(id, _)| id).collect();
+        assert_eq!(ids, [1, 3, 2]);
+        assert_eq!(three.arrangement(), Some(Arrangement::Grid));
+        // Anything else is taken in reading order, as Columns and Rows
+        // always are: a pane beside a stack with a split inside.
+        let mut nested = build(split(
+            30,
+            SplitAxis::Horizontal,
+            split(31, SplitAxis::Vertical, leaf(1), split(32, SplitAxis::Horizontal, leaf(2), leaf(3))),
+            leaf(4),
+        ));
+        nested.arrange(Arrangement::Grid, &space(WIDE)).unwrap();
+        let ids: Vec<u32> = kinds(&nested).into_iter().map(|(id, _)| id).collect();
+        assert_eq!(ids, [1, 2, 3, 4]);
+        let mut columns = build(split(
+            10,
+            SplitAxis::Horizontal,
+            split(11, SplitAxis::Vertical, leaf(1), leaf(2)),
+            leaf(3),
+        ));
+        columns.arrange(Arrangement::Columns, &space(WIDE)).unwrap();
+        let ids: Vec<u32> = kinds(&columns).into_iter().map(|(id, _)| id).collect();
+        assert_eq!(ids, [1, 2, 3]);
     }
 
     #[test]
