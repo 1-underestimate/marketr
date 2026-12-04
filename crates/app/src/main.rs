@@ -23,6 +23,7 @@ mod extract_io;
 mod fuzzy;
 mod graph_layout;
 mod guide;
+mod motion;
 mod nav;
 mod note_io;
 mod note_view;

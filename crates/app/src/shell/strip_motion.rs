@@ -117,6 +117,10 @@ impl Shell {
             gone.extend(closed.into_iter().map(|(index, _)| (*key, index, before[index].clone())));
         }
         self.strips.seen = now;
+        // With animations off a tab is simply there, or gone.
+        if !self.animations_on() {
+            return;
+        }
 
         if !entered.is_empty() {
             self.strips.entering.extend(entered.iter().copied());

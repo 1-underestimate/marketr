@@ -55,6 +55,8 @@ impl Shell {
                     self.split_states
                         .insert((section, split), saving::seed_split(share, cx));
                 }
+                // Each pane glides from where it was to its new place.
+                self.begin_rearrange(cx);
                 cx.notify();
             }
             Err(refusal) => {

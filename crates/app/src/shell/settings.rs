@@ -17,6 +17,7 @@ use super::Shell;
 use super::overlays;
 use crate::branding::{APP_NAME, APP_VERSION};
 use crate::guide::Place;
+use crate::motion::Animations;
 use crate::panes::PaneKind;
 use crate::ui;
 
@@ -47,6 +48,7 @@ struct Values {
     rail_views: bool,
     developer_mode: bool,
     posts_need_approval: bool,
+    animations: Animations,
 }
 
 impl Render for SettingsView {
@@ -67,6 +69,7 @@ impl Render for SettingsView {
                 rail_views: shell.rail_views,
                 developer_mode: shell.developer_mode,
                 posts_need_approval: shell.posts.need_approval,
+                animations: shell.motion.setting,
             }
         };
         let weak = self.shell.clone();
@@ -94,6 +97,26 @@ impl Render for SettingsView {
                     let _ = shell.update(cx, |shell, cx| shell.set_theme(mode, window, cx));
                 })
         };
+        // Follow system, On, Off: the panes, tabs, file tree and docks.
+        let animations = {
+            let shell = self.shell.clone();
+            Animations::ALL
+                .into_iter()
+                .enumerate()
+                .fold(ButtonGroup::new("settings-animations").outline().small(), |group, (n, choice)| {
+                    group.child(
+                        Button::new(("settings-animations", n))
+                            .label(choice.label())
+                            .selected(values.animations == choice),
+                    )
+                })
+                .on_click(move |clicked: &Vec<usize>, _, cx| {
+                    let Some(choice) = clicked.first().and_then(|n| Animations::ALL.get(*n)) else {
+                        return;
+                    };
+                    let _ = shell.update(cx, |shell, cx| shell.set_animations(*choice, cx));
+                })
+        };
         let switch = |id: &'static str, name: &'static str, on: bool| {
             Switch::new(id).checked(on).accessibility_label(name)
         };
@@ -103,12 +126,20 @@ impl Render for SettingsView {
             .gap(px(ui::SETTINGS_GROUP_GAP))
             .child(group(
                 "Appearance",
-                vec![row(
-                    "Theme",
-                    "Dark or light, for the whole app.",
-                    theme.into_any_element(),
-                    cx,
-                )],
+                vec![
+                    row(
+                        "Theme",
+                        "Dark or light, for the whole app.",
+                        theme.into_any_element(),
+                        cx,
+                    ),
+                    row(
+                        "Animations",
+                        "Panes and docks glide into place. Follow system obeys Windows' animation effects.",
+                        animations.into_any_element(),
+                        cx,
+                    ),
+                ],
                 cx,
             ))
             .child(group(

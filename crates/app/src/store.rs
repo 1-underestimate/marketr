@@ -690,6 +690,7 @@ mod tests {
             posts_need_approval: layout.posts_need_approval,
             theme: layout.theme,
             guide_language: layout.guide_language,
+            animations: layout.animations,
             file_tree_visible: layout.file_tree_visible,
             file_tree_width: layout.file_tree_width,
             docks: &layout.docks,

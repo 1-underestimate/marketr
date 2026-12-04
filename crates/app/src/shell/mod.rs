@@ -28,6 +28,7 @@ mod converter;
 mod developer;
 mod dock_view;
 mod file_tree;
+mod frame_motion;
 mod graph_view;
 mod guide_view;
 mod index;
@@ -107,6 +108,9 @@ pub struct Shell {
     entering: HashSet<(u32, u32)>,
     /// Tabs inside the strips easing in and out.
     strips: strip_motion::StripMotion,
+    /// The file tree, the docks, the rail and rearranged panes gliding, and
+    /// whether anything moves (the Animations setting).
+    motion: frame_motion::Motion,
     /// The panes of every section at the last frame, to tell a new one.
     known_panes: HashSet<(u32, u32)>,
     /// What the app did and what went wrong, for the Log panel.
@@ -208,6 +212,7 @@ impl Shell {
             posts_need_approval,
             theme,
             guide_language,
+            animations,
             file_tree_visible,
             file_tree_width,
             docks,
@@ -295,6 +300,7 @@ impl Shell {
             closing: HashSet::new(),
             entering: HashSet::new(),
             strips: strip_motion::StripMotion::default(),
+            motion: frame_motion::Motion::new(animations),
             // What was there at the start does not ease in.
             known_panes: pane_keys(&sections),
             log: crate::applog::Log::new(),
@@ -672,6 +678,11 @@ impl Shell {
             }
         }
         cx.notify();
+        // With animations off it goes at once.
+        if !self.animations_on() {
+            self.finish_close(section, pane, cx);
+            return;
+        }
         cx.spawn(async move |this, cx| {
             cx.background_executor()
                 .timer(std::time::Duration::from_millis(
@@ -693,7 +704,8 @@ impl Shell {
 
     /// Lets `panes` ease in, then draws them plainly again.
     fn begin_enter(&mut self, panes: Vec<(u32, u32)>, cx: &mut Context<Self>) {
-        if panes.is_empty() {
+        // With animations off a pane is simply there.
+        if panes.is_empty() || !self.animations_on() {
             return;
         }
         self.entering.extend(panes.iter().copied());
@@ -840,6 +852,7 @@ impl Render for Shell {
         self.sync_graph(cx);
         self.sync_browsers(window, cx);
         self.sync_strips(cx);
+        self.sync_motion(window, cx);
         // Every change notifies, so each one passes here; split and file
         // tree sizes from the last frame's layout are in by now.
         self.save_if_changed(cx);
@@ -851,7 +864,7 @@ impl Render for Shell {
             .flex_1()
             .min_h_0()
             .w_full()
-            .child(self.render_node(active.id, active.panes.root(), scale, cx))
+            .child(self.render_panes(active.id, active.panes.root(), scale, cx))
             // Measured rather than computed: the file tree can be resized,
             // the rail changes width, and the section row takes its share
             // first.
@@ -873,10 +886,7 @@ impl Render for Shell {
             .child(pane_tree);
         // The bottom dock sits under the panes, between the file tree and
         // the right dock.
-        let bottom = self.docks.dock(DockSide::Bottom).is_visible().then(|| {
-            let extent = self.dock_extent(DockSide::Bottom, window, cx);
-            self.render_dock(DockSide::Bottom, extent, cx)
-        });
+        let bottom = self.dock_in_place(DockSide::Bottom, window, cx);
         let center = v_flex()
             .size_full()
             .min_w_0()
@@ -884,7 +894,9 @@ impl Render for Shell {
             .children(bottom)
             .into_any_element();
         // The file tree stays full height beside the panes and bottom dock.
-        let main = if self.file_tree_visible {
+        let main = if let Some(open) = self.tree_gliding() {
+            self.render_tree_gliding(open, center, cx)
+        } else if self.file_tree_visible {
             h_resizable("body")
                 .with_state(&self.body_state)
                 .with_handle_appearance(ui::gap_handle())
@@ -902,10 +914,7 @@ impl Render for Shell {
         } else {
             center
         };
-        let right = self.docks.dock(DockSide::Right).is_visible().then(|| {
-            let extent = self.dock_extent(DockSide::Right, window, cx);
-            self.render_dock(DockSide::Right, extent, cx)
-        });
+        let right = self.dock_in_place(DockSide::Right, window, cx);
         // Docks are global: the same whatever section shows.
         let workspace = h_flex()
             .size_full()

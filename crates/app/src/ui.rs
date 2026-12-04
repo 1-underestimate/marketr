@@ -62,6 +62,19 @@ pub const PANE_SETTLE_MS: u64 = 30;
 /// such as kana), since the text is only measured when it is drawn.
 pub const TAB_ENTER_MS: u64 = 180;
 pub const TAB_EXIT_MS: u64 = 140;
+// Motion (`motion.rs`, `shell/frame_motion.rs`): the one table of how long
+// things take to move, with the pane and tab times above. A thing comes in
+// from the edge it lives on and leaves the way it came, eased with
+// `settle`; what it pushes aside moves in the same frames; nothing takes
+// longer than `MOTION_MAX_MS` (`docs/map/design.md`, "動き").
+/// The longest any motion may take.
+pub const MOTION_MAX_MS: u64 = 200;
+/// The file tree and the docks gliding in from their edge, and back out.
+pub const EDGE_ENTER_MS: u64 = 200;
+pub const EDGE_EXIT_MS: u64 = 150;
+/// Panes gliding from where they were to where Columns, Rows, Grid, Turn
+/// Split or Even Out put them.
+pub const ARRANGE_GLIDE_MS: u64 = 200;
 pub const TAB_GLYPH_WIDTH: f32 = 7.;
 pub const TAB_WIDE_GLYPH_WIDTH: f32 = 13.;
 /// What a tab holds beside its title: icon and close button.
@@ -1895,6 +1908,24 @@ mod tests {
         assert!(card_inner_radius() < px(CARD_RADIUS));
         assert!(card_inner_radius() > px(0.));
         assert!(half_gap() * 2. == px(GAP));
+    }
+
+    #[test]
+    fn nothing_moves_longer_than_the_table_allows() {
+        for ms in [
+            PANE_ENTER_MS,
+            PANE_EXIT_MS,
+            TAB_ENTER_MS,
+            TAB_EXIT_MS,
+            EDGE_ENTER_MS,
+            EDGE_EXIT_MS,
+            ARRANGE_GLIDE_MS,
+        ] {
+            assert!(ms > 0 && ms <= MOTION_MAX_MS, "{ms}");
+        }
+        // Leaving is quicker than coming, as for panes and tabs.
+        assert!(EDGE_EXIT_MS < EDGE_ENTER_MS);
+        assert_eq!((EDGE_ENTER_MS, EDGE_EXIT_MS), (PANE_ENTER_MS, PANE_EXIT_MS));
     }
 
     #[test]
