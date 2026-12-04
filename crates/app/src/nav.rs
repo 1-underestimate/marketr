@@ -14,6 +14,9 @@ pub enum NavEntry {
     NewTab,
     /// Opens a view, splitting the focused pane.
     View(PaneKind),
+    /// The guide, kept at the bottom of the rail apart from the list (and
+    /// there also when the views leave it).
+    Guide,
 }
 
 impl NavEntry {
@@ -37,6 +40,7 @@ impl NavEntry {
             NavEntry::Files => "Files",
             NavEntry::NewTab => "New Tab",
             NavEntry::View(kind) => kind.title(),
+            NavEntry::Guide => PaneKind::Guide.title(),
         }
     }
 
@@ -46,17 +50,19 @@ impl NavEntry {
             NavEntry::Files => "icons/folder-tree.svg",
             NavEntry::NewTab => "icons/plus.svg",
             NavEntry::View(kind) => kind.icon_path(),
+            NavEntry::Guide => PaneKind::Guide.icon_path(),
         }
     }
 
     /// Whether the entry is marked: Files while the tree shows, New Tab
-    /// while the focused pane is an empty tab, a view while the focused
-    /// pane shows it.
+    /// while the focused pane is an empty tab, a view (or the guide) while
+    /// the focused pane shows it.
     pub fn is_on(self, focused: PaneKind, files_visible: bool) -> bool {
         match self {
             NavEntry::Files => files_visible,
             NavEntry::NewTab => focused == PaneKind::Welcome,
             NavEntry::View(kind) => kind == focused,
+            NavEntry::Guide => focused == PaneKind::Guide,
         }
     }
 }
@@ -137,8 +143,22 @@ mod tests {
     }
 
     #[test]
+    fn the_guide_sits_apart_at_the_bottom_whatever_the_list_shows() {
+        // Not in the list, with or without the views: the rail draws it
+        // below the list.
+        assert!(!NavEntry::all().any(|entry| entry == NavEntry::Guide));
+        assert!(!NavEntry::listed(false).contains(&NavEntry::Guide));
+        assert!(!NavEntry::all().any(|entry| entry == NavEntry::View(PaneKind::Guide)));
+        assert_eq!(NavEntry::Guide.title(), "Guide");
+        assert_eq!(NavEntry::Guide.icon_path(), PaneKind::Guide.icon_path());
+        assert!(NavEntry::Guide.is_on(PaneKind::Guide, false));
+        assert!(!NavEntry::Guide.is_on(PaneKind::Notes, true));
+        assert!(!NavEntry::Guide.is_on(PaneKind::Welcome, false));
+    }
+
+    #[test]
     fn every_entry_has_its_own_name_and_icon() {
-        let entries: Vec<NavEntry> = NavEntry::all().collect();
+        let entries: Vec<NavEntry> = NavEntry::all().chain([NavEntry::Guide]).collect();
         for (i, a) in entries.iter().enumerate() {
             assert!(!a.title().is_empty());
             assert!(a.icon_path().starts_with("icons/") && a.icon_path().ends_with(".svg"));

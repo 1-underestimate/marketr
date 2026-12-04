@@ -162,6 +162,7 @@ impl Shell {
             Command::CommandPalette => self.open_palette(overlays::PaletteMode::Commands, window, cx),
             Command::Settings => self.open_settings(window, cx),
             Command::ToggleDeveloperMode => self.toggle_developer_mode(window, cx),
+            Command::Guide => self.open_guide(None, cx),
             Command::About => overlays::open_about(window, cx),
             Command::Quit => cx.quit(),
             Command::OpenFolder

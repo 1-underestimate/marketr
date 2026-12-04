@@ -16,6 +16,7 @@
 | <kbd>Ctrl</kbd>+<kbd>B</kbd> | ファイルツリーを出す / 隠す |
 | <kbd>Ctrl</kbd>+<kbd>J</kbd> | 下のパネルを出す / 隠す |
 | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>B</kbd> | 右のパネルを出す / 隠す |
+| <kbd>F1</kbd> | ガイド（このページを、アプリの中で） |
 
 ## セクションとペイン
 

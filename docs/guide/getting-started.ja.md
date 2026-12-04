@@ -86,3 +86,6 @@ cargo run -p app -- --fresh --section 2 --folder $env:TEMP\Sample-project --open
 - [使い方](usage.ja.md): 画面の見方と、ビューごとの操作。
 - [キーの一覧](shortcuts.ja.md)
 - [フォルダとファイル](files.ja.md): 何がどこに保存されるか。
+- [Postiz で投稿する](postiz.ja.md): 自分の Postiz をつないで、アプリから投稿する。
+
+アプリの中では、<kbd>F1</kbd>、Help → Guide、ナビゲーションのいちばん下の `?` で、このページが開きます。

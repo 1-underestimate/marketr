@@ -5,8 +5,8 @@
 //! closes through `overlays`, as every overlay does.
 
 use gpui_kit::component::{
-    ActiveTheme as _, Selectable as _, Sizable as _, ThemeMode, WindowExt as _,
-    button::{Button, ButtonGroup},
+    ActiveTheme as _, Icon, Selectable as _, Sizable as _, ThemeMode, WindowExt as _,
+    button::{Button, ButtonGroup, ButtonVariants as _},
     h_flex,
     switch::Switch,
     v_flex,
@@ -16,6 +16,8 @@ use gpui_kit::*;
 use super::Shell;
 use super::overlays;
 use crate::branding::{APP_NAME, APP_VERSION};
+use crate::guide::Place;
+use crate::panes::PaneKind;
 use crate::ui;
 
 /// What the dialog shows: the shell's settings, read at each redraw.
@@ -147,7 +149,7 @@ impl Render for SettingsView {
                 ],
                 cx,
             ))
-            .child(group("Posting", vec![posting.into_any_element()], cx))
+            .child(group("Posting", vec![postiz_guide_link(self.shell.clone()), posting.into_any_element()], cx))
             .child(group(
                 "Posts",
                 vec![row(
@@ -184,6 +186,24 @@ impl Render for SettingsView {
             )
             .into_any_element()
     }
+}
+
+/// A quiet way from the Posting group to the guide's page on Postiz: the
+/// dialog closes and the page opens.
+fn postiz_guide_link(shell: WeakEntity<Shell>) -> AnyElement {
+    h_flex()
+        .child(
+            Button::new("settings-postiz-guide")
+                .ghost()
+                .xsmall()
+                .icon(Icon::default().path(PaneKind::Guide.icon_path()))
+                .label("How to connect Postiz")
+                .on_click(move |_, window, cx| {
+                    overlays::close_settings(window, cx);
+                    let _ = shell.update(cx, |shell, cx| shell.open_guide(Some(Place::Postiz), cx));
+                }),
+        )
+        .into_any_element()
 }
 
 /// A group of rows under its name.

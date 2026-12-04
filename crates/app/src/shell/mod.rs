@@ -28,6 +28,7 @@ mod developer;
 mod dock_view;
 mod file_tree;
 mod graph_view;
+mod guide_view;
 mod index;
 mod log_view;
 mod nav_rail;
@@ -173,6 +174,11 @@ pub struct Shell {
     status_note: status_note::StatusNote,
     /// The folder's clips and the Clips panes that show them.
     clips: clips::Clips,
+    /// The Guide panes.
+    guides: guide_view::Guides,
+    /// The guide's language as the reader chose it; `None` follows the
+    /// system's. Saved.
+    guide_language: Option<crate::guide::Lang>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -196,6 +202,7 @@ impl Shell {
             developer_mode,
             posts_need_approval,
             theme,
+            guide_language,
             file_tree_visible,
             file_tree_width,
             docks,
@@ -326,6 +333,8 @@ impl Shell {
             settings: None,
             status_note: Default::default(),
             clips,
+            guides: guide_view::Guides::default(),
+            guide_language,
             _subscriptions: subscriptions,
         };
         if shell.developer_mode {
@@ -745,6 +754,7 @@ impl Shell {
             self.swap_asset_views(section, drag.pane, pane);
             self.strips.swap(section, drag.pane, pane);
             self.swap_posts(section, drag.pane, pane);
+            self.swap_guides(section, drag.pane, pane);
             cx.notify();
         }
     }
@@ -813,6 +823,7 @@ impl Render for Shell {
         self.sync_notes(window, cx);
         self.sync_storyboards(window, cx);
         self.sync_clips(window, cx);
+        self.sync_guides(cx);
         self.sync_assets(window, cx);
         self.sync_posts(window, cx);
         self.sync_converter(cx);

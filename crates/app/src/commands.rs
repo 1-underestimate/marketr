@@ -88,6 +88,8 @@ pub enum Command {
     Settings,
     /// Turns Developer mode off, or asks to turn it on.
     ToggleDeveloperMode,
+    /// The guide to the app, in a pane (the one there is, or a new one).
+    Guide,
     About,
     Quit,
 }
@@ -160,6 +162,7 @@ impl Command {
             Command::CommandPalette,
             Command::Settings,
             Command::ToggleDeveloperMode,
+            Command::Guide,
             Command::About,
             Command::Quit,
         ]);
@@ -226,6 +229,7 @@ impl Command {
             Command::CommandPalette => "palette.open".into(),
             Command::Settings => "app.settings".into(),
             Command::ToggleDeveloperMode => "app.toggle-developer-mode".into(),
+            Command::Guide => "help.guide".into(),
             Command::About => "app.about".into(),
             Command::Quit => "app.quit".into(),
         }
@@ -271,6 +275,7 @@ impl Command {
             | Command::ToggleDeveloperMode
             | Command::About
             | Command::Quit => "App",
+            Command::Guide => "Help",
         }
     }
 
@@ -332,6 +337,7 @@ impl Command {
             Command::CommandPalette => "Command Palette".into(),
             Command::Settings => "Settings...".into(),
             Command::ToggleDeveloperMode => "Toggle Developer Mode".into(),
+            Command::Guide => "Guide".into(),
             Command::About => format!("About {APP_NAME}"),
             Command::Quit => "Quit".into(),
         }
@@ -379,6 +385,8 @@ impl Command {
             Command::OpenFolder => Some("ctrl-o"),
             Command::Rename => Some("f2"),
             Command::Trash => Some("delete"),
+            // Help, as in most desktop apps; no view or registry key uses it.
+            Command::Guide => Some("f1"),
             Command::NewFile
             | Command::NewFolder
             | Command::Duplicate
@@ -458,6 +466,7 @@ impl Command {
             Command::CommandPalette => "icons/command.svg",
             Command::Settings => "icons/settings.svg",
             Command::ToggleDeveloperMode => "icons/flask-conical.svg",
+            Command::Guide => PaneKind::Guide.icon_path(),
             Command::About => "icons/info.svg",
             Command::Quit => "icons/log-out.svg",
         }
@@ -589,7 +598,10 @@ pub fn menus() -> Vec<MenuSpec> {
                 c(CloseSection),
             ],
         ),
-        menu("Help", vec![c(ToggleDeveloperMode), Separator, c(About)]),
+        menu(
+            "Help",
+            vec![c(Guide), Separator, c(ToggleDeveloperMode), Separator, c(About)],
+        ),
     ]
 }
 
@@ -916,6 +928,26 @@ mod tests {
                 MenuEntry::Command(Command::Quit)
             ]
         );
+    }
+
+    #[test]
+    fn the_guide_has_f1_and_leads_the_help_menu() {
+        let guide = Command::Guide;
+        assert_eq!(guide.id(), "help.guide");
+        assert_eq!(Command::from_id("help.guide"), Some(guide));
+        assert_eq!(guide.title(Labels::default()), "Guide");
+        assert_eq!(guide.category(), "Help");
+        assert_eq!(guide.palette_label(Labels::default()), "Help: Guide");
+        assert_eq!(guide.key(), Some("f1"));
+        assert_eq!(guide.key_context(), None);
+        assert_eq!(guide.icon_path(), PaneKind::Guide.icon_path());
+        assert!(Command::palette(4).contains(&guide));
+        let help = &menus()[6];
+        assert_eq!(help.name, "Help");
+        assert_eq!(help.entries[0], MenuEntry::Command(guide));
+        // The guide is not one of the views a key or the rail's list opens.
+        assert!(!PaneKind::OPENABLE.contains(&PaneKind::Guide));
+        assert!(!Command::all().contains(&Command::Open(PaneKind::Guide)));
     }
 
     #[test]

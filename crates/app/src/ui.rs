@@ -749,6 +749,38 @@ pub const EXTRACT_TABLE_ICON: &str = "icons/table.svg";
 /// Pick Similar Items: the items of a list the user points at.
 pub const EXTRACT_LIST_ICON: &str = "icons/square-dashed-mouse-pointer.svg";
 
+// The Guide view: the list of pages beside the page (a chooser above it in a
+// narrow pane), the bar over the page with Back and the language switch,
+// and the page itself, no wider than a note. Its entry sits at the bottom
+// of the navigation rail.
+/// Below this width the list of pages becomes a chooser over the page.
+pub const GUIDE_SIDE_MIN_WIDTH: f32 = 620.;
+/// Width of the list of pages.
+pub const GUIDE_LIST_WIDTH: f32 = 200.;
+/// Around the list.
+pub const GUIDE_LIST_PADDING: f32 = 12.;
+/// Under the list's heading, before its rows.
+pub const GUIDE_LIST_HEADING_GAP: f32 = 8.;
+/// A row of the list: its height and its inside left and right.
+pub const GUIDE_ROW_HEIGHT: f32 = 28.;
+pub const GUIDE_ROW_PADDING_X: f32 = 8.;
+/// Between the rows.
+pub const GUIDE_ROW_GAP: f32 = 2.;
+/// The bar over the page: its left and right, above and below, and between
+/// its parts.
+pub const GUIDE_BAR_PADDING_X: f32 = 16.;
+pub const GUIDE_BAR_PADDING_Y: f32 = 8.;
+pub const GUIDE_BAR_GAP: f32 = 8.;
+/// Left and right of the page's text, in a wide pane and a narrow one, and
+/// below it.
+pub const GUIDE_PAGE_PADDING_X: f32 = 24.;
+pub const GUIDE_PAGE_PADDING_X_NARROW: f32 = 16.;
+pub const GUIDE_PAGE_PADDING_BOTTOM: f32 = 24.;
+/// Between the line that says a page is in the other language and the page.
+pub const GUIDE_NOTE_GAP: f32 = 12.;
+/// Room left above a heading a link scrolled to.
+pub const GUIDE_REVEAL_MARGIN: f32 = 16.;
+
 /// How panes and tabs move as they open and close: quick at first, then
 /// settling into place (a cubic ease-out). `t` and the result run 0 to 1.
 pub fn settle(t: f32) -> f32 {

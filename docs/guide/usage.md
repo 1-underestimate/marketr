@@ -53,7 +53,7 @@ How the screen is laid out, and what each view does. Read it top to bottom, or l
 | **Pane** | One card of the divided screen |
 | **Tab** | The heading of a pane. Browser, Notes and SNS Columns panes can hold several tabs in one pane |
 | **View** | The kind of thing a tab shows (Notes, Storyboard, Browser and so on) |
-| **Navigation rail** | The narrow column at the far left: show or hide the file tree, a new tab, a button for each view |
+| **Navigation rail** | The narrow column at the far left: show or hide the file tree, a new tab, a button for each view, and at the bottom the guide (these pages) |
 | **Panel** | The areas that slide in from the bottom and the right (Log and others) |
 
 Orange means "you are here": the chip of the current section, the frame and tab of the focused pane, and the current view in the navigation rail are orange.
@@ -93,6 +93,7 @@ There are three ways in, and they all do the same thing.
 | Clips | (no key) | The list of pages you kept | reads `clips/` |
 | Convert / Compress | <kbd>Ctrl</kbd>+<kbd>9</kbd> | Shrink or convert a video, a sound or a picture for where it is going, with the ffmpeg you installed | results go to `exports/` |
 | Preview | (from the tree) | Show an image, a video, audio or a PDF | read only |
+| Guide | <kbd>F1</kbd> | Read these pages inside the app (also Help → Guide, and the `?` at the bottom of the navigation rail) | built into the app; works offline |
 
 Views listed under "Coming later" in the lower row of a new tab are still sketches. Open one and a **Sketch** mark appears beside its title. As development goes on they move up to the tiles (for which views work right now, see 「今の状態」 in the [README](../../README.md)).
 
@@ -202,7 +203,7 @@ A view that shows real sites such as Instagram, X and TikTok side by side. Each 
 
 ## Clips
 
-The clips in `clips/`, newest first. Open it from a tile of a new tab, from the bottom of the navigation rail, or from Browser → Open Clips.
+The clips in `clips/`, newest first. Open it from a tile of a new tab, from the last of the view buttons in the navigation rail, or from Browser → Open Clips.
 
 ![Bottom right is Clips: title, site, day, the first two lines of the quotation](../../site/assets/shots/clips.png)
 
@@ -315,11 +316,13 @@ Changes are saved by themselves after half a second. Only the lines that changed
 
 [Postiz](https://postiz.com) is a scheduling service you run yourself or subscribe to. It holds the connections to your accounts (X, Threads, Bluesky, LinkedIn and more) and keeps the schedule. Once you connect it, the app can hand it a post, now or at a time you choose; Postiz posts it then, and the app does not need to be open.
 
+New to Postiz? [Posting with Postiz](postiz.md) explains, step by step, how to get one, where its key is, how to connect it, and what each message means.
+
 > **Nobody has checked this against a real Postiz yet.** It was built from Postiz's public API documentation and checked only against a small stand-in on this computer. Try it first in the order below, with a post that does no harm if it goes out.
 
 **First steps, in this order:**
 
-1. Settings → Posting: your Postiz address and API key (in Postiz: Settings, Public API), Connect..., read the notice and confirm. Then Test connection: your channels should be listed.
+1. Settings → Posting: your Postiz address and API key (in Postiz: Settings → Developers, under Your API key; see [Your API key](postiz.md#your-api-key)), Connect..., read the notice and confirm. Then Test connection: your channels should be listed.
 2. Take a post for one platform only (X, for example). Schedule... it far in the future (next month) and confirm. In Postiz's own calendar, check that it is there at the right time, with the right text and account.
 3. Back in the app, Refresh: it should say "waiting for its time".
 4. Unschedule, and check in Postiz that it is gone.

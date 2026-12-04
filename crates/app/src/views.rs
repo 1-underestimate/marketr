@@ -34,15 +34,16 @@ pub fn render(kind: PaneKind, state: ViewState, cx: &App) -> AnyElement {
         // library, the post draft, the calendar and Convert / Compress act
         // on the shell, so the shell draws them (`shell/new_tab.rs`,
         // `shell/storyboard.rs`, `shell/clips.rs`, `shell/asset_library.rs`,
-        // `shell/post_draft.rs`, `shell/calendar.rs`, `shell/converter.rs`);
-        // this is never shown.
+        // `shell/post_draft.rs`, `shell/calendar.rs`, `shell/converter.rs`),
+        // and so does the guide (`shell/guide_view.rs`); this is never shown.
         PaneKind::Welcome
         | PaneKind::Storyboard
         | PaneKind::Clips
         | PaneKind::Assets
         | PaneKind::PostEditor
         | PaneKind::Calendar
-        | PaneKind::Converter => {
+        | PaneKind::Converter
+        | PaneKind::Guide => {
             div().into_any_element()
         }
         PaneKind::Notes => notes(state, cx),

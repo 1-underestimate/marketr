@@ -1044,6 +1044,17 @@ fn render_ffmpeg_missing(tools: &Tools, key: &str, cx: &mut Context<Shell>) -> D
                         .icon(Icon::default().path("icons/external-link.svg"))
                         .label("Get ffmpeg")
                         .on_click(|_, _, cx| cx.open_url(FFMPEG_URL)),
+                )
+                .child(
+                    Button::new(SharedString::from(format!("{key}-guide")))
+                        .ghost()
+                        .small()
+                        .icon(Icon::default().path(PaneKind::Guide.icon_path()))
+                        .label("Guide")
+                        .tooltip("How to get ffmpeg, in the guide")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.open_guide(Some(crate::guide::Place::Convert), cx)
+                        })),
                 ),
         )
 }

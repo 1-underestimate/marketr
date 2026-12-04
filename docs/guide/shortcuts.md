@@ -16,6 +16,7 @@ Every keyboard shortcut on one page. Inside the app, [the command palette](usage
 | <kbd>Ctrl</kbd>+<kbd>B</kbd> | Show or hide the file tree |
 | <kbd>Ctrl</kbd>+<kbd>J</kbd> | Show or hide the bottom panel |
 | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>B</kbd> | Show or hide the right panel |
+| <kbd>F1</kbd> | The guide (these pages, inside the app) |
 
 ## Sections and panes
 
