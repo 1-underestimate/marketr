@@ -518,10 +518,17 @@ pub fn clock(seconds: f64) -> String {
     }
 }
 
+/// The image2 demuxer (ffmpeg's for JPEG and other numbered pictures) reads
+/// a `%d` in a name as a numbered sequence: `photo 50%d.jpg` would read
+/// `photo 500.jpg`, another file. This makes it read the name as it is.
+/// ffprobe takes it for any input; ffmpeg only for image2 (8.1, checked).
+const LITERAL_NAME: [&str; 2] = ["-pattern_type", "none"];
+
 /// ffprobe's arguments for `input`: JSON on its output, errors only on its
 /// error output. The name is one argument, behind `file:`, so it can never
-/// read as an option or a protocol. The first frame is read as well: a
-/// photo's EXIF orientation is only there, not on its stream.
+/// read as an option or a protocol, and is read as it is (`LITERAL_NAME`).
+/// The first frame is read as well: a photo's EXIF orientation is only
+/// there, not on its stream.
 pub fn ffprobe_args(input: &str) -> Vec<String> {
     let mut args = strings(&[
         "-v",
@@ -533,8 +540,9 @@ pub fn ffprobe_args(input: &str) -> Vec<String> {
         "-show_frames",
         "-read_intervals",
         "%+#1",
-        "-i",
     ]);
+    args.extend(strings(&LITERAL_NAME));
+    args.push("-i".to_string());
     args.push(format!("file:{input}"));
     args
 }
@@ -695,6 +703,9 @@ pub struct Plan {
     pub limit: Option<u64>,
     /// Copies to try before encoding (`convert_size::stages`).
     pub stages: Vec<Attempt>,
+    /// ffprobe read the source with the image2 demuxer: ffmpeg is told to
+    /// read its name as it is (`LITERAL_NAME`).
+    pub literal_name: bool,
 }
 
 /// A frame rate for people: "24 fps", "29.97 fps".
@@ -866,6 +877,7 @@ fn blank(format: Format, probe: &Probe) -> Plan {
         estimate: Estimate::Unknown,
         limit: None,
         stages: Vec::new(),
+        literal_name: probe.container == "image2",
     }
 }
 
@@ -1028,8 +1040,11 @@ pub fn attempt_args(plan: &Plan, attempt: Attempt, encoder: &Encoder, input: &st
         "-progress",
         "pipe:1",
         "-n",
-        "-i",
     ]);
+    if plan.literal_name {
+        args.extend(strings(&LITERAL_NAME));
+    }
+    args.push("-i".to_string());
     args.push(format!("file:{input}"));
     args.extend(strings(&LEAVE_BEHIND));
     let faststart = strings(&["-movflags", "+faststart"]);
@@ -1819,9 +1834,31 @@ mod tests {
             ffprobe_args("C:/a b.mp4"),
             [
                 "-v", "error", "-print_format", "json", "-show_format", "-show_streams",
-                "-show_frames", "-read_intervals", "%+#1", "-i", "file:C:/a b.mp4",
+                "-show_frames", "-read_intervals", "%+#1", "-pattern_type", "none", "-i",
+                "file:C:/a b.mp4",
             ]
         );
+    }
+
+    #[test]
+    fn a_picture_read_as_numbered_is_read_by_its_own_name() {
+        // A JPEG comes through the image2 demuxer, which would read
+        // `50%d.jpg` as `500.jpg`: ffmpeg is told to take the name as it is.
+        let jpeg = parse_probe(SIDEWAYS_PHOTO).unwrap();
+        let webp = plan(&jpeg, &target(PresetId::Webp)).unwrap();
+        assert!(webp.literal_name);
+        let attempt = webp.search().next().unwrap();
+        let args = attempt_args(&webp, attempt, &x264(), "C:/p/50%d.jpg", OUT);
+        assert!(args.join(" ").contains(" -n -pattern_type none -i file:C:/p/50%d.jpg "), "{args:?}");
+        // Other inputs do not get it: ffmpeg refuses it for their demuxers.
+        let png = plan(&probe(PHOTO), &target(PresetId::Webp)).unwrap();
+        let clip = plan(&clip(40., 1920, 1080), &target(PresetId::Discord)).unwrap();
+        for plan in [png, clip] {
+            assert!(!plan.literal_name);
+            let attempt = plan.search().next().unwrap();
+            let args = attempt_args(&plan, attempt, &x264(), IN, OUT);
+            assert!(!args.iter().any(|arg| arg == "-pattern_type"), "{args:?}");
+        }
     }
 
     /// A plan for every kind of target, with the copies it tries and its
