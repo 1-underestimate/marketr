@@ -204,3 +204,51 @@ fn suggestions() {
     assert_eq!(v.suggest("日本メモ", 5).len(), 1);
     assert!(v.suggest(&"x".repeat(500), 5).is_empty());
 }
+
+#[test]
+fn grouped_search_keeps_the_best_of_each_group_in_the_search_order() {
+    let v = vault(&[
+        ("clips/a.md", "launch page", 5),
+        ("clips/b.md", "launch again", 6),
+        ("clips/c.md", "launch once more", 7),
+        ("notes/Launch.md", "plan", 1),
+        ("notes/x.md", "the launch is near", 2),
+        ("skip/y.md", "launch", 9),
+    ]);
+    let group = |note: &Note| match note.path.as_str().split('/').next() {
+        Some("skip") => None,
+        Some("clips") => Some(1),
+        _ => Some(0),
+    };
+    let hits = v.search_grouped("launch", 2, group);
+    let found: Vec<(i32, &str)> = hits.iter().map(|(g, hit)| (*g, hit.path.as_str())).collect();
+    // The title match first, then newer before older; two per group; the
+    // left-out group is not searched at all.
+    assert_eq!(
+        found,
+        [(0, "notes/Launch.md"), (1, "clips/c.md"), (1, "clips/b.md"), (0, "notes/x.md")]
+    );
+    // The line that matched comes with each hit, as `search` gives it.
+    let near = hits.iter().find(|(_, hit)| hit.path.as_str() == "notes/x.md").unwrap();
+    assert_eq!(near.1.snippets[0].line, 0);
+    assert_eq!(near.1.snippets[0].text, "the launch is near");
+    // The same ranking as the plain search, group by group.
+    let plain: Vec<String> = v.search("launch", 10).into_iter().map(|hit| hit.path.to_string()).collect();
+    assert_eq!(plain[0], "notes/Launch.md");
+    assert!(v.search_grouped("", 5, group).is_empty());
+    assert!(v.search_grouped("launch", 0, group).is_empty());
+    // Japanese without spaces, several words in any order.
+    let v = vault(&[("j.md", "明日の発表の資料をまとめる", 1)]);
+    let hits = v.search_grouped("資料 発表", 5, |_| Some(()));
+    assert_eq!(hits.len(), 1);
+}
+
+#[test]
+fn a_cloned_vault_stays_as_it_was() {
+    let mut v = vault(&[("a.md", "alpha", 1)]);
+    let copy = v.clone();
+    v.upsert_note(p("b.md"), "alpha too", at(2));
+    assert_eq!(v.len(), 2);
+    assert_eq!(copy.len(), 1);
+    assert_eq!(paths(&copy.search("alpha", 10)), ["a.md"]);
+}

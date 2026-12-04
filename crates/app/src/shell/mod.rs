@@ -45,6 +45,7 @@ mod posts;
 mod publish;
 mod publish_view;
 mod saving;
+mod search_box;
 mod section_close;
 mod section_row;
 mod settings;
@@ -178,6 +179,9 @@ pub struct Shell {
     last_saved: Option<SavedState>,
     /// The command palette's content, kept between openings.
     palette: Entity<Palette>,
+    /// Search Everything's box, kept between openings with what was
+    /// opened lately.
+    search_box: Entity<search_box::SearchBox>,
     /// The Settings dialog's content while the dialog is open; it goes
     /// with the dialog.
     settings: Option<WeakEntity<settings::SettingsView>>,
@@ -345,6 +349,10 @@ impl Shell {
                 let shell = cx.weak_entity();
                 cx.new(|cx| Palette::new(window, shell, cx))
             },
+            search_box: {
+                let shell = cx.weak_entity();
+                cx.new(|cx| search_box::SearchBox::new(window, shell, cx))
+            },
             settings: None,
             status_note: Default::default(),
             clips,
@@ -426,6 +434,8 @@ impl Shell {
         let file = OpenedFile::new(&folder, &rel);
         let (path, kind) = (file.abs.clone(), file.kind);
         self.opened_file = Some(rel.clone());
+        // Search Everything lists it among the things opened lately.
+        self.remember_opened(&rel, cx);
         if kind.is_text() {
             return self.open_note(rel, window, cx);
         }

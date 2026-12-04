@@ -688,6 +688,38 @@ pub const SKETCH_MARK_GAP: f32 = 8.;
 pub const SKETCH_MARK_PADDING_X: f32 = 7.;
 pub const SKETCH_MARK_PADDING_Y: f32 = 1.;
 
+// Search Everything: a box like the command palette, wider, with a row of
+// chips under its field that narrows the search to one kind, then the
+// results in groups.
+/// Width of the box; the smallest window still holds it.
+pub const SEARCH_WIDTH: f32 = 680.;
+/// Left and right of the field and of the chips.
+pub const SEARCH_PADDING_X: f32 = 12.;
+/// Above and below the row of chips.
+pub const SEARCH_CHIPS_PADDING_Y: f32 = 8.;
+/// Between the chips.
+pub const SEARCH_CHIP_GAP: f32 = 6.;
+/// Inside a chip: left and right of its name, and above and below it.
+pub const SEARCH_CHIP_PADDING_X: f32 = 8.;
+pub const SEARCH_CHIP_PADDING_Y: f32 = 2.;
+/// Between a row's icon and its text, and its name and the line under it.
+pub const SEARCH_ROW_GAP: f32 = 8.;
+pub const SEARCH_ROW_LINE_GAP: f32 = 2.;
+/// Room the field and the chips take above the list, and what is left
+/// under the box, for fitting the list into the window.
+pub const SEARCH_HEADER_HEIGHT: f32 = 72.;
+pub const SEARCH_BOTTOM_ROOM: f32 = 24.;
+/// The list's height: tallest in a tall window, never less than this.
+pub const SEARCH_LIST_MAX_HEIGHT: f32 = 520.;
+pub const SEARCH_LIST_MIN_HEIGHT: f32 = 160.;
+
+/// The Search Everything list's height in a window `height` tall: what
+/// is left under the field and the chips, between the two limits.
+pub fn search_list_height(height: f32) -> f32 {
+    (height - palette_top() - SEARCH_HEADER_HEIGHT - SEARCH_BOTTOM_ROOM)
+        .clamp(SEARCH_LIST_MIN_HEIGHT, SEARCH_LIST_MAX_HEIGHT)
+}
+
 // Resize handle in the gaps: a pill that shows while the pointer is on it.
 pub const HANDLE_THICKNESS: f32 = 4.;
 /// Length and opacity of the pill when hovered, pressed and dragged.

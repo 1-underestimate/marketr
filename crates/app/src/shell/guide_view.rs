@@ -125,6 +125,16 @@ impl GuideView {
         cx.notify();
     }
 
+    /// Shows `page` at the heading `heading` names when the view shows the
+    /// page in `lang` (the language the heading was found in), else at its
+    /// top (Search Everything).
+    pub(super) fn show_found(&mut self, page: usize, lang: Lang, heading: Option<String>, cx: &mut Context<Self>) {
+        let heading = heading.filter(|_| page < PAGES.len() && guide::shown(&PAGES[page], self.lang).lang == lang);
+        if page < PAGES.len() {
+            self.go(page, heading, cx);
+        }
+    }
+
     /// Back to the page before. One left in the other language comes back
     /// in the one chosen since.
     fn back(&mut self, cx: &mut Context<Self>) {
@@ -502,6 +512,19 @@ impl Shell {
         }
         if let Some(pane) = second {
             self.guides.panes.insert((section, a), pane);
+        }
+    }
+
+    /// Shows the page `page` of the guide at `heading`, a heading found in
+    /// `lang`: in the pane `open_guide` shows it in (Search Everything).
+    pub(super) fn open_guide_page(&mut self, page: usize, lang: Lang, heading: Option<String>, cx: &mut Context<Self>) {
+        self.open_guide(None, cx);
+        // A Guide pane opened just now gets its view at once.
+        self.sync_guides(cx);
+        let active = self.sections.active();
+        let key = (active.id, active.panes.focused());
+        if let Some(open) = self.guides.panes.get(&key) {
+            open.view.update(cx, |view, cx| view.show_found(page, lang, heading, cx));
         }
     }
 

@@ -74,6 +74,9 @@ pub enum Command {
     GoToNote,
     /// Finds notes by their text.
     SearchNotes,
+    /// One box that finds anything in the folder and the app: notes,
+    /// clips, posts, boards, files, commands, guide pages, what is open.
+    SearchEverything,
     /// Switches the section chips between stretched and compact.
     ToggleSectionFill,
     /// Switches between the orange light and dark themes; saved.
@@ -177,6 +180,7 @@ impl Command {
             Command::SaveNote,
             Command::GoToNote,
             Command::SearchNotes,
+            Command::SearchEverything,
             Command::ToggleSectionFill,
             Command::ToggleTheme,
         ]);
@@ -253,6 +257,7 @@ impl Command {
             Command::SaveNote => "notes.save".into(),
             Command::GoToNote => "notes.go-to".into(),
             Command::SearchNotes => "notes.search".into(),
+            Command::SearchEverything => "search.everything".into(),
             Command::ToggleSectionFill => "view.toggle-section-fill".into(),
             Command::ToggleTheme => "view.toggle-theme".into(),
             Command::ToggleDock(side) => format!("dock.toggle.{}", side.id()),
@@ -328,6 +333,7 @@ impl Command {
             | Command::About
             | Command::Quit => "App",
             Command::Guide => "Help",
+            Command::SearchEverything => "App",
         }
     }
 
@@ -370,6 +376,7 @@ impl Command {
             Command::SaveNote => "Save Note".into(),
             Command::GoToNote => "Go to Note...".into(),
             Command::SearchNotes => "Search in Notes...".into(),
+            Command::SearchEverything => "Search Everything...".into(),
             Command::ToggleSectionFill => "Stretch or Compact Sections".into(),
             Command::ToggleTheme => "Toggle Light or Dark Theme".into(),
             Command::ToggleDock(side) => format!("Toggle {}", side.title()),
@@ -441,6 +448,8 @@ impl Command {
             Command::SaveNote => Some("ctrl-s"),
             Command::GoToNote => Some("ctrl-p"),
             Command::SearchNotes => Some("ctrl-shift-f"),
+            // Free in the registry, the note editor, the board and the tree.
+            Command::SearchEverything => Some("ctrl-k"),
             Command::ToggleDock(DockSide::Bottom) => Some("ctrl-j"),
             Command::ToggleDock(DockSide::Right) => Some("ctrl-alt-b"),
             Command::NextSection => Some("ctrl-tab"),
@@ -478,6 +487,17 @@ impl Command {
             | Command::ToggleDeveloperMode
             | Command::About
             | Command::Quit => None,
+        }
+    }
+
+    /// A second key for the same command, bound where `key` is. Alt+Space
+    /// for Search Everything, as the owner asked: Windows opens the
+    /// window's system menu with it only when no binding takes it first,
+    /// and a launcher that holds it system-wide keeps it from the app.
+    pub fn second_key(self) -> Option<&'static str> {
+        match self {
+            Command::SearchEverything => Some("alt-space"),
+            _ => None,
         }
     }
 
@@ -526,6 +546,7 @@ impl Command {
             Command::SaveNote => "icons/save.svg",
             Command::GoToNote => "icons/file-search.svg",
             Command::SearchNotes => "icons/search.svg",
+            Command::SearchEverything => "icons/text-search.svg",
             Command::ToggleSectionFill => "icons/stretch-horizontal.svg",
             Command::ToggleTheme => "icons/sun-moon.svg",
             Command::ToggleDock(side) => side.icon_path(),
@@ -656,6 +677,7 @@ pub fn menus() -> Vec<MenuSpec> {
                 c(SaveNote),
                 c(GoToNote),
                 c(SearchNotes),
+                c(SearchEverything),
                 Separator,
                 c(NewFile),
                 c(NewFolder),
@@ -1124,6 +1146,45 @@ mod tests {
         // The guide is not one of the views a key or the rail's list opens.
         assert!(!PaneKind::OPENABLE.contains(&PaneKind::Guide));
         assert!(!Command::all().contains(&Command::Open(PaneKind::Guide)));
+    }
+
+    #[test]
+    fn search_everything_has_ctrl_k_alt_space_and_sits_by_go_to_note() {
+        let search = Command::SearchEverything;
+        assert_eq!(search.id(), "search.everything");
+        assert_eq!(Command::from_id("search.everything"), Some(search));
+        assert_eq!(search.title(Labels::default()), "Search Everything...");
+        assert_eq!(search.palette_label(Labels::default()), "App: Search Everything...");
+        assert_eq!(search.key(), Some("ctrl-k"));
+        assert_eq!(search.second_key(), Some("alt-space"));
+        assert_eq!(search.key_context(), None);
+        assert!(Command::palette(4).contains(&search));
+        // In the File menu, right under Go to Note and Search in Notes.
+        let file = &menus()[0].entries;
+        let go_to = file.iter().position(|entry| *entry == MenuEntry::Command(Command::GoToNote)).unwrap();
+        assert_eq!(
+            file[go_to..go_to + 3],
+            [
+                MenuEntry::Command(Command::GoToNote),
+                MenuEntry::Command(Command::SearchNotes),
+                MenuEntry::Command(search)
+            ]
+        );
+        // The pickers keep their keys.
+        assert_eq!(Command::GoToNote.key(), Some("ctrl-p"));
+        assert_eq!(Command::SearchNotes.key(), Some("ctrl-shift-f"));
+        assert_eq!(Command::CommandPalette.key(), Some("ctrl-shift-p"));
+    }
+
+    #[test]
+    fn second_keys_are_taken_by_nothing_else() {
+        let mut keys: HashSet<&str> = Command::all().into_iter().filter_map(Command::key).collect();
+        for command in Command::all() {
+            if let Some(key) = command.second_key() {
+                assert!(command.key().is_some(), "{command:?} has a second key and no first");
+                assert!(keys.insert(key), "{key} is bound twice");
+            }
+        }
     }
 
     #[test]

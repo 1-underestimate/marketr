@@ -69,6 +69,9 @@ pub(super) struct Storyboards {
     /// A listing is on its way.
     listing: bool,
     panes: HashMap<(u32, u32), Storyboard>,
+    /// The board a pane opened for it shows first, instead of the usual
+    /// one (Search Everything found it).
+    wanted: HashMap<(u32, u32), String>,
 }
 
 impl Shell {
@@ -101,6 +104,7 @@ impl Shell {
             .collect();
         let gone = self.storyboards.panes.keys().filter(|key| !live.contains(key)).copied().collect();
         self.close_storyboards(gone, cx);
+        self.storyboards.wanted.retain(|key, _| live.contains(key));
 
         let Some(folder) = folder else {
             return;
@@ -124,7 +128,8 @@ impl Shell {
         };
         let first = board_io::first_board(&names);
         for key in new {
-            self.open_storyboard(key, &folder, first.clone(), window, cx);
+            let name = self.storyboards.wanted.remove(&key).unwrap_or_else(|| first.clone());
+            self.open_storyboard(key, &folder, name, window, cx);
         }
         self.push_board_names(cx);
     }
@@ -263,6 +268,40 @@ impl Shell {
             let names = names.clone();
             pane.board.update(cx, |view, cx| view.set_board_names(names, cx));
         }
+    }
+
+    /// Shows the board `name` in a Storyboard pane of the active section:
+    /// the focused one if it is one, else the section's first, else a new
+    /// one placed where a view opens (Search Everything).
+    pub(super) fn show_board_named(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
+        let find = |shell: &Self| {
+            let active = shell.sections.active();
+            let focused = active.panes.focused();
+            let is_board = |pane: &u32| active.panes.kind_of(*pane) == Some(PaneKind::Storyboard);
+            is_board(&focused)
+                .then_some(focused)
+                .or_else(|| active.panes.leaf_ids().into_iter().find(is_board))
+        };
+        let pane = match find(self) {
+            Some(pane) => pane,
+            None => {
+                self.open(PaneKind::Storyboard, cx);
+                let Some(pane) = find(self) else {
+                    return;
+                };
+                pane
+            }
+        };
+        let active = self.sections.active_mut();
+        active.panes.focus(pane);
+        let key = (active.id, pane);
+        if self.storyboards.panes.contains_key(&key) {
+            self.show_board(key, name, window, cx);
+        } else {
+            // Opened at the next frame, once the folder's boards are listed.
+            self.storyboards.wanted.insert(key, name);
+        }
+        cx.notify();
     }
 
     /// The pane `key` shows the board `name` (a new one is made on disk

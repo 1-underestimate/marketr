@@ -93,6 +93,7 @@ pub struct Graph {
 }
 
 /// A note plus what the index derives from it.
+#[derive(Clone)]
 pub(crate) struct Indexed {
     pub(crate) note: Note,
     pub(crate) folded: Folded,
@@ -102,6 +103,7 @@ pub(crate) struct Indexed {
 }
 
 /// Lowercased forms for case-insensitive matching.
+#[derive(Clone)]
 pub(crate) struct Folded {
     pub(crate) title: String,
     pub(crate) aliases: Vec<String>,
@@ -221,6 +223,7 @@ fn link_key(link: &Link) -> Option<String> {
 }
 
 /// One note or file under its name key.
+#[derive(Clone)]
 struct NameEntry {
     path: RelPath,
     /// Folded path; for notes without the note extension.
@@ -228,7 +231,11 @@ struct NameEntry {
 }
 
 /// The index of one workspace folder. See the [module docs](super).
-#[derive(Default)]
+///
+/// Cloning copies every note's text: the shell shares one through an
+/// `Arc` with its searches and clones it only when it changes while one
+/// still runs.
+#[derive(Clone, Default)]
 pub struct Vault {
     pub(crate) notes: BTreeMap<PathKey, Indexed>,
     files: BTreeSet<PathKey>,

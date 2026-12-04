@@ -380,6 +380,8 @@ impl Shell {
     /// Opens the palette listing what `mode` names. When it already shows
     /// that, it closes instead; when it shows something else, it switches.
     pub(super) fn open_palette(&mut self, mode: PaletteMode, window: &mut Window, cx: &mut Context<Self>) {
+        // One box at a time: Search Everything goes first.
+        self.close_search_everything(window, cx);
         let palette = self.palette.clone();
         let showing = palette.read(cx).open && window.has_active_dialog(cx);
         if showing && palette.read(cx).mode == mode {
@@ -428,6 +430,66 @@ impl Shell {
                 .content(move |content, _, _| content.child(palette.clone()))
         });
     }
+}
+
+impl Shell {
+    /// Opens the palette listing what `mode` names with `query` typed in
+    /// it (Search Everything's offer to search the notes' text).
+    pub(super) fn open_palette_with(&mut self, mode: PaletteMode, query: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let showing = self.palette.read(cx).open && window.has_active_dialog(cx);
+        if !(showing && self.palette.read(cx).mode == mode) {
+            self.open_palette(mode, window, cx);
+        }
+        let state = self.palette.update(cx, |palette, cx| {
+            palette.query = query.to_string();
+            cx.notify();
+            palette.state.clone()
+        });
+        state.update(cx, |state, cx| state.set_query(query.to_string(), window, cx));
+    }
+
+    /// Closes the palette if it shows (Search Everything opens instead).
+    pub(super) fn close_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.palette.read(cx).open && window.has_active_dialog(cx) {
+            self.palette.update(cx, |palette, cx| palette.close(window, cx));
+        }
+    }
+}
+
+/// Search Everything (`search_box`): a dialog like the palette's, wider,
+/// holding `content`. `focus` gives its field the keyboard once it shows;
+/// `on_close` hears it go by Escape or a click outside.
+pub(super) fn open_search_box(
+    content: AnyView,
+    focus: impl Fn(&mut Window, &mut App) + 'static,
+    on_close: impl Fn(&mut App) + 'static,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let (focus, on_close) = (Rc::new(focus), Rc::new(on_close));
+    let focus_once = Rc::new(Cell::new(true));
+    open(window, cx, move |dialog, window, cx| {
+        if focus_once.replace(false) {
+            let focus = focus.clone();
+            window.defer(cx, move |window, cx| focus(window, cx));
+        }
+        let (content, on_close) = (content.clone(), on_close.clone());
+        dialog
+            .w(px(ui::SEARCH_WIDTH))
+            .margin_top(px(ui::palette_top()))
+            .p_0()
+            .close_button(false)
+            .entrance(DialogEntrance::None)
+            .overlay_closable(true)
+            .keyboard(true)
+            .on_close(move |_, _, cx| on_close(cx))
+            .content(move |body, _, _| body.child(content.clone()))
+    });
+}
+
+/// Closes Search Everything (the newest overlay).
+pub(super) fn close_search_box(window: &mut Window, cx: &mut App) {
+    close(window, cx);
 }
 
 /// Settings (the title bar's gear, File > Settings..., Ctrl+,): a dialog
