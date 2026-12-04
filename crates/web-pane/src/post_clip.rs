@@ -14,9 +14,19 @@
 //! `Page.createIsolatedWorld`, which hands back the existing world of that
 //! name) and `Runtime.addBinding` exposes the binding to that one context.
 //! Calling it raises `Runtime.bindingCalled`, which the view receives as an
-//! event. The Runtime domain is never enabled: pages can tell when it is,
-//! and a browser that looks driven is one sites treat differently.
-//! WebView2's own channel stays off (`IsWebMessageEnabled` is false): the
+//! event.
+//!
+//! Only the Page domain is enabled, because adding a script to new
+//! documents needs it. The Runtime domain is not: nothing here needs it
+//! (a binding, its event and `Runtime.evaluate` work without it), and the
+//! feature switches on no more than it uses. That is all this choice is;
+//! nothing here hides the app from the site or makes the browser look like
+//! another. What is known: with Runtime enabled the browser reports the
+//! page's console calls and the objects in them to the DevTools side, and
+//! pages have been seen to notice that. No way is known for a page to tell
+//! that Page is enabled, but that is not proven. The site can see the
+//! buttons themselves: each is an element (`web-pane-post-clip`) in its
+//! page. WebView2's own channel stays off (`IsWebMessageEnabled` is false): the
 //! page can not post anything to the app. The script calls the binding
 //! only from a click with `isTrusted` on its own button, once per press,
 //! and the host answers in the same world ([`answer_params`]) so the

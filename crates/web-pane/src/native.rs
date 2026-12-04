@@ -153,6 +153,9 @@ pub(crate) struct Shared {
     pub post_script: RefCell<Option<String>>,
     /// A call that adds or removes the post script has not answered yet.
     pub post_busy: Cell<bool>,
+    /// The DevTools Page domain was enabled (on the first addition of the
+    /// post script; never before, and then for the life of the view).
+    pub page_domain: Cell<bool>,
 }
 
 impl Shared {
@@ -179,6 +182,7 @@ impl Shared {
             post_want: Cell::new(false),
             post_script: RefCell::new(None),
             post_busy: Cell::new(false),
+            page_domain: Cell::new(false),
         })
     }
 
@@ -757,10 +761,11 @@ impl NativeWeb {
             }
 
             // A post's Clip button (see `post_clip`): the calls of the
-            // binding arrive here; the Page domain lets the script be added
-            // to new documents; once a post site's document has loaded, the
-            // binding goes into the script's world of it. A locked view runs
-            // no page script and gets none.
+            // binding arrive here; once a post site's document has loaded,
+            // the binding goes into the script's world of it. The Page
+            // domain is enabled only when the script is first added
+            // (`sync_post_script`). A locked view runs no page script and
+            // gets none.
             if self.shared.lock.is_none() {
                 let tx = self.tx.clone();
                 let receiver = core.GetDevToolsProtocolEventReceiver(w!("Runtime.bindingCalled"))?;
@@ -776,7 +781,6 @@ impl NativeWeb {
                     &mut token,
                 )?;
                 *self.post_receiver.borrow_mut() = Some(receiver);
-                devtools_call(core, "Page.enable", "{}".to_string(), |_| {});
                 let shared = self.shared.clone();
                 core.cast::<ICoreWebView2_2>()?.add_DOMContentLoaded(
                     &DOMContentLoadedEventHandler::create(Box::new(move |wv, _| {
@@ -1498,6 +1502,13 @@ fn sync_post_script(core: &ICoreWebView2, shared: &Rc<Shared>, want: bool) {
         (false, Some(id)) => ("Page.removeScriptToEvaluateOnNewDocument", post_clip::remove_script_params(&id)),
         _ => return,
     };
+    // Adding a script to new documents needs the Page domain; it is
+    // switched on here, the first time, and not before: a view that never
+    // shows a post site with the buttons on never has it. Calls run in
+    // order, so it is on before the script is added.
+    if want && !shared.page_domain.replace(true) {
+        devtools_call(core, "Page.enable", "{}".to_string(), |_| {});
+    }
     shared.post_busy.set(true);
     let (view, done) = (core.clone(), shared.clone());
     let handler = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |result, json| {

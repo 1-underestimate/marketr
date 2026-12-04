@@ -4,8 +4,10 @@
      row (li > div[role="link"]) that carries the post's address in
      data-href, the text in div[dir="auto"][lang], counts in aria-label (or
      only shown), pictures in img[src*="/media/"]. Made from the selectors
-     of the owner's X Score extension (content.js and styles.css). Served as
-     https://x.com/home by site-shot.mjs, without the network. -->
+     of the owner's X Score extension (content.js and styles.css). The time
+     is the text of the post's status link, with no <time> element: so it
+     was on x.com (seen 2026-12-04, signed out, on a post's own page).
+     Served as https://x.com/home by site-shot.mjs, without the network. -->
 <html lang="ja">
 <head>
 <meta charset="utf-8">
@@ -43,7 +45,7 @@
 <ul id="timeline">
   <li><div role="link" data-href="/dave/status/2000000000000000001"><article>
     <div class="head"><a href="/dave" class="name"><span>Dave Writer</span></a> <a href="/dave"><span class="muted">@dave</span></a>
-      <span class="muted">·</span> <time datetime="2026-12-01T10:00:00.000Z">12月1日</time></div>
+      <span class="muted">·</span> <a href="/dave/status/2000000000000000001" class="muted"><span>12月1日</span></a></div>
     <div dir="auto" lang="ja">日本語の投稿です。
 二行目 <a href="https://t.co/zzz9"><span class="hide" aria-hidden="true">https://</span>example.jp/path</a>。</div>
     <div><img alt="画像" src="https://pbs.twimg.com/media/CCC?format=jpg&amp;name=small"></div>

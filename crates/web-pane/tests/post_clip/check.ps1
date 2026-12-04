@@ -18,6 +18,9 @@ What it shows:
 - hostile.html: the page's own scripts try every way to press the button or call the
   binding; nothing arrives. Then a real press arrives once; a press on a button the
   page made invisible does not.
+- covered.html: the page draws a decoy over the button that lets clicks through
+  (pointer-events: none), then moves the button under another; a press through a decoy
+  sends nothing, a press in plain sight does.
 
 Run from the repository root: pwsh crates/web-pane/tests/post_clip/check.ps1 [-Shots <folder>]
 Every browser it starts is closed by site-shot.mjs.
@@ -112,6 +115,8 @@ if ($buttons.Count -eq 1) {
         Test-That 'the text and the real address' ($post.text -eq "日本語の投稿です。`n二行目 https://example.jp/path。")
         Test-That 'the counts: exact from labels, else as shown' ($post.counts.replies -eq 5 -and $post.counts.reposts -eq 2 -and $post.counts.likes -eq 44643 -and $post.counts.views -eq 12000)
         Test-That 'its picture' (($post.images -join ' ') -eq 'https://pbs.twimg.com/media/CCC?format=jpg&name=small')
+        # This client has no <time>: the app takes the time from the post's number.
+        Test-That 'no time where the page carries none' ($post.time -eq '')
     }
     Test-That 'the row never saw the click (data-navigation-stop)' (($run -join "`n") -match 'eval: "opened 0"')
 }
@@ -141,6 +146,33 @@ if ($buttons.Count -eq 1) {
     Test-That 'a press on a button the page made invisible sends nothing' ((& $calls $stringify ($run.Count - 1)) -eq 0)
 } else {
     Test-That 'the hostile page has its button' $false
+}
+
+"covered.html (the page draws over the button and lets the click through)"
+$first = Invoke-Fixture 'covered' 400 @('wait:800', $where)
+$buttons = Get-Buttons $first
+if ($buttons.Count -eq 1) {
+    $at = "$($buttons[0][1]),$($buttons[0][2])"
+    # The first press is answered, so the button takes presses again.
+    $run = Invoke-Fixture 'covered' 400 @('wait:800', 'bind', "eval:'MARK start'", "click:$at", 'wait:600',
+        "eval:'MARK uncovered'", "answer:globalThis.__webPanePostClipAnswer(1, 'failed')", 'eval:window.__cover()', 'wait:300', "click:$at", 'wait:600',
+        "eval:'MARK covered'", "answer:globalThis.__webPanePostClipAnswer(2, 'failed')",
+        "eval:document.querySelector('.decoy').remove(), 'decoy gone'", 'wait:700',
+        "click:$at", 'wait:600', "eval:'MARK uncovered again'", 'eval:window.__move()', 'wait:300',
+        'click:350,267', 'wait:600', "eval:'MARK end'")
+    $mark = { param($m) [array]::FindIndex([string[]]$run, [Predicate[string]] { param($l) $l -like "*$m*" }) }
+    $calls = { param($from, $to) @($run[$from..$to] | Where-Object { $_ -like 'binding: *' }).Count }
+    $start = & $mark 'MARK start'
+    $uncovered = & $mark 'MARK uncovered'
+    $covered = & $mark 'MARK covered'
+    $again = & $mark 'MARK uncovered again'
+    $end = & $mark 'MARK end'
+    Test-That 'a press on the button in plain sight arrives' ((& $calls $start $uncovered) -eq 1)
+    Test-That 'a press through a decoy drawn over the button sends nothing' ((& $calls $uncovered $covered) -eq 0)
+    Test-That 'once the decoy is gone, a press arrives again' ((& $calls $covered $again) -eq 1)
+    Test-That 'a press on a decoy where the page moved the button sends nothing' ((& $calls $again $end) -eq 0)
+} else {
+    Test-That 'the covered page has its button' $false
 }
 
 if ($failed) { "FAILED: $failed"; exit 1 } else { 'all passed'; exit 0 }

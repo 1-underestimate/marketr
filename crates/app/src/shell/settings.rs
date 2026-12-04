@@ -161,7 +161,7 @@ impl Render for SettingsView {
                 "Browser",
                 vec![row(
                     "Clip button on posts",
-                    "A Clip button on every post on X, in the Browser and the SNS columns. Pages opened after a change follow it.",
+                    "Adds a Clip button to each post on x.com pages shown in the app; one press saves that post in clips/. Pages opened after a change follow it.",
                     switch("settings-post-clip", "Clip button on posts", values.post_clip_buttons)
                         .on_click(on_shell(|shell, on, _, cx| shell.set_post_clip_buttons(on, cx)))
                         .into_any_element(),

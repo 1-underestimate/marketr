@@ -179,9 +179,10 @@ try {
                 Start-Sleep -Milliseconds 120
                 Post $down $held $x1 $y1
                 Start-Sleep -Milliseconds 120
-                foreach ($i in 1..12) {
-                    $x = [int]($x1 + ($x2 - $x1) * $i / 12)
-                    $y = [int]($y1 + ($y2 - $y1) * $i / 12)
+                # Not $i: that is the step loop's place in the queue.
+                foreach ($k in 1..12) {
+                    $x = [int]($x1 + ($x2 - $x1) * $k / 12)
+                    $y = [int]($y1 + ($y2 - $y1) * $k / 12)
                     Post 0x0200 $held $x $y
                     Start-Sleep -Milliseconds 40
                 }

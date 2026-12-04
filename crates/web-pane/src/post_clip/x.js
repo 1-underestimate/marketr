@@ -4,7 +4,10 @@
 // plain article with data-engagement-action buttons, inside a row that
 // carries the post's address in data-href. A post's own elements are told
 // from a quoted post's by the nearest `div[role="link"]` or article around
-// them; the permalink is the status link around the post's time.
+// them; the permalink is the status link around the post's time. The newer
+// client writes the time only as the text of that link, with no <time>
+// (seen on x.com 2026-12-04): `time` is then '' and the app takes the time
+// from the post's number.
 
 const X_POST = 'article[data-testid="tweet"], article:has([data-engagement-action])';
 const X_STATUS = /^\/([A-Za-z0-9_]{1,15})\/status\/(\d{1,20})\/?$/;
