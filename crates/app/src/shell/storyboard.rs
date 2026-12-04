@@ -408,12 +408,13 @@ impl Shell {
     }
 
     /// Before quitting, ahead of waiting for the writer: what is unsaved on
-    /// the boards and in the texts is queued to be written.
+    /// the boards and in the texts is queued to be written (a text whose
+    /// file cannot take it, to a new file beside it).
     pub(super) fn save_storyboards(&mut self, cx: &mut Context<Self>) {
         for pane in self.storyboards.panes.values() {
             pane.board.update(cx, |board, cx| board.close(cx));
             if let Some(text) = &pane.text {
-                text.save(cx);
+                text.close(cx);
             }
         }
         for open in self.storyboards.boards.values() {
@@ -427,6 +428,12 @@ impl Shell {
         let (first, second) = (panes.remove(&(section, a)), panes.remove(&(section, b)));
         panes.extend(first.map(|pane| ((section, b), pane)));
         panes.extend(second.map(|pane| ((section, a), pane)));
+    }
+
+    /// A pane moved to another section and has a new id there: its board,
+    /// its view of the board and its text go with it.
+    pub(super) fn move_storyboards(&mut self, from: crate::pane_state::PaneKey, to: crate::pane_state::PaneKey) {
+        crate::pane_state::move_pane(&mut self.storyboards.panes, from, to);
     }
 
     fn toggle_storyboard_text(&mut self, section: u32, pane: u32, cx: &mut Context<Self>) {

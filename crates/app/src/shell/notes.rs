@@ -29,10 +29,14 @@ use super::browser::PageTab;
 use super::index::Index;
 use super::overlays;
 use crate::note_view::{self, LinkTarget};
-use crate::note_io::{Format, LoadError, Loaded, NoteId, NotePath, NoteWriter, OnDisk, Saved};
+use futures::channel::oneshot;
+
+use crate::note_io::{Closed, Format, LoadError, Loaded, NoteId, NotePath, NoteWriter, OnDisk, Saved};
+use crate::pane_state::{self, PaneKey};
 use crate::panes::PaneKind;
 use crate::persist::SavedNotes;
-use crate::tabs::{Closed, TabSet};
+use crate::tabs::{self, TabSet};
+use crate::tree_model;
 use crate::ui;
 use crate::viewer::{self, FileKind};
 
@@ -66,6 +70,21 @@ enum Trouble {
     ChangedOnDisk,
     /// The file is gone (deleted, moved or renamed).
     Missing,
+}
+
+/// Whether a read of the note's file may replace its text: always for the
+/// first read; for a reload (`shown`, the note had loaded) only while
+/// nothing was typed since it was asked for at edit count `asked`.
+fn applies_reload(shown: bool, asked: u64, revision: u64) -> bool {
+    !shown || asked == revision
+}
+
+/// Why a note in trouble cannot be saved, as part of a sentence.
+fn trouble_phrase(trouble: Trouble) -> &'static str {
+    match trouble {
+        Trouble::ChangedOnDisk => "it changed on disk while it has unsaved text",
+        Trouble::Missing => "its file was deleted, moved or renamed outside the app",
+    }
 }
 
 /// What a note tells the shell.
@@ -258,19 +277,33 @@ impl NoteDoc {
         }
     }
 
-    /// Reads the file again and shows it, dropping unsaved text.
+    /// Reads the file again and shows it, dropping unsaved text. Text
+    /// typed while it is read is not dropped: see `loaded`.
     fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let answer = self.writer.load(self.id, self.place());
+        let asked = self.revision;
         cx.spawn_in(window, async move |this, cx| {
             let Ok(loaded) = answer.await else {
                 return;
             };
-            let _ = this.update_in(cx, |doc, window, cx| doc.loaded(loaded, window, cx));
+            let _ = this.update_in(cx, |doc, window, cx| doc.loaded(loaded, asked, window, cx));
         })
         .detach();
     }
 
-    fn loaded(&mut self, loaded: Result<Loaded, LoadError>, window: &mut Window, cx: &mut Context<Self>) {
+    /// The file as read, for the text at edit count `asked`.
+    fn loaded(&mut self, loaded: Result<Loaded, LoadError>, asked: u64, window: &mut Window, cx: &mut Context<Self>) {
+        if !applies_reload(self.load == LoadState::Ready, asked, self.revision) {
+            // Typed while the file was read: the text stays, and the note
+            // says the file changed, with both ways out.
+            let trouble = if self.abs.is_file() {
+                Trouble::ChangedOnDisk
+            } else {
+                Trouble::Missing
+            };
+            self.set_trouble(trouble, cx);
+            return;
+        }
         let focus = std::mem::take(&mut self.focus_when_loaded);
         let loaded = match loaded {
             // Nothing there yet: an empty note, which the first save creates.
@@ -450,19 +483,68 @@ impl NoteDoc {
         cx.notify();
     }
 
-    /// The note's file went to the trash: nothing more is written.
-    fn discard(&mut self) {
+    /// Before the note's file goes to the trash: unsaved text is written
+    /// now. The answer is `Ok` once the text is on disk (or nothing was
+    /// unsaved), else why it is not (it changed on disk, its file is gone,
+    /// a save failed): then the file must not go.
+    fn save_first(&mut self, cx: &mut Context<Self>) -> Task<Result<(), String>> {
         self.save_timer = None;
-        self.saved = self.revision;
-        self.writer.forget(self.id);
+        if self.load != LoadState::Ready || !self.is_dirty() {
+            return Task::ready(Ok(()));
+        }
+        if let Some(trouble) = self.trouble {
+            return Task::ready(Err(trouble_phrase(trouble).to_string()));
+        }
+        let revision = self.revision;
+        let text = self.text(cx);
+        // Typed and taken back before there was a file: none is needed.
+        if !self.exists && text.is_empty() {
+            self.saved = revision;
+            return Task::ready(Ok(()));
+        }
+        let answer = self.writer.save(self.id, self.place(), text, self.format, false);
+        cx.spawn(async move |this, cx| {
+            let saved = answer
+                .await
+                .unwrap_or_else(|_| Saved::Failed("the note writer stopped".to_string()));
+            let _ = this.update(cx, |doc, cx| doc.finish_save(revision, saved.clone(), cx));
+            match saved {
+                Saved::Written => Ok(()),
+                Saved::Conflict => Err("it changed on disk".to_string()),
+                Saved::Failed(reason) => Err(reason),
+            }
+        })
     }
 
-    /// The note is closing: what is unsaved is written, unless that would
-    /// go over a change made from outside.
-    fn close(&mut self, cx: &mut Context<Self>) {
-        self.save(false, cx);
-        // Queued after the save, so the save still knows the file.
-        self.writer.forget(self.id);
+    /// The note's file went to the trash: nothing more is written to it.
+    /// Text typed after its last save is kept in a new file beside it (see
+    /// `close`).
+    fn discard(&mut self, cx: &mut Context<Self>) -> Option<oneshot::Receiver<Closed>> {
+        let why = format!("its file went to the {}", tree_model::trash_place());
+        self.close_as(Some(why), cx)
+    }
+
+    /// The note is closing. Unsaved text is written to its file; when the
+    /// file cannot take it (it changed on disk, it is gone, the save
+    /// fails), to a new file beside it, `<name> (unsaved <time>).md`
+    /// (`NoteWriter::close`). `None` when nothing was unsaved; else the
+    /// answer says where the text went.
+    fn close(&mut self, cx: &mut Context<Self>) -> Option<oneshot::Receiver<Closed>> {
+        self.close_as(None, cx)
+    }
+
+    fn close_as(&mut self, gone: Option<String>, cx: &mut Context<Self>) -> Option<oneshot::Receiver<Closed>> {
+        self.save_timer = None;
+        let text = self.text(cx);
+        // Typed and taken back before there was a file: nothing to keep.
+        let unsaved = self.load == LoadState::Ready && self.is_dirty() && (self.exists || !text.is_empty());
+        if !unsaved {
+            self.writer.forget(self.id);
+            return None;
+        }
+        // In the writer's hands now; it forgets the note after.
+        self.saved = self.revision;
+        Some(self.writer.close(self.id, self.place(), text, self.format, gone))
     }
 
     /// The source text with a task's `[ ]` or `[x]` replaced. `marker` is
@@ -739,6 +821,8 @@ impl Render for NoteDoc {
 
 pub(super) struct OpenNote {
     doc: Entity<NoteDoc>,
+    /// Told where a closing note's unsaved text went.
+    shell: WeakEntity<Shell>,
     /// Redraws the shell when the note changes (its tab shows unsaved
     /// text), and hears what it reports.
     _subscriptions: [Subscription; 2],
@@ -749,12 +833,55 @@ impl OpenNote {
         self.doc.clone()
     }
 
-    pub(super) fn save(&self, cx: &mut App) {
-        self.doc.update(cx, |doc, cx| doc.save(false, cx));
+    /// Closes the note (see `NoteDoc::close`); where unsaved text that
+    /// its file could not take went is said in the log and a notification.
+    pub(super) fn close(&self, cx: &mut App) {
+        let rel = self.doc.read(cx).rel().to_string();
+        let answer = self.doc.update(cx, |doc, cx| doc.close(cx));
+        report_closed(self.shell.clone(), rel, answer, cx);
     }
 
-    pub(super) fn close(&self, cx: &mut App) {
-        self.doc.update(cx, |doc, cx| doc.close(cx));
+    /// The note's file went to the trash (see `NoteDoc::discard`).
+    fn discard(&self, cx: &mut App) {
+        let rel = self.doc.read(cx).rel().to_string();
+        let answer = self.doc.update(cx, |doc, cx| doc.discard(cx));
+        report_closed(self.shell.clone(), rel, answer, cx);
+    }
+}
+
+/// Hands where a closed note's text went to the shell once the writer has
+/// answered. A writer that stopped (the app is going) answers nothing.
+fn report_closed(shell: WeakEntity<Shell>, rel: String, answer: Option<oneshot::Receiver<Closed>>, cx: &mut App) {
+    let Some(answer) = answer else {
+        return;
+    };
+    cx.spawn(async move |cx| {
+        let Ok(closed) = answer.await else {
+            return;
+        };
+        let _ = shell.update(cx, |shell, cx| shell.note_closed(&rel, closed, cx));
+    })
+    .detach();
+}
+
+/// The sentence that says where a closed note's unsaved text went, and
+/// whether it is lost; `None` when it is in its own file. `open`: the
+/// folder open now, so a copy inside it is named by its path there.
+fn closed_message(rel: &str, closed: Closed, open: Option<&std::path::Path>) -> Option<(String, bool)> {
+    match closed {
+        Closed::Saved => None,
+        Closed::Kept { root, rel: kept, why } => {
+            let place = if open == Some(root.as_path()) {
+                kept
+            } else {
+                root.join(&kept).display().to_string()
+            };
+            Some((
+                format!("Could not save {rel}: {why}. Its unsaved text is in \u{201c}{place}\u{201d}."),
+                false,
+            ))
+        }
+        Closed::Lost { why } => Some((format!("Could not save {rel}: {why}. Its unsaved text is lost."), true)),
     }
 }
 
@@ -765,11 +892,18 @@ pub(super) struct Notes {
     tabs: HashMap<(u32, u32), TabSet>,
     /// The tabs that hold a note, by (section id, pane id, tab id).
     docs: HashMap<(u32, u32, usize), OpenNote>,
-    /// Notes from the saved layout, opened once the first frame knows the
-    /// panes.
+    /// Notes from the saved layout, opened once the folder has opened and
+    /// their files are found; saved with the layout as they were until
+    /// then.
     restore: Vec<SavedNotes>,
+    /// The look for the saved notes' files is under way.
+    restoring: bool,
     /// The folder the open notes belong to, as last seen.
     folder: Option<String>,
+    /// What closed notes left unsaved and where it went, to be shown as
+    /// notifications with the next frame (which has the window); `true`
+    /// when the text is lost.
+    notices: Vec<(String, bool)>,
 }
 
 impl Notes {
@@ -780,7 +914,9 @@ impl Notes {
             tabs: HashMap::new(),
             docs: HashMap::new(),
             restore,
+            restoring: false,
             folder: None,
+            notices: Vec::new(),
         }
     }
 
@@ -801,8 +937,9 @@ impl Shell {
         let folder = self.file_tree.read(cx).folder().map(str::to_string);
         if self.notes.folder != folder {
             if self.notes.folder.is_some() {
-                for (_, open) in self.notes.docs.drain() {
-                    open.doc.update(cx, |doc, cx| doc.close(cx));
+                let closing: Vec<OpenNote> = self.notes.docs.drain().map(|(_, open)| open).collect();
+                for open in closing {
+                    open.close(cx);
                 }
                 for tabs in self.notes.tabs.values_mut() {
                     *tabs = TabSet::new();
@@ -844,19 +981,74 @@ impl Shell {
             .collect();
         for key in gone {
             if let Some(open) = self.notes.docs.remove(&key) {
-                open.doc.update(cx, |doc, cx| doc.close(cx));
+                open.close(cx);
             }
         }
-        if !self.notes.restore.is_empty() {
-            let saved = std::mem::take(&mut self.notes.restore);
-            self.restore_notes(saved, window, cx);
+        // What closed notes left unsaved, said where the window is.
+        for (text, lost) in std::mem::take(&mut self.notes.notices) {
+            window.defer(cx, move |window, cx| {
+                if lost {
+                    overlays::notify_error(text, window, cx);
+                } else {
+                    overlays::notify_warning(text, window, cx);
+                }
+            });
+        }
+        // The saved notes open once their folder has opened: a drive that
+        // is slow to come, or not there at all, keeps them for later
+        // instead of losing them from the layout.
+        if !self.notes.restore.is_empty() && !self.notes.restoring && self.file_tree.read(cx).is_open() {
+            self.find_saved_notes(window, cx);
         }
     }
 
+    /// Looks for the saved notes' files off the UI thread, so a slow or
+    /// sleeping drive does not hold the window, then opens the ones there.
+    /// Until then the layout saves them as they were (`saved_notes`).
+    fn find_saved_notes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(folder) = self.file_tree.read(cx).folder().map(str::to_string) else {
+            return;
+        };
+        self.notes.restoring = true;
+        let rels: Vec<String> = self
+            .notes
+            .restore
+            .iter()
+            .flat_map(|entry| entry.files.iter().cloned())
+            .collect();
+        let task = cx.background_spawn({
+            let folder = folder.clone();
+            async move {
+                rels.into_iter()
+                    .filter(|rel| std::path::Path::new(&folder).join(rel).is_file())
+                    .collect::<HashSet<String>>()
+            }
+        });
+        cx.spawn_in(window, async move |shell, cx| {
+            let found = task.await;
+            let _ = shell.update_in(cx, |shell, window, cx| {
+                shell.notes.restoring = false;
+                // Another folder meanwhile: they went with the old one.
+                if shell.file_tree.read(cx).folder() != Some(folder.as_str()) || shell.notes.restore.is_empty() {
+                    return;
+                }
+                // Opening what the saved layout lists is no change of the
+                // user's: a layout that was as saved stays so.
+                let unchanged = shell.layout_unchanged(cx);
+                let saved = std::mem::take(&mut shell.notes.restore);
+                shell.restore_notes(saved, &found, window, cx);
+                if unchanged {
+                    shell.mark_saved(cx);
+                }
+            });
+        })
+        .detach();
+    }
+
     /// Opens the notes of the saved layout in their panes, as they were.
-    /// A pane that is no longer a Notes pane, and a file that is gone, are
+    /// A pane that is no longer a Notes pane, and a file not `found`, are
     /// skipped.
-    fn restore_notes(&mut self, saved: Vec<SavedNotes>, window: &mut Window, cx: &mut Context<Self>) {
+    fn restore_notes(&mut self, saved: Vec<SavedNotes>, found: &HashSet<String>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(folder) = self.file_tree.read(cx).folder().map(str::to_string) else {
             return;
         };
@@ -867,7 +1059,7 @@ impl Shell {
             }
             let mut showing = None;
             for (index, rel) in entry.files.iter().enumerate() {
-                if !std::path::Path::new(&folder).join(rel).is_file() {
+                if !found.contains(rel) {
                     continue;
                 }
                 let Some(tabs) = self.notes.tabs.get_mut(&key) else {
@@ -915,9 +1107,59 @@ impl Shell {
         cx.notify();
     }
 
+    /// The file tree is about to move `path` (a file or a folder) to the
+    /// trash: the open notes under it are saved first, and the trash waits
+    /// for them. A note that cannot be saved (it changed on disk, its file
+    /// is gone, a save failed) stops it with a notification that says why,
+    /// and nothing goes.
+    pub(super) fn trash_when_saved(&mut self, path: RelPath, window: &mut Window, cx: &mut Context<Self>) {
+        let target = path.to_string();
+        let docs: Vec<Entity<NoteDoc>> = self
+            .notes
+            .docs
+            .values()
+            .map(|open| open.doc.clone())
+            .filter(|doc| Self::renamed_path(doc.read(cx).rel(), &target, &target).is_some())
+            .collect();
+        let saves: Vec<(String, Task<Result<(), String>>)> = docs
+            .into_iter()
+            .map(|doc| {
+                let rel = doc.read(cx).rel().to_string();
+                (rel, doc.update(cx, |doc, cx| doc.save_first(cx)))
+            })
+            .collect();
+        cx.spawn_in(window, async move |shell, cx| {
+            let mut problems = Vec::new();
+            for (rel, save) in saves {
+                if let Err(why) = save.await {
+                    problems.push(format!("{rel}: {why}"));
+                }
+            }
+            let _ = shell.update_in(cx, |shell, window, cx| {
+                if problems.is_empty() {
+                    shell
+                        .file_tree
+                        .update(cx, |tree, cx| tree.trash_saved(&path, window, cx));
+                    return;
+                }
+                shell.file_tree.update(cx, |tree, _| tree.trash_refused(&path));
+                let text = format!(
+                    "Nothing was moved to the {}. An open note there could not be saved first ({}). \
+                     Choose what to keep in the note, then try again.",
+                    tree_model::trash_place(),
+                    problems.join("; ")
+                );
+                shell.log_warning(&text, cx);
+                overlays::notify_error(text, window, cx);
+            });
+        })
+        .detach();
+    }
+
     /// The file tree moved `path` to the trash (a file or a folder): the
     /// notes there close. Their tabs close too, except a pane's last one,
-    /// which stays as an empty tab.
+    /// which stays as an empty tab. Text typed after `trash_when_saved`
+    /// saved it is kept in a new file (see `NoteDoc::discard`).
     pub(super) fn notes_trashed(&mut self, path: &str, cx: &mut Context<Self>) {
         let gone: Vec<(u32, u32, usize)> = self
             .notes
@@ -928,7 +1170,7 @@ impl Shell {
             .collect();
         for key in gone {
             if let Some(open) = self.notes.docs.remove(&key) {
-                open.doc.update(cx, |doc, _| doc.discard());
+                open.discard(cx);
             }
             if let Some(tabs) = self.notes.tabs.get_mut(&(key.0, key.1)) {
                 tabs.close(key.2);
@@ -963,6 +1205,13 @@ impl Shell {
                 })
             })
             .collect();
+        // Saved notes still waiting for their folder: kept as they were,
+        // so a save meanwhile writes them back unchanged.
+        for entry in &self.notes.restore {
+            if !saved.iter().any(|open| (open.section, open.pane) == (entry.section, entry.pane)) {
+                saved.push(entry.clone());
+            }
+        }
         // A stable order, so an unchanged layout saves as the same text.
         saved.sort_by_key(|entry| (entry.section, entry.pane));
         saved
@@ -1016,19 +1265,50 @@ impl Shell {
         ];
         OpenNote {
             doc,
+            shell: cx.weak_entity(),
             _subscriptions: subscriptions,
         }
     }
 
-    /// Before quitting: every note's unsaved text is written, and the
-    /// writer is waited for.
+    /// Where a closed note's unsaved text went, when not to its own file:
+    /// said in the log now, and as a notification with the next frame.
+    fn note_closed(&mut self, rel: &str, closed: Closed, cx: &mut Context<Self>) {
+        let open = self.file_tree.read(cx).folder().map(PathBuf::from);
+        let Some((text, lost)) = closed_message(rel, closed, open.as_deref()) else {
+            return;
+        };
+        if lost {
+            self.log_error(&text, cx);
+        } else {
+            self.log_warning(&text, cx);
+        }
+        self.notes.notices.push((text, lost));
+        cx.notify();
+    }
+
+    /// Before quitting: every note is closed, so its unsaved text goes to
+    /// its file or, when the file cannot take it, to a new file beside it;
+    /// the writer is waited for. Where text went is printed, since the
+    /// window is going.
     pub(super) fn flush_notes(&mut self, cx: &mut Context<Self>) {
+        let mut answers = Vec::new();
         for open in self.notes.docs.values() {
-            open.doc.update(cx, |doc, cx| doc.save(false, cx));
+            let rel = open.doc.read(cx).rel().to_string();
+            if let Some(answer) = open.doc.update(cx, |doc, cx| doc.close(cx)) {
+                answers.push((rel, answer));
+            }
         }
         if !self.notes.writer.flush() {
             // The app is going: the console is all that is left.
             eprintln!("the note writer did not finish before quitting");
+        }
+        let open = self.file_tree.read(cx).folder().map(PathBuf::from);
+        for (rel, mut answer) in answers {
+            if let Ok(Some(closed)) = answer.try_recv() {
+                if let Some((text, _)) = closed_message(&rel, closed, open.as_deref()) {
+                    eprintln!("{text}");
+                }
+            }
         }
     }
 
@@ -1163,7 +1443,7 @@ impl Shell {
             showing
         };
         if let Some(replaced) = self.notes.docs.remove(&(section, pane, tab)) {
-            replaced.doc.update(cx, |doc, cx| doc.close(cx));
+            replaced.close(cx);
         }
         self.insert_note((section, pane, tab), &folder, &rel, window, cx);
         cx.notify();
@@ -1352,17 +1632,17 @@ impl Shell {
             .notes
             .tabs
             .get_mut(&(section, pane))
-            .map_or(Closed::Unknown, |tabs| tabs.close(tab));
+            .map_or(tabs::Closed::Unknown, |tabs| tabs.close(tab));
         match closed {
-            Closed::Tab => {
+            tabs::Closed::Tab => {
                 if let Some(open) = self.notes.docs.remove(&(section, pane, tab)) {
-                    open.doc.update(cx, |doc, cx| doc.close(cx));
+                    open.close(cx);
                 }
                 cx.notify();
             }
             // The pane goes; `sync_notes` saves and closes its note.
-            Closed::Last => self.close_pane(section, pane, cx),
-            Closed::Unknown => {}
+            tabs::Closed::Last => self.close_pane(section, pane, cx),
+            tabs::Closed::Unknown => {}
         }
     }
 
@@ -1406,6 +1686,25 @@ impl Shell {
         if let Some(tabs) = second {
             self.notes.tabs.insert((section, a), tabs);
         }
+        // Saved notes still waiting for their folder go along too.
+        for entry in &mut self.notes.restore {
+            if entry.section == section && (entry.pane == a || entry.pane == b) {
+                entry.pane = other(entry.pane);
+            }
+        }
+    }
+
+    /// A pane moved to another section and has a new id there: its tabs
+    /// and their open notes go with it, unsaved text and all.
+    pub(super) fn move_notes(&mut self, from: PaneKey, to: PaneKey) {
+        pane_state::move_pane_tabs(&mut self.notes.docs, from, to);
+        pane_state::move_pane(&mut self.notes.tabs, from, to);
+        // Saved notes still waiting for their folder open where it went.
+        for entry in &mut self.notes.restore {
+            if (entry.section, entry.pane) == from {
+                (entry.section, entry.pane) = to;
+            }
+        }
     }
 
     /// The switch between a note's source and its preview, in the strip.
@@ -1442,5 +1741,62 @@ impl Shell {
                 )
                 .into_any_element(),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::*;
+    // `gpui_kit::*` also exports GPUI's `test` attribute; keep the built-in one.
+    use core::prelude::v1::test;
+
+    #[test]
+    fn a_reload_does_not_replace_text_typed_while_it_was_read() {
+        // The first read always shows.
+        assert!(applies_reload(false, 0, 0));
+        assert!(applies_reload(false, 0, 3));
+        // A reload shows the file only if nothing was typed meanwhile.
+        assert!(applies_reload(true, 5, 5));
+        assert!(!applies_reload(true, 5, 6));
+    }
+
+    #[test]
+    fn where_unsaved_text_went_is_said_with_its_place() {
+        let open = Path::new("D:/vault");
+        assert_eq!(closed_message("a.md", Closed::Saved, Some(open)), None);
+        let kept = Closed::Kept {
+            root: PathBuf::from("D:/vault"),
+            rel: "ideas/a (unsaved 2026-12-03 1530).md".to_string(),
+            why: "it changed on disk".to_string(),
+        };
+        let (text, lost) = closed_message("ideas/a.md", kept.clone(), Some(open)).unwrap();
+        assert!(!lost);
+        assert_eq!(
+            text,
+            "Could not save ideas/a.md: it changed on disk. \
+             Its unsaved text is in \u{201c}ideas/a (unsaved 2026-12-03 1530).md\u{201d}."
+        );
+        // Another folder is open now (the note closed as it changed): the
+        // copy is named by its whole path.
+        let (text, _) = closed_message("ideas/a.md", kept, Some(Path::new("E:/other"))).unwrap();
+        assert!(text.contains("vault"), "{text}");
+        let (text, lost) = closed_message(
+            "a.md",
+            Closed::Lost {
+                why: "its file is gone, and no new file could be made (no space)".to_string(),
+            },
+            Some(open),
+        )
+        .unwrap();
+        assert!(lost);
+        assert!(text.ends_with("Its unsaved text is lost."), "{text}");
+    }
+
+    #[test]
+    fn a_note_in_trouble_says_why_it_cannot_be_saved() {
+        assert!(trouble_phrase(Trouble::ChangedOnDisk).contains("changed on disk"));
+        assert!(trouble_phrase(Trouble::Missing).contains("deleted"));
     }
 }

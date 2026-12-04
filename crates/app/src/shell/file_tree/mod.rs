@@ -68,6 +68,10 @@ pub enum FileTreeEvent {
     Renamed { from: RelPath, to: RelPath },
     /// The tree moved a file or a folder to the trash.
     Trashed(RelPath),
+    /// The user asked to move this file or folder to the trash. Nothing has
+    /// moved yet: the shell saves the open notes under it first, then calls
+    /// `trash_saved` (or `trash_refused` when a note cannot be saved).
+    Trashing(RelPath),
     /// Something in the folder changed on disk (seen by the watcher).
     DiskChanged,
 }
@@ -117,6 +121,9 @@ pub struct FileTree {
     /// Scroll the selection into view once it shows (after a create or a
     /// rename lands).
     reveal_pending: bool,
+    /// Trashes asked for and waiting for the shell to save the notes under
+    /// them, each with the folder's `generation` it was asked in.
+    trash_waiting: Vec<(RelPath, u64)>,
     _quit: Subscription,
 }
 
@@ -138,6 +145,7 @@ impl FileTree {
             focus: cx.focus_handle(),
             edit: None,
             reveal_pending: false,
+            trash_waiting: Vec::new(),
             // The watcher stops with the app, whatever else holds the tree.
             _quit: cx.on_app_quit(|tree, _| {
                 tree.watcher = None;
@@ -602,11 +610,27 @@ impl FileTree {
                     overlays::notify_info("Select a file or folder first.".to_string(), window, cx);
                     return;
                 };
+                // The row the user chose is gone and the selection slid to
+                // another one: that one does not get a change it was not
+                // chosen for.
+                let changes = matches!(command, Command::Rename | Command::Duplicate | Command::Trash);
+                if changes && self.model.is_displaced() {
+                    overlays::notify_info(
+                        format!(
+                            "The folder changed on disk, so \u{201c}{}\u{201d} is selected now without being chosen. \
+                             Select it again first.",
+                            entry.name
+                        ),
+                        window,
+                        cx,
+                    );
+                    return;
+                }
                 let path = entry.path.clone();
                 match command {
                     Command::Rename => self.begin_rename(&entry.name, path, window, cx),
                     Command::Duplicate => self.perform(FileOp::Duplicate { path }, window, cx),
-                    Command::Trash => self.perform(FileOp::Trash { path }, window, cx),
+                    Command::Trash => self.ask_trash(path, cx),
                     Command::RevealInFileManager => {
                         self.perform(FileOp::Locate { path }, window, cx)
                     }
@@ -616,6 +640,56 @@ impl FileTree {
                     _ => {}
                 }
             }
+        }
+    }
+
+    /// Runs a command of a row's context menu on that row, `path`, the one
+    /// that was right-clicked: it is selected again first. When it is gone
+    /// (the disk changed while the menu was open), says so and does nothing.
+    pub fn run_on(&mut self, command: Command, path: RelPath, window: &mut Window, cx: &mut Context<Self>) {
+        if self.workspace.is_none() {
+            return;
+        }
+        self.sync(window, cx);
+        if !self.model.select(&path) {
+            overlays::notify_info(
+                format!(
+                    "\u{201c}{}\u{201d} is no longer there, so nothing was done.",
+                    path.name().unwrap_or_default()
+                ),
+                window,
+                cx,
+            );
+            cx.notify();
+            return;
+        }
+        cx.notify();
+        self.run(command, window, cx);
+    }
+
+    /// Asks the shell to save the open notes under `path` before it goes to
+    /// the trash (`FileTreeEvent::Trashing`).
+    fn ask_trash(&mut self, path: RelPath, cx: &mut Context<Self>) {
+        self.trash_waiting.push((path.clone(), self.generation));
+        cx.emit(FileTreeEvent::Trashing(path));
+    }
+
+    /// The open notes under `path` are saved: it goes to the trash now,
+    /// if it was asked for in the folder that is still open.
+    pub fn trash_saved(&mut self, path: &RelPath, window: &mut Window, cx: &mut Context<Self>) {
+        let asked = (path.clone(), self.generation);
+        let Some(at) = self.trash_waiting.iter().position(|waiting| *waiting == asked) else {
+            self.trash_waiting.retain(|(_, generation)| *generation == self.generation);
+            return;
+        };
+        self.trash_waiting.remove(at);
+        self.perform(FileOp::Trash { path: path.clone() }, window, cx);
+    }
+
+    /// A note under `path` could not be saved: it stays where it is.
+    pub fn trash_refused(&mut self, path: &RelPath) {
+        if let Some(at) = self.trash_waiting.iter().position(|(waiting, _)| waiting == path) {
+            self.trash_waiting.remove(at);
         }
     }
 
@@ -668,6 +742,7 @@ impl FileTree {
                 cx.emit(FileTreeEvent::Renamed { from, to });
             }
             OpDone::Trashed(path) => {
+                self.model.trashed(&path);
                 self.list(parent_of(&path), window, cx);
                 cx.emit(FileTreeEvent::Trashed(path.clone()));
                 overlays::notify_info(

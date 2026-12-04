@@ -505,6 +505,13 @@ impl Shell {
         }
     }
 
+    /// A pane moved to another section and has a new id there: its Guide
+    /// view goes with it, and where a view not made yet is to open.
+    pub(super) fn move_guides(&mut self, from: crate::pane_state::PaneKey, to: crate::pane_state::PaneKey) {
+        crate::pane_state::move_pane(&mut self.guides.panes, from, to);
+        crate::pane_state::move_pane(&mut self.guides.pending, from, to);
+    }
+
     /// Shows the guide: in the active section's Guide pane if it has one,
     /// else in a new pane, placed where a view opens (`Shell::open`). With
     /// a `place`, at the page for it.

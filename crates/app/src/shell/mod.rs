@@ -176,6 +176,10 @@ pub struct Shell {
     saver: Option<Saver>,
     /// The layout as last handed to the saver, to send only changes.
     last_saved: Option<SavedState>,
+    /// The first frame is still to come. It opens the saved pages; what it
+    /// shows then is the layout as loaded, taken as saved rather than as a
+    /// change, so this run's start-up flags are not written by it.
+    first_frame: bool,
     /// The command palette's content, kept between openings.
     palette: Entity<Palette>,
     /// The Settings dialog's content while the dialog is open; it goes
@@ -246,6 +250,8 @@ impl Shell {
                         shell.posts_trashed(&path.to_string(), cx);
                         shell.index.update(cx, |index, cx| index.removed(path, cx));
                     }
+                    // The open notes there are saved before it goes.
+                    FileTreeEvent::Trashing(path) => shell.trash_when_saved(path.clone(), window, cx),
                     FileTreeEvent::DiskChanged => {
                         shell.index.update(cx, |index, cx| index.reload_soon(cx));
                         shell.assets_disk_changed(cx);
@@ -341,6 +347,7 @@ impl Shell {
             window_bounds: saving::read_window_bounds(window),
             saver,
             last_saved: None,
+            first_frame: true,
             palette: {
                 let shell = cx.weak_entity();
                 cx.new(|cx| Palette::new(window, shell, cx))
@@ -748,7 +755,21 @@ impl Shell {
             return;
         };
         let space = self.space(to, cx);
-        if self.sections.move_pane(from, drag.pane, to, &space) {
+        if let Some(moved) = self.sections.move_pane(from, drag.pane, to, &space) {
+            // What the shell keeps for the pane follows it to its new id
+            // before the next frame drops what no pane has: pages stay
+            // loaded, notes stay open with their unsaved text. (The strip
+            // motion's memory is only the active section's, which the
+            // pane leaves or was never in: nothing to carry.)
+            let (old, new) = ((drag.section, drag.pane), (target, moved));
+            self.move_browsers(old, new);
+            self.move_column_runs(old, new);
+            self.move_notes(old, new);
+            self.move_storyboards(old, new);
+            self.move_clips(old, new);
+            self.move_asset_views(old, new);
+            self.move_posts(old, new);
+            self.move_guides(old, new);
             cx.notify();
         }
     }
@@ -851,8 +872,13 @@ impl Render for Shell {
         self.sync_browsers(window, cx);
         self.sync_strips(cx);
         // Every change notifies, so each one passes here; split and file
-        // tree sizes from the last frame's layout are in by now.
-        self.save_if_changed(cx);
+        // tree sizes from the last frame's layout are in by now. The first
+        // frame only restored what was loaded: taken as saved.
+        if std::mem::take(&mut self.first_frame) {
+            self.mark_saved(cx);
+        } else {
+            self.save_if_changed(cx);
+        }
 
         let scale = window.scale_factor();
         let active = self.sections.active();

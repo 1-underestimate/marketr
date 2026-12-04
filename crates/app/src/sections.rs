@@ -209,22 +209,21 @@ impl Sections {
     /// The view opens in `to` without replacing any of its views (see
     /// `PaneTree::place`; `space` is where `to` is drawn), then the pane
     /// leaves `from`, which shows an empty tab if it becomes empty. The
-    /// active section stays the same. Refused, changing nothing: moving
-    /// within one section, a missing section or pane, an empty tab, and a
-    /// target that is full.
-    pub fn move_pane(&mut self, from: usize, pane: u32, to: usize, space: &Space) -> bool {
+    /// active section stays the same. Returns the pane's id in `to`, so
+    /// what the shell keeps for the pane can follow it there. Refused
+    /// (`None`), changing nothing: moving within one section, a missing
+    /// section or pane, an empty tab, and a target that is full.
+    pub fn move_pane(&mut self, from: usize, pane: u32, to: usize, space: &Space) -> Option<u32> {
         if from == to || from >= self.items.len() || to >= self.items.len() {
-            return false;
+            return None;
         }
         let kind = match self.items[from].panes.kind_of(pane) {
-            None | Some(PaneKind::Welcome) => return false,
+            None | Some(PaneKind::Welcome) => return None,
             Some(kind) => kind,
         };
         // Placed first, so a full target leaves the source untouched.
-        if self.items[to].panes.place(kind, space).is_none() {
-            return false;
-        }
-        self.items[from].panes.take(pane).is_some()
+        let placed = self.items[to].panes.place(kind, space)?;
+        self.items[from].panes.take(pane).map(|_| placed)
     }
 }
 
@@ -530,7 +529,7 @@ mod tests {
         let mut sections = Sections::defaults();
         sections.switch_to(1);
         let notes = sections.items()[1].panes.leaf_ids()[1];
-        assert!(sections.move_pane(1, notes, 0, &Space::even(AREA)));
+        let moved = sections.move_pane(1, notes, 0, &Space::even(AREA)).unwrap();
 
         assert_eq!(kinds(&sections.items()[1]), vec![PaneKind::Storyboard]);
         let social = &sections.items()[0];
@@ -541,6 +540,9 @@ mod tests {
         // The moved view is focused where it landed; the active section stays.
         assert_eq!(social.panes.focused_kind(), PaneKind::Notes);
         assert_eq!(sections.active_index(), 1);
+        // The id returned is where it landed, so the shell can follow it.
+        assert_eq!(social.panes.focused(), moved);
+        assert_eq!(social.panes.kind_of(moved), Some(PaneKind::Notes));
     }
 
     #[test]
@@ -548,7 +550,7 @@ mod tests {
         let mut sections = Sections::defaults();
         let index = sections.add().unwrap();
         let id = sections.active_mut().panes.open(PaneKind::Converter, AREA);
-        assert!(sections.move_pane(index, id, 0, &Space::even(AREA)));
+        assert!(sections.move_pane(index, id, 0, &Space::even(AREA)).is_some());
         assert_eq!(kinds(&sections.items()[index]), vec![PaneKind::Welcome]);
         assert!(kinds(&sections.items()[0]).contains(&PaneKind::Converter));
         assert_eq!(sections.active_index(), index);
@@ -560,7 +562,7 @@ mod tests {
         let target = sections.add().unwrap();
         sections.switch_to(1);
         let storyboard = sections.items()[1].panes.leaf_ids()[0];
-        assert!(sections.move_pane(1, storyboard, target, &Space::even(AREA)));
+        assert!(sections.move_pane(1, storyboard, target, &Space::even(AREA)).is_some());
         let landed = &sections.items()[target];
         assert_eq!(kinds(landed), vec![PaneKind::Storyboard]);
         assert_eq!(landed.panes.focused_kind(), PaneKind::Storyboard);
@@ -579,10 +581,10 @@ mod tests {
         assert!(sections.active_mut().panes.focus(social));
 
         // The empty tab refuses to move, among other panes too.
-        assert!(!sections.move_pane(0, blank, 1, &space));
+        assert!(sections.move_pane(0, blank, 1, &space).is_none());
         // A view moved in lands in it, without a split.
         let notes = sections.items()[1].panes.leaf_ids()[1];
-        assert!(sections.move_pane(1, notes, 0, &space));
+        assert_eq!(sections.move_pane(1, notes, 0, &space), Some(blank));
         let target = &sections.items()[0].panes;
         assert_eq!(target.kind_of(blank), Some(PaneKind::Notes));
         assert_eq!(target.focused(), blank);
@@ -594,7 +596,7 @@ mod tests {
     fn moving_within_one_section_is_refused() {
         let mut sections = Sections::defaults();
         let notes = sections.items()[1].panes.leaf_ids()[1];
-        assert!(!sections.move_pane(1, notes, 1, &Space::even(AREA)));
+        assert!(sections.move_pane(1, notes, 1, &Space::even(AREA)).is_none());
         assert_eq!(
             kinds(&sections.items()[1]),
             vec![PaneKind::Storyboard, PaneKind::Notes]
@@ -605,13 +607,13 @@ mod tests {
     fn moving_missing_sections_panes_or_an_empty_tab_is_refused() {
         let mut sections = Sections::defaults();
         let notes = sections.items()[1].panes.leaf_ids()[1];
-        assert!(!sections.move_pane(1, notes, 9, &Space::even(AREA)));
-        assert!(!sections.move_pane(9, notes, 0, &Space::even(AREA)));
-        assert!(!sections.move_pane(1, 999, 0, &Space::even(AREA)));
+        assert!(sections.move_pane(1, notes, 9, &Space::even(AREA)).is_none());
+        assert!(sections.move_pane(9, notes, 0, &Space::even(AREA)).is_none());
+        assert!(sections.move_pane(1, 999, 0, &Space::even(AREA)).is_none());
 
         let empty = sections.add().unwrap();
         let blank = sections.items()[empty].panes.leaf_ids()[0];
-        assert!(!sections.move_pane(empty, blank, 1, &Space::even(AREA)));
+        assert!(sections.move_pane(empty, blank, 1, &Space::even(AREA)).is_none());
         assert_eq!(kinds(&sections.items()[1]), vec![PaneKind::Storyboard, PaneKind::Notes]);
         assert_eq!(kinds(&sections.items()[empty]), vec![PaneKind::Welcome]);
     }
@@ -635,10 +637,10 @@ mod tests {
             panic!("Story has two panes");
         };
 
-        assert!(sections.move_pane(1, notes, 2, &space));
+        assert!(sections.move_pane(1, notes, 2, &space).is_some());
         // Every Contents pane is now 566x390, too small to split: the first
         // one splits anyway instead of Notes being replaced.
-        assert!(sections.move_pane(1, storyboard, 2, &space));
+        assert!(sections.move_pane(1, storyboard, 2, &space).is_some());
 
         assert_eq!(kinds(&sections.items()[1]), vec![PaneKind::Welcome]);
         assert_eq!(
@@ -663,9 +665,9 @@ mod tests {
             panic!("Story has two panes");
         };
         // Social is Social | Analytics, 566x780 each, Social focused.
-        assert!(sections.move_pane(1, notes, 0, &space));
+        assert!(sections.move_pane(1, notes, 0, &space).is_some());
         // The focused Notes is now 566x390; Analytics still has room.
-        assert!(sections.move_pane(1, storyboard, 0, &space));
+        assert!(sections.move_pane(1, storyboard, 0, &space).is_some());
         assert_eq!(
             kinds(&sections.items()[0]),
             vec![
@@ -693,7 +695,7 @@ mod tests {
         let converter = sections.active_mut().panes.open(PaneKind::Converter, AREA);
         let social = kinds(&sections.items()[0]);
         let target = kinds(&sections.items()[full]);
-        assert!(!sections.move_pane(0, converter, full, &startup_space()));
+        assert!(sections.move_pane(0, converter, full, &startup_space()).is_none());
         assert_eq!(kinds(&sections.items()[0]), social);
         assert_eq!(kinds(&sections.items()[full]), target);
         assert!(social.contains(&PaneKind::Converter));
@@ -704,7 +706,7 @@ mod tests {
         let mut sections = Sections::defaults();
         // Contents is Assets | (Post Draft / Calendar), Assets focused.
         let assets = sections.items()[2].panes.focused();
-        assert!(sections.move_pane(2, assets, 0, &Space::even(AREA)));
+        assert!(sections.move_pane(2, assets, 0, &Space::even(AREA)).is_some());
         let contents = &sections.items()[2].panes;
         assert_eq!(contents.focused_kind(), PaneKind::PostEditor);
         assert!(contents.leaf_ids().contains(&contents.focused()));
@@ -820,7 +822,12 @@ mod tests {
                         sections.items().iter().map(|s| s.panes.root().clone()).collect();
                     let (total, active) = (views(&sections), sections.active_index());
 
-                    assert_eq!(sections.move_pane(from, pane, to, &space), expected);
+                    let moved = sections.move_pane(from, pane, to, &space);
+                    assert_eq!(moved.is_some(), expected);
+                    if let Some(moved) = moved {
+                        // The id it returns is the view's pane in the target.
+                        assert!(sections.items()[to].panes.leaf_ids().contains(&moved));
+                    }
                     assert_eq!(views(&sections), total, "a move never loses a view");
                     assert_eq!(sections.active_index(), active);
                     if !expected {

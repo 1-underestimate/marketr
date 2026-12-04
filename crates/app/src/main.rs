@@ -27,6 +27,7 @@ mod guide;
 mod nav;
 mod note_io;
 mod note_view;
+mod pane_state;
 mod panes;
 mod persist;
 mod post_flow;
@@ -75,10 +76,21 @@ fn main() {
             None => StateFile::default_location(),
         }
     };
-    let Restored { layout, issues } = state_file
+    let (Restored { layout, issues }, unreadable) = state_file
         .as_ref()
-        .map(StateFile::load)
+        .map(StateFile::load_checked)
         .unwrap_or_default();
+    // There but not readable now (another program holds it, no
+    // permission): this run starts from the defaults and saves nothing, so
+    // the real layout is not replaced by the first change.
+    let unreadable = match (unreadable, &state_file) {
+        (Some(why), Some(file)) => Some(format!("{} ({why})", file.path().display())),
+        _ => None,
+    };
+    let state_file = if unreadable.is_some() { None } else { state_file };
+    if let Some(what) = &unreadable {
+        eprintln!("could not read the saved layout {what}; this run saves none");
+    }
     if let (Some(file), false) = (&state_file, issues.is_empty()) {
         eprintln!(
             "repaired while loading {}: {issues:?}",
@@ -201,6 +213,11 @@ fn main() {
             })
             .expect("failed to open the main window");
             // After the window's root exists: overlays live there.
+            if let Some(what) = unreadable.clone() {
+                let _ = window.update(cx, |_, window, cx| {
+                    shell.update(cx, |shell, cx| shell.note_layout_unreadable(&what, window, cx));
+                });
+            }
             let mut launch: Vec<Command> = Vec::new();
             for id in &start.run {
                 match Command::from_id(id) {
