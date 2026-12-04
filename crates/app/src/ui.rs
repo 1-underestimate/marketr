@@ -695,6 +695,26 @@ pub const HANDLE_HOVERED: (f32, f32) = (24., 0.5);
 pub const HANDLE_PRESSED: (f32, f32) = (32., 0.8);
 pub const HANDLE_DRAGGING: (f32, f32) = (48., 1.0);
 
+// Arrange: where a new pane goes (side by side first) and the Arrange
+// commands (Columns, Rows, Grid, Turn Split, Even Out) with the menu that
+// opens from the status bar's pane count.
+/// Narrowest a view that needs breadth (Storyboard, Content Calendar,
+/// Analytics, Asset Library, Convert / Compress) is left by a split the app
+/// picks itself, and narrowest such a view arrives in beside another. Views
+/// read top to bottom keep `panes::MIN_PANE_WIDTH` instead.
+pub const WIDE_VIEW_MIN_WIDTH: f32 = 520.;
+/// Smallest card a pane gets when the user arranges the panes by hand: a
+/// choice by hand may go below the sizes the app keeps by itself, down to
+/// this and no further.
+pub const ARRANGE_MIN_WIDTH: f32 = 240.;
+pub const ARRANGE_MIN_HEIGHT: f32 = 160.;
+/// The icon of each Arrange command, in the palette.
+pub const ARRANGE_COLUMNS_ICON: &str = "icons/columns-4.svg";
+pub const ARRANGE_ROWS_ICON: &str = "icons/rows-4.svg";
+pub const ARRANGE_GRID_ICON: &str = "icons/grid-2x2.svg";
+pub const TURN_SPLIT_ICON: &str = "icons/rotate-cw-square.svg";
+pub const EVEN_OUT_ICON: &str = "icons/equal.svg";
+
 // Clipping: the status bar's short notes, the Clip button of an SNS column
 // and the Clips view.
 /// How long a note in the status bar ("Saved the clip to ...") stays.

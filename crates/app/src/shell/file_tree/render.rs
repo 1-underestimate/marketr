@@ -403,6 +403,8 @@ fn tree_menu(menu: PopupMenu, focus: &FocusHandle) -> PopupMenu {
                 Icon::default().path(command.icon_path()),
                 actions::action(command),
             ),
+            // The tree's menu has none.
+            MenuEntry::Submenu(..) => menu,
         },
     )
 }

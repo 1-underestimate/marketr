@@ -1,14 +1,23 @@
 //! The tiling pane tree.
 //!
-//! Opening a view splits the focused pane in half ("dwindle", as tiling window
-//! managers do): side by side when the pane is at least as wide as tall,
-//! stacked otherwise, and the other way round when only that keeps both
-//! halves at the minimum size. A tree holds at most one empty tab
-//! (`PaneKind::Welcome`), in which the user picks what it becomes; a view
-//! that opens goes into it first. This module is pure data, so it is tested
-//! without a window.
+//! Opening a view splits a pane in half, side by side first: almost every
+//! view is read top to bottom, so a tall pane suits it and a square one is
+//! the worst shape. The focused pane splits side by side when both halves
+//! keep a comfortable width for their views, else the widest pane that
+//! does; only when no pane has room for another column does a pane split
+//! top and bottom (see `PaneTree::plan`). A tree holds at most one empty
+//! tab (`PaneKind::Welcome`), in which the user picks what it becomes; a
+//! view that opens goes into it first. The user can also lay the panes out
+//! by hand (`arrange`). This module is pure data, so it is tested without
+//! a window.
 
 use std::collections::HashMap;
+
+mod arrange;
+#[cfg(test)]
+mod plan_tests;
+
+pub use arrange::{Arrangement, Refusal};
 
 /// What a pane shows. Most kinds are placeholders for now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -170,6 +179,30 @@ impl PaneKind {
             PaneKind::Preview => "icons/eye.svg",
             PaneKind::Clips => "icons/bookmark.svg",
             PaneKind::Guide => "icons/circle-question-mark.svg",
+        }
+    }
+
+    /// The narrowest this view is left at, or arrives at, by a side by side
+    /// split the app picks itself. Views read top to bottom (a feed, a
+    /// page, a note, a list) read well down to the minimum pane width; the
+    /// ones that need breadth (a board, a month, a grid of thumbnails, the
+    /// converter's rows) need more. A choice by hand (`arrange`) may go
+    /// below either.
+    pub fn comfortable_width(self) -> f32 {
+        match self {
+            PaneKind::Welcome
+            | PaneKind::Notes
+            | PaneKind::Browser
+            | PaneKind::Social
+            | PaneKind::PostEditor
+            | PaneKind::Clips
+            // A file's picture or player shrinks to the pane.
+            | PaneKind::Preview => MIN_PANE_WIDTH,
+            PaneKind::Storyboard
+            | PaneKind::Analytics
+            | PaneKind::Assets
+            | PaneKind::Calendar
+            | PaneKind::Converter => crate::ui::WIDE_VIEW_MIN_WIDTH,
         }
     }
 }
@@ -415,10 +448,24 @@ fn plan_split(slot: (f32, f32), gap: f32) -> (SplitAxis, bool) {
     if !shape.1 && other.1 { other } else { shape }
 }
 
+/// Whether `settle_pair` may turn two stacked panes side by side.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Settle {
+    /// Nothing closed since the last split: the shape stays as it is. A
+    /// layout loaded from the file starts here too.
+    Idle,
+    /// A pane closed: two stacked panes left across a wide area turn.
+    AfterClose,
+    /// The user chose the shape (Arrange, Turn Split): a close keeps it,
+    /// until a view opens by splitting again.
+    Held,
+}
+
 pub struct PaneTree {
     root: Node,
     focused: u32,
     next_id: u32,
+    settle: Settle,
 }
 
 impl Default for PaneTree {
@@ -436,6 +483,7 @@ impl PaneTree {
             },
             focused: 1,
             next_id: 2,
+            settle: Settle::Idle,
         }
     }
 
@@ -455,6 +503,7 @@ impl PaneTree {
             root,
             focused,
             next_id,
+            settle: Settle::Idle,
         }
     }
 
@@ -531,11 +580,51 @@ impl PaneTree {
         slots
     }
 
-    fn slot_of(&self, id: u32, space: &Space) -> (f32, f32) {
-        self.slots(space)
-            .into_iter()
-            .find(|(leaf, _)| *leaf == id)
-            .map_or(space.area, |(_, slot)| slot)
+    /// Where a view of `kind` goes when it opens by splitting a pane: the
+    /// pane to split and the direction. Side by side first, as most views
+    /// read top to bottom and a tall pane suits them better than a square:
+    ///
+    /// 1. The focused pane side by side, when both halves keep a
+    ///    comfortable width (`PaneKind::comfortable_width`), each for its
+    ///    view: the one that stays and the one that arrives.
+    /// 2. Else the widest pane that splits side by side so (the first in
+    ///    reading order among equals).
+    /// 3. Else stacked: the focused pane when both halves keep
+    ///    `MIN_PANE_HEIGHT`, else the tallest pane whose halves do.
+    ///
+    /// `None` when no pane splits either way. The gap around each card
+    /// counts against the sizes.
+    fn plan(&self, kind: PaneKind, space: &Space) -> Option<(u32, SplitAxis)> {
+        let slots = self.slots(space);
+        let beside = |(id, (width, _)): (u32, (f32, f32))| {
+            let half = width / 2.0 - space.gap;
+            let stays = self.kind_of(id).unwrap_or(PaneKind::Welcome);
+            half >= stays.comfortable_width() && half >= kind.comfortable_width()
+        };
+        let stacked = |(_, (_, height)): (u32, (f32, f32))| height / 2.0 - space.gap >= MIN_PANE_HEIGHT;
+        let focused = slots.iter().copied().find(|(id, _)| *id == self.focused);
+        // The largest by `length` among the slots that `fits`. `max_by`
+        // keeps the last of equals; reversed, that is the first in reading
+        // order.
+        let largest = |fits: &dyn Fn((u32, (f32, f32))) -> bool, length: fn((f32, f32)) -> f32| {
+            slots
+                .iter()
+                .copied()
+                .rev()
+                .filter(|slot| fits(*slot))
+                .max_by(|a, b| length(a.1).total_cmp(&length(b.1)))
+                .map(|(id, _)| id)
+        };
+        if focused.is_some_and(beside) {
+            return Some((self.focused, SplitAxis::Horizontal));
+        }
+        if let Some(widest) = largest(&beside, |(width, _)| width) {
+            return Some((widest, SplitAxis::Horizontal));
+        }
+        if focused.is_some_and(stacked) {
+            return Some((self.focused, SplitAxis::Vertical));
+        }
+        largest(&stacked, |(_, height)| height).map(|tallest| (tallest, SplitAxis::Vertical))
     }
 
     /// Splits pane `target`, puts `kind` in the new half and focuses it.
@@ -545,6 +634,9 @@ impl PaneTree {
         let new_leaf = Node::Leaf { id: leaf_id, kind };
         self.root.split_leaf(target, axis, split_id, new_leaf);
         self.focused = leaf_id;
+        // The app picked this split: the shape is no longer only the
+        // user's, and nothing closed since.
+        self.settle = Settle::Idle;
         leaf_id
     }
 
@@ -556,19 +648,19 @@ impl PaneTree {
     /// Opens `kind` and returns the pane that now shows it.
     ///
     /// The empty tab takes it when there is one, focused or not. Otherwise
-    /// the focused pane splits in half, in whichever direction keeps both
-    /// halves at the minimum size in `space` (its shape's first). It shows
-    /// `kind` itself instead when neither does, or when `MAX_PANES` are open.
+    /// a pane splits in half as `plan` picks in `space`: side by side
+    /// first, the focused pane first. The focused pane shows `kind` itself
+    /// instead when no pane can split, or when `MAX_PANES` are open.
     pub fn open_in(&mut self, kind: PaneKind, space: &Space) -> u32 {
         if let Some(blank) = self.fill_blank(kind) {
             return blank;
         }
-        let focused = self.focused;
         if self.leaf_count() < MAX_PANES {
-            if let (axis, true) = plan_split(self.slot_of(focused, space), space.gap) {
-                return self.split(focused, axis, kind);
+            if let Some((target, axis)) = self.plan(kind, space) {
+                return self.split(target, axis, kind);
             }
         }
+        let focused = self.focused;
         self.root.set_kind(focused, kind);
         focused
     }
@@ -610,10 +702,10 @@ impl PaneTree {
     /// another section, and focuses it. Returns `None`, changing nothing,
     /// when `MAX_PANES` are already open.
     ///
-    /// The empty tab takes it when there is one. Otherwise the focused pane
-    /// splits when its halves keep the minimum size in either direction,
-    /// else the largest pane whose halves do, else the largest pane even
-    /// below the minimum.
+    /// The empty tab takes it when there is one. Otherwise a pane splits as
+    /// `plan` picks; when no pane can split so, the focused pane when its
+    /// halves keep the minimum size in either direction, else the largest
+    /// pane whose halves do, else the largest pane even below the minimum.
     pub fn place(&mut self, kind: PaneKind, space: &Space) -> Option<u32> {
         if let Some(blank) = self.fill_blank(kind) {
             return Some(blank);
@@ -621,16 +713,17 @@ impl PaneTree {
         if !self.can_place() {
             return None;
         }
+        if let Some((target, axis)) = self.plan(kind, space) {
+            return Some(self.split(target, axis, kind));
+        }
         let (target, slot) = self.split_target(space, true)?;
         let (axis, _) = plan_split(slot, space.gap);
         Some(self.split(target, axis, kind))
     }
 
     /// Focuses an empty tab to pick a view in and returns its pane: the one
-    /// the tree has, or a new one. A new one comes from a split of the
-    /// focused pane when both halves keep the minimum size in `space` in
-    /// either direction (its shape's first), else of the largest pane whose
-    /// halves do.
+    /// the tree has, or a new one, from a split that `plan` picks in
+    /// `space` (side by side first, the focused pane first).
     ///
     /// It never replaces a view and never makes a pane under the minimum
     /// size: with `MAX_PANES` open, or when no pane can split either way, it
@@ -643,8 +736,7 @@ impl PaneTree {
         if self.leaf_count() >= MAX_PANES {
             return None;
         }
-        let (target, slot) = self.split_target(space, false)?;
-        let (axis, _) = plan_split(slot, space.gap);
+        let (target, axis) = self.plan(PaneKind::Welcome, space)?;
         Some(self.split(target, axis, PaneKind::Welcome))
     }
 
@@ -661,11 +753,17 @@ impl PaneTree {
     }
 
     /// With exactly two panes, one above the other, in an area that is
-    /// wider than tall and where both fit side by side: turns the split so
-    /// they sit left and right. Two stacked panes are what is left when a
-    /// third closes, and across a wide window they are hard to read.
-    /// Returns the split that turned.
+    /// wider than tall and where both keep a comfortable width side by
+    /// side: turns the split so they sit left and right. Two stacked panes
+    /// are what is left when a third closes, and across a wide window they
+    /// are hard to read. Returns the split that turned.
+    ///
+    /// Only after a pane closed: a shape the user chose (`arrange`) and a
+    /// layout loaded from the file stay as they are.
     pub fn settle_pair(&mut self, space: &Space) -> Option<u32> {
+        if self.settle != Settle::AfterClose {
+            return None;
+        }
         let (width, height) = space.area;
         let Node::Split {
             id,
@@ -676,10 +774,14 @@ impl PaneTree {
         else {
             return None;
         };
-        let pair = matches!(**first, Node::Leaf { .. }) && matches!(**second, Node::Leaf { .. });
-        let fits = width >= height && width / 2.0 - space.gap >= MIN_PANE_WIDTH;
-        if pair && *axis == SplitAxis::Vertical && fits {
+        let (Node::Leaf { kind: a, .. }, Node::Leaf { kind: b, .. }) = (&**first, &**second) else {
+            return None;
+        };
+        let half = width / 2.0 - space.gap;
+        let fits = width >= height && half >= a.comfortable_width() && half >= b.comfortable_width();
+        if *axis == SplitAxis::Vertical && fits {
             *axis = SplitAxis::Horizontal;
+            self.settle = Settle::Idle;
             return Some(*id);
         }
         None
@@ -691,6 +793,9 @@ impl PaneTree {
             return false;
         }
         let heir = self.root.sibling_of(id);
+        if self.settle != Settle::Held {
+            self.settle = Settle::AfterClose;
+        }
         let placeholder = Node::Leaf {
             id: 0,
             kind: PaneKind::Welcome,
@@ -834,28 +939,37 @@ mod tests {
     }
 
     #[test]
-    fn opening_splits_in_half_alternating_direction() {
+    fn opening_splits_in_half_side_by_side_first() {
+        // Changed with the side-by-side rule (2026-12-04): splits used to
+        // alternate with the pane's shape (side by side, stacked, side by
+        // side), which ends four views as a grid of squares. Now a pane
+        // splits side by side while the halves keep their views'
+        // comfortable widths.
         let mut tree = PaneTree::new();
         tree.open(PaneKind::Notes, LARGE);
-        // 2400x1600 is wide, so the first split is side by side.
+        // 2400 wide: halves of 1200.
         tree.open(PaneKind::Browser, LARGE);
-        // The new pane is 1200x1600, taller than wide, so it stacks.
+        // The focused Browser, 1200 wide: halves of 600 fit the
+        // Storyboard's 520.
         tree.open(PaneKind::Storyboard, LARGE);
-        // 1200x800 is wide again.
+        // The focused Storyboard has no room for two 520s; the widest pane,
+        // Notes, does.
         tree.open(PaneKind::Assets, LARGE);
 
         let mut seen = Vec::new();
         axes(tree.root(), &mut seen);
-        assert_eq!(
-            seen,
-            vec![
-                SplitAxis::Horizontal,
-                SplitAxis::Vertical,
-                SplitAxis::Horizontal
-            ]
-        );
+        assert_eq!(seen, vec![SplitAxis::Horizontal; 3]);
         assert_eq!(tree.leaf_count(), 4);
         assert_eq!(tree.focused_kind(), PaneKind::Assets);
+        assert_eq!(
+            kinds(&tree),
+            vec![
+                PaneKind::Notes,
+                PaneKind::Assets,
+                PaneKind::Browser,
+                PaneKind::Storyboard
+            ]
+        );
     }
 
     #[test]
@@ -898,15 +1012,22 @@ mod tests {
         let mut tree = PaneTree::new();
         tree.open(PaneKind::Notes, WIDE); // 1200x800
         tree.open(PaneKind::Browser, WIDE); // 600x800 each
-        tree.open(PaneKind::Storyboard, WIDE); // 600x400
+        tree.open(PaneKind::Storyboard, WIDE); // Browser and it 600x400
         assert_eq!(tree.leaf_count(), 3);
-        // Halves of 300 wide or 200 tall, both under the minimum: reuse the
-        // pane.
-        let reused = tree.focused();
+        // Changed with the side-by-side rule (2026-12-04): the focused
+        // Storyboard's halves would be 300 wide or 200 tall, both under the
+        // minimum. It used to be reused at once; now the tallest pane with
+        // room, Notes (600x800), splits instead.
+        let notes = tree.leaf_ids()[0];
         let id = tree.open(PaneKind::Assets, WIDE);
-        assert_eq!(id, reused);
-        assert_eq!(tree.leaf_count(), 3);
-        assert_eq!(tree.focused_kind(), PaneKind::Assets);
+        assert_eq!(tree.leaf_count(), 4);
+        assert_eq!(tree.heir(id), Some(notes));
+        // Every pane is 600x400 now: none has room, so the focused one is
+        // reused.
+        let reused = tree.focused();
+        assert_eq!(tree.open(PaneKind::Calendar, WIDE), reused);
+        assert_eq!(tree.leaf_count(), 4);
+        assert_eq!(tree.focused_kind(), PaneKind::Calendar);
     }
 
     #[test]
@@ -997,7 +1118,9 @@ mod tests {
 
     const LARGE: (f32, f32) = (2400.0, 1600.0);
 
-    /// Notes | (Browser / Storyboard), focus on Storyboard.
+    /// Notes | (Browser | Storyboard), focus on Storyboard. (Before the
+    /// side-by-side rule, Browser and Storyboard were stacked; the tests
+    /// that use it only need the nesting, which is the same.)
     fn three_panes() -> (PaneTree, u32, u32, u32) {
         let mut tree = PaneTree::new();
         let notes = tree.open(PaneKind::Notes, LARGE);
@@ -1098,13 +1221,16 @@ mod tests {
         let split = tree.split_ids()[0];
         let mut space = Space::even(SHORT);
 
+        // Changed with the side-by-side rule (2026-12-04): Assets and
+        // Calendar were opened here, but they now need 520 beside another
+        // view, so reading views stand in for them.
         // Even halves: the focused Browser pane is reused.
-        tree.open_in(PaneKind::Assets, &space);
+        tree.open_in(PaneKind::Clips, &space);
         assert_eq!(tree.leaf_count(), 2);
 
-        // The user dragged Browser to 70% (840 wide): it splits.
+        // The user dragged it to 70% (840 wide): it splits.
         space.ratios.insert(split, 0.3);
-        tree.open_in(PaneKind::Calendar, &space);
+        tree.open_in(PaneKind::PostEditor, &space);
         assert_eq!(tree.leaf_count(), 3);
     }
 
@@ -1119,19 +1245,32 @@ mod tests {
             tree
         };
 
+        // Changed with the side-by-side rule (2026-12-04): Assets needs 520
+        // beside another view now, so a reading view (Clips) stands in for
+        // it; and a pane too small to split no longer means reuse when
+        // another pane has room.
         // At half, 700 wide, it splits.
         let mut tree = build();
-        tree.open_in(PaneKind::Assets, &Space::even(AREA));
+        tree.open_in(PaneKind::Clips, &Space::even(AREA));
         assert_eq!(tree.leaf_count(), 3);
 
-        // Shrunk to 560x400, a half would be 280 wide or 200 tall: the pane
-        // is reused.
+        // Shrunk to 560x400, a half would be 280 wide or 200 tall; the
+        // Notes pane, 840 wide, splits instead.
         let mut tree = build();
         let mut space = Space::even(AREA);
         space.ratios.insert(tree.split_ids()[0], 0.6);
-        tree.open_in(PaneKind::Assets, &space);
+        tree.open_in(PaneKind::Clips, &space);
+        assert_eq!(
+            kinds(&tree),
+            vec![PaneKind::Notes, PaneKind::Clips, PaneKind::Browser]
+        );
+
+        // When no pane has room, the shrunk pane is reused: a Calendar
+        // fits beside neither.
+        let mut tree = build();
+        tree.open_in(PaneKind::Calendar, &space);
         assert_eq!(tree.leaf_count(), 2);
-        assert_eq!(tree.focused_kind(), PaneKind::Assets);
+        assert_eq!(tree.focused_kind(), PaneKind::Calendar);
     }
 
     #[test]

@@ -9,7 +9,7 @@
 
 use crate::branding::APP_NAME;
 use crate::docks::{self, DockSide};
-use crate::panes::PaneKind;
+use crate::panes::{Arrangement, PaneKind};
 use crate::sections::MAX_SECTIONS;
 use crate::social;
 
@@ -40,6 +40,14 @@ pub enum Command {
     /// note or an SNS column), going round at the end.
     NextTab,
     PreviousTab,
+    /// Lays every pane of the active section out again (see
+    /// `PaneTree::arrange`).
+    Arrange(Arrangement),
+    /// Turns the split that holds the focused pane (see
+    /// `PaneTree::turn_split`).
+    TurnSplit,
+    /// Every split of the active section back to equal shares.
+    EvenOut,
     /// Adds a column for the site with this id to the SNS columns.
     AddColumn(&'static str),
     /// Selects the SNS column right (or left) of the selected one, going
@@ -118,7 +126,24 @@ pub struct Labels<'a> {
 pub enum MenuEntry {
     Command(Command),
     Separator,
+    /// A heading with its own entries beside it, as Window > Arrange.
+    Submenu(&'static str, &'static [MenuEntry]),
 }
+
+/// The heading of the Arrange commands: a submenu of Window, and the top
+/// line of the menu on the status bar's pane count.
+pub const ARRANGE_HEADING: &str = "Arrange";
+
+/// The Arrange commands, in menu order: the three layouts of every pane,
+/// then the two that change one split or the shares.
+pub const ARRANGE_MENU: [MenuEntry; 6] = [
+    MenuEntry::Command(Command::Arrange(Arrangement::Columns)),
+    MenuEntry::Command(Command::Arrange(Arrangement::Rows)),
+    MenuEntry::Command(Command::Arrange(Arrangement::Grid)),
+    MenuEntry::Separator,
+    MenuEntry::Command(Command::TurnSplit),
+    MenuEntry::Command(Command::EvenOut),
+];
 
 /// A menu in the menu bar.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -141,6 +166,8 @@ impl Command {
             Command::ClipPage,
         ]);
         all.extend(app_core::ExtractKind::ALL.map(Command::Extract));
+        all.extend(Arrangement::ALL.map(Command::Arrange));
+        all.extend([Command::TurnSplit, Command::EvenOut]);
         all.extend([
             Command::ToggleFileTree,
             Command::ToggleNavigation,
@@ -209,6 +236,9 @@ impl Command {
             Command::Extract(kind) => format!("browser.extract.{}", kind.id()),
             Command::NextTab => "pane.next-tab".into(),
             Command::PreviousTab => "pane.previous-tab".into(),
+            Command::Arrange(arrangement) => format!("pane.arrange.{}", arrangement.id()),
+            Command::TurnSplit => "pane.turn-split".into(),
+            Command::EvenOut => "pane.even-out".into(),
             Command::AddColumn(site) => format!("social.add-column.{site}"),
             Command::NextColumn => "social.next-column".into(),
             Command::PreviousColumn => "social.previous-column".into(),
@@ -267,6 +297,7 @@ impl Command {
             | Command::GoToNote
             | Command::SearchNotes => "Notes",
             Command::NewTab | Command::ClosePane | Command::NextTab | Command::PreviousTab => "Pane",
+            Command::Arrange(_) | Command::TurnSplit | Command::EvenOut => ARRANGE_HEADING,
             Command::NewBrowserTab => "Browser",
             Command::ClipPage => "Browser",
             Command::Extract(_) => "Browser",
@@ -317,6 +348,10 @@ impl Command {
             },
             Command::NextTab => "Next Tab".into(),
             Command::PreviousTab => "Previous Tab".into(),
+            // Under the Arrange heading; the palette puts it before them.
+            Command::Arrange(arrangement) => arrangement.title().into(),
+            Command::TurnSplit => "Turn Split".into(),
+            Command::EvenOut => "Even Out".into(),
             Command::AddColumn(id) => match social::site(id) {
                 Some(site) => format!("Add {} Column", site.name),
                 None => format!("Add {id} Column"),
@@ -394,6 +429,11 @@ impl Command {
             Command::ClipPage => Some("ctrl-d"),
             Command::NextTab => Some("ctrl-pagedown"),
             Command::PreviousTab => Some("ctrl-pageup"),
+            // "Rotate": free in the registry, the note editor, the board,
+            // the tree and the browser's own keys, beside Ctrl+Alt+B. The
+            // three layouts have none: they are a menu away.
+            Command::TurnSplit => Some("ctrl-alt-r"),
+            Command::Arrange(_) | Command::EvenOut => None,
             Command::ToggleFileTree => Some("ctrl-b"),
             Command::ToggleNotesGraph => Some("ctrl-g"),
             Command::NewNote => Some("ctrl-n"),
@@ -467,6 +507,11 @@ impl Command {
             },
             Command::NextTab => "icons/chevron-right.svg",
             Command::PreviousTab => "icons/chevron-left.svg",
+            Command::Arrange(Arrangement::Columns) => crate::ui::ARRANGE_COLUMNS_ICON,
+            Command::Arrange(Arrangement::Rows) => crate::ui::ARRANGE_ROWS_ICON,
+            Command::Arrange(Arrangement::Grid) => crate::ui::ARRANGE_GRID_ICON,
+            Command::TurnSplit => crate::ui::TURN_SPLIT_ICON,
+            Command::EvenOut => crate::ui::EVEN_OUT_ICON,
             Command::AddColumn(_) => "icons/columns-3.svg",
             Command::NextColumn => "icons/chevron-right.svg",
             Command::PreviousColumn => "icons/chevron-left.svg",
@@ -638,6 +683,8 @@ pub fn menus() -> Vec<MenuSpec> {
                 c(NextTab),
                 c(PreviousTab),
                 Separator,
+                MenuEntry::Submenu(ARRANGE_HEADING, &ARRANGE_MENU),
+                Separator,
                 c(NextSection),
                 c(PreviousSection),
                 Separator,
@@ -766,7 +813,7 @@ mod tests {
             .iter()
             .filter_map(|entry| match entry {
                 MenuEntry::Command(command) => Some(*command),
-                MenuEntry::Separator => None,
+                MenuEntry::Separator | MenuEntry::Submenu(..) => None,
             })
             .collect();
         assert_eq!(
@@ -952,6 +999,59 @@ mod tests {
     }
 
     #[test]
+    fn arrange_sits_under_window_with_a_key_for_turn_split_only() {
+        let arrange: Vec<Command> = ARRANGE_MENU
+            .iter()
+            .filter_map(|entry| match entry {
+                MenuEntry::Command(command) => Some(*command),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            arrange,
+            [
+                Command::Arrange(Arrangement::Columns),
+                Command::Arrange(Arrangement::Rows),
+                Command::Arrange(Arrangement::Grid),
+                Command::TurnSplit,
+                Command::EvenOut,
+            ]
+        );
+        let ids: Vec<String> = arrange.iter().map(|command| command.id()).collect();
+        assert_eq!(
+            ids,
+            ["pane.arrange.columns", "pane.arrange.rows", "pane.arrange.grid", "pane.turn-split", "pane.even-out"]
+        );
+        let titles: Vec<String> = arrange.iter().map(|command| command.title(Labels::default())).collect();
+        assert_eq!(titles, ["Columns", "Rows", "Grid", "Turn Split", "Even Out"]);
+        assert_eq!(
+            Command::Arrange(Arrangement::Grid).palette_label(Labels::default()),
+            "Arrange: Grid"
+        );
+        for command in &arrange {
+            assert_eq!(Command::from_id(&command.id()), Some(*command));
+            assert_eq!(command.category(), ARRANGE_HEADING);
+            assert_eq!(command.key_context(), None);
+            assert!(Command::palette(4).contains(command));
+        }
+        // Only Turn Split has a key; the layouts are a menu away.
+        assert_eq!(Command::TurnSplit.key(), Some("ctrl-alt-r"));
+        for command in &arrange[..3] {
+            assert_eq!(command.key(), None);
+        }
+        assert_eq!(Command::EvenOut.key(), None);
+        // Window > Arrange, after the tab commands.
+        let window = &menus()[5];
+        assert_eq!(window.name, "Window");
+        let at = window
+            .entries
+            .iter()
+            .position(|entry| *entry == MenuEntry::Submenu(ARRANGE_HEADING, &ARRANGE_MENU))
+            .unwrap();
+        assert_eq!(window.entries[at - 2], MenuEntry::Command(Command::PreviousTab));
+    }
+
+    #[test]
     fn settings_has_ctrl_comma_and_sits_above_quit() {
         let settings = Command::Settings;
         assert_eq!(settings.id(), "app.settings");
@@ -1046,16 +1146,25 @@ mod tests {
         );
         for menu in &menus {
             let mut seen = HashSet::new();
-            assert!(!menu.entries.is_empty());
-            assert_ne!(menu.entries.first(), Some(&MenuEntry::Separator));
-            assert_ne!(menu.entries.last(), Some(&MenuEntry::Separator));
-            for pair in menu.entries.windows(2) {
-                assert!(pair != [MenuEntry::Separator, MenuEntry::Separator]);
-            }
-            for entry in &menu.entries {
-                if let MenuEntry::Command(command) = entry {
-                    assert!(seen.insert(*command), "{command:?} twice in {}", menu.name);
-                    assert!(Command::all().contains(command));
+            // A submenu's entries follow the same rules, and count as the
+            // menu's own.
+            let mut lists = vec![menu.entries.as_slice()];
+            while let Some(entries) = lists.pop() {
+                assert!(!entries.is_empty());
+                assert_ne!(entries.first(), Some(&MenuEntry::Separator));
+                assert_ne!(entries.last(), Some(&MenuEntry::Separator));
+                for pair in entries.windows(2) {
+                    assert!(pair != [MenuEntry::Separator, MenuEntry::Separator]);
+                }
+                for entry in entries {
+                    match entry {
+                        MenuEntry::Command(command) => {
+                            assert!(seen.insert(*command), "{command:?} twice in {}", menu.name);
+                            assert!(Command::all().contains(command));
+                        }
+                        MenuEntry::Submenu(_, inner) => lists.push(*inner),
+                        MenuEntry::Separator => {}
+                    }
                 }
             }
         }

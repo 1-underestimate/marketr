@@ -9,9 +9,13 @@ use crate::panes::{PaneKind, PaneTree, Space};
 /// Alt+1 to Alt+9 reach this many sections, so adding stops here.
 pub const MAX_SECTIONS: usize = 9;
 
-/// Area the default layouts are built in. Large, so every default view gets
-/// its own split instead of reusing a pane.
-const DEFAULT_LAYOUT_AREA: (f32, f32) = (2400.0, 1600.0);
+/// Where the default layouts are built: the pane area of the first window,
+/// so they are shaped for the window they first show in (a larger area
+/// would put more views side by side than that window holds). Every default
+/// view still gets a split of its own there.
+fn default_layout_area() -> (f32, f32) {
+    crate::ui::initial_pane_area(false)
+}
 
 pub struct Section {
     /// Stable and unique; never reused, unlike the position.
@@ -26,7 +30,7 @@ impl Section {
     fn with_views(id: u32, name: &str, kinds: &[PaneKind]) -> Self {
         let mut panes = PaneTree::new();
         for kind in kinds {
-            panes.open(*kind, DEFAULT_LAYOUT_AREA);
+            panes.open(*kind, default_layout_area());
         }
         if let Some(first) = panes.leaf_ids().first() {
             panes.focus(*first);

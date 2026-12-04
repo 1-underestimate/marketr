@@ -117,16 +117,25 @@ fn build_menus(nav: Nav) -> Vec<Menu> {
             items: menu
                 .entries
                 .into_iter()
-                .map(|entry| match entry {
-                    MenuEntry::Separator => MenuItem::separator(),
-                    MenuEntry::Command(command) => {
-                        MenuItem::action(command.title(labels), RunCommand(command))
-                    }
-                })
+                .map(|entry| menu_item(entry, labels))
                 .collect(),
             disabled: false,
         })
         .collect()
+}
+
+/// One entry of a registry menu as a GPUI menu item; a submenu with its
+/// own entries.
+fn menu_item(entry: MenuEntry, labels: Labels) -> MenuItem {
+    match entry {
+        MenuEntry::Separator => MenuItem::separator(),
+        MenuEntry::Command(command) => MenuItem::action(command.title(labels), RunCommand(command)),
+        MenuEntry::Submenu(name, entries) => MenuItem::submenu(Menu {
+            name: name.into(),
+            items: entries.iter().map(|entry| menu_item(*entry, labels)).collect(),
+            disabled: false,
+        }),
+    }
 }
 
 impl Shell {
@@ -141,6 +150,9 @@ impl Shell {
             Command::Extract(kind) => self.extract_focused_page(kind, cx),
             Command::NextTab => self.step_tab(true, cx),
             Command::PreviousTab => self.step_tab(false, cx),
+            Command::Arrange(arrangement) => self.arrange(arrangement, cx),
+            Command::TurnSplit => self.turn_split(cx),
+            Command::EvenOut => self.even_out(cx),
             Command::AddColumn(site) => self.add_column(site, window, cx),
             Command::NextColumn => self.step_column(true, cx),
             Command::PreviousColumn => self.step_column(false, cx),
@@ -231,5 +243,29 @@ mod tests {
         assert!(view(Nav::new(false)).contains(&"Expand Navigation".to_string()));
         assert!(view(Nav::new(true)).contains(&"Collapse Navigation".to_string()));
         assert!(view(Nav::new(true)).contains(&"Toggle Bottom Dock".to_string()));
+    }
+
+    #[test]
+    fn window_has_an_arrange_submenu_with_its_five_commands() {
+        let menus = build_menus(Nav::new(false));
+        let window = menus.iter().find(|menu| menu.name.as_ref() == "Window").unwrap();
+        let arrange = window
+            .items
+            .iter()
+            .find_map(|item| match item {
+                MenuItem::Submenu(menu) if menu.name.as_ref() == commands::ARRANGE_HEADING => Some(menu),
+                _ => None,
+            })
+            .unwrap();
+        let names: Vec<String> = arrange
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                MenuItem::Action { name, .. } => Some(name.to_string()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(names, ["Columns", "Rows", "Grid", "Turn Split", "Even Out"]);
+        assert_eq!(arrange.items.len(), commands::ARRANGE_MENU.len());
     }
 }

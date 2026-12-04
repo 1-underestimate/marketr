@@ -61,10 +61,6 @@ impl Shell {
 
     pub(super) fn render_status_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let section = self.sections.active();
-        let panes = match section.panes.leaf_count() {
-            1 => "1 pane".to_string(),
-            count => format!("{count} panes"),
-        };
         // The file last opened in the tree, until it has a viewer.
         let opened = self.opened_file.clone().map(|path| {
             h_flex()
@@ -103,11 +99,8 @@ impl Shell {
                             .rounded_full()
                             .bg(cx.theme().primary),
                     )
-                    .child(
-                        div()
-                            .text_xs()
-                            .child(format!("{} · {panes}", section.name)),
-                    )
+                    // The pane count opens the Arrange menu.
+                    .child(self.render_pane_count(cx))
                     .children(opened)
                     .children(note),
             )
