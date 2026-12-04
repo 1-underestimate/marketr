@@ -107,7 +107,7 @@
 
 | 波 | 枝 | 同時に走らせない相手 |
 |---|---|---|
-| 2 | `fix2`（消えるのを止める。`briefs/fix-2-data.md`。**取り込み済み（次の版へ）**）。`extract` は v0.3.46-beta で取り込み済み | `fix2` と `fix3` は同じファイルを触る |
+| 2 | `fix2`（消えるのを止める。`briefs/fix-2-data.md`。**取り込み済み（v0.3.62-beta）**）。`extract` は v0.3.46-beta で取り込み済み | `fix2` と `fix3` は同じファイルを触る |
 | 3 | `fix3`（手触り）、`carry`（運ぶ）、結果と Analytics（手で数字を書く、CSV で出す。`briefs/results.md`。`post-flow` と `publish` が入ってから） | `carry` は 2 節の 4 本が入ってから。手で投稿する流れは `post-flow` で実装済み |
 | 4 | `first-run`（初回と言葉、メニュー）、板のひな形、玄関 | `first-run` は `commands.rs` を広く触る。コマンドを足す枝と分ける |
 | 5 | `design-pass`（見た目の段） | **単独で**。ほぼ全部の画面ファイルを触る |
