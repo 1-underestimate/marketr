@@ -189,7 +189,7 @@ fn a_changed_key_is_rewritten_in_its_place() {
 
 #[test]
 fn a_status_or_date_this_version_can_not_read_is_kept_until_set() {
-    let text = "---\ntype: post\nstatus: scheduled\ndate: someday\n---\nBody\n";
+    let text = "---\ntype: post\nstatus: queued\ndate: someday\n---\nBody\n";
     let post = parse(text).post().clone();
     assert_eq!((post.status, post.date), (PostStatus::Draft, None));
     // Another edit leaves them as they are.
@@ -280,6 +280,7 @@ fn a_new_post_writes_every_key() {
         platforms: vec!["x".into(), "instagram".into()],
         base: "The text every platform starts from.".into(),
         versions: Vec::new(),
+        ..Post::default()
     };
     post.set_version("x", "A shorter version for X. #launch");
     post.set_version("instagram", "A longer caption for Instagram.");

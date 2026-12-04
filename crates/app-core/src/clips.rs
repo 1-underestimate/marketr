@@ -68,9 +68,10 @@ const SECRET_PARAMS: [&str; 14] = [
     "pwd",
 ];
 /// Every parameter whose name starts with one of these goes too: cloud
-/// storage signatures (`X-Amz-Signature`, `X-Goog-Credential`) and
-/// campaign tracking (`utm_source`).
-const SECRET_PARAM_PREFIXES: [&str; 3] = ["x-amz-", "x-goog-", "utm_"];
+/// storage signatures (`X-Amz-Signature`, `X-Goog-Credential`).
+const SECRET_PARAM_PREFIXES: [&str; 2] = ["x-amz-", "x-goog-"];
+/// And campaign tracking (`utm_source`).
+const TRACKING_PARAM_PREFIXES: [&str; 1] = ["utm_"];
 /// Tracking parameters dropped by name.
 const TRACKING_PARAMS: [&str; 3] = ["fbclid", "gclid", "igshid"];
 /// Longest fragment kept as an anchor.
@@ -381,7 +382,7 @@ pub(crate) fn is_web_url(url: &str) -> bool {
 
 /// The host of an `http`/`https` address, without `www.`, a user name or
 /// a port. `None` for anything else.
-fn host(url: &str) -> Option<&str> {
+pub(crate) fn host(url: &str) -> Option<&str> {
     let scheme = |s: &str| {
         url.as_bytes()
             .get(..s.len())
@@ -502,27 +503,17 @@ fn quote_line(line: &str) -> String {
 ///
 /// Anything that is not an `http` or `https` address comes back as it is.
 pub fn clean_url(url: &str) -> (String, bool) {
-    let Some(scheme_end) = url.find("://") else {
+    let Some(UrlParts {
+        scheme,
+        authority,
+        path,
+        query,
+        fragment,
+    }) = split_url(url)
+    else {
         return (url.to_owned(), false);
     };
-    let scheme = &url[..scheme_end];
-    if !scheme.eq_ignore_ascii_case("http") && !scheme.eq_ignore_ascii_case("https") {
-        return (url.to_owned(), false);
-    }
     let mut removed = false;
-    let rest = &url[scheme_end + 3..];
-    let (rest, fragment) = match rest.split_once('#') {
-        Some((before, fragment)) => (before, Some(fragment)),
-        None => (rest, None),
-    };
-    let (before_query, query) = match rest.split_once('?') {
-        Some((before, query)) => (before, Some(query)),
-        None => (rest, None),
-    };
-    let (authority, path) = match before_query.find('/') {
-        Some(at) => before_query.split_at(at),
-        None => (before_query, ""),
-    };
     let host = match authority.rsplit_once('@') {
         Some((_, host)) => {
             removed = true;
@@ -552,14 +543,116 @@ pub fn clean_url(url: &str) -> (String, bool) {
     (out, removed)
 }
 
+/// The parts of an `http` or `https` address, as written: `scheme://`
+/// `authority` `path` `?query` `#fragment`. Joined back in that order they
+/// are the address again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct UrlParts<'a> {
+    pub scheme: &'a str,
+    /// The user name and password with their `@`, the host and the port.
+    pub authority: &'a str,
+    /// From the first `/` after the authority, or empty.
+    pub path: &'a str,
+    /// After the `?`; `Some("")` for an address that ends with `?`.
+    pub query: Option<&'a str>,
+    /// After the `#`.
+    pub fragment: Option<&'a str>,
+}
+
+impl UrlParts<'_> {
+    /// The address with `query` in place of its own.
+    pub(crate) fn with_query(&self, query: Option<&str>) -> String {
+        let mut out = format!("{}://{}{}", self.scheme, self.authority, self.path);
+        if let Some(query) = query {
+            out.push('?');
+            out.push_str(query);
+        }
+        if let Some(fragment) = self.fragment {
+            out.push('#');
+            out.push_str(fragment);
+        }
+        out
+    }
+}
+
+/// An `http` or `https` address cut into its parts; `None` for anything
+/// else.
+pub(crate) fn split_url(url: &str) -> Option<UrlParts<'_>> {
+    let scheme_end = url.find("://")?;
+    let scheme = &url[..scheme_end];
+    if !scheme.eq_ignore_ascii_case("http") && !scheme.eq_ignore_ascii_case("https") {
+        return None;
+    }
+    let rest = &url[scheme_end + 3..];
+    let (rest, fragment) = match rest.split_once('#') {
+        Some((before, fragment)) => (before, Some(fragment)),
+        None => (rest, None),
+    };
+    let (before_query, query) = match rest.split_once('?') {
+        Some((before, query)) => (before, Some(query)),
+        None => (rest, None),
+    };
+    let (authority, path) = match before_query.find('/') {
+        Some(at) => before_query.split_at(at),
+        None => (before_query, ""),
+    };
+    Some(UrlParts {
+        scheme,
+        authority,
+        path,
+        query,
+        fragment,
+    })
+}
+
+/// The name of a query parameter (`name=value`), percent-decoded and in
+/// lower case, as the rules here compare it.
+pub(crate) fn param_name(param: &str) -> String {
+    let name = param.split('=').next().unwrap_or_default();
+    percent_decode(name).to_ascii_lowercase()
+}
+
+/// Whether a parameter name (as [`param_name`] gives it) carries a sign-in,
+/// a key or a signature.
+pub(crate) fn is_secret_param(name: &str) -> bool {
+    SECRET_PARAMS.contains(&name) || SECRET_PARAM_PREFIXES.iter().any(|prefix| name.starts_with(prefix))
+}
+
+/// Whether an `http` or `https` address carries what [`clean_url`] would
+/// take out to keep a sign-in safe: a user name and password, a parameter
+/// that carries a sign-in, a key or a signature, or a fragment that holds
+/// one (`#access_token=...`, a signed token, a long key). Tracking alone
+/// does not count.
+pub(crate) fn carries_secret(url: &str) -> bool {
+    let Some(parts) = split_url(url) else {
+        return false;
+    };
+    if parts.authority.contains('@') {
+        return true;
+    }
+    let secret_query = |query: &str| {
+        query
+            .split('&')
+            .any(|param| param.contains('=') && is_secret_param(&param_name(param)))
+    };
+    if parts.query.is_some_and(secret_query) {
+        return true;
+    }
+    parts.fragment.is_some_and(|fragment| {
+        let decoded = percent_decode(fragment);
+        secret_query(fragment)
+            || decoded.starts_with("eyJ")
+            || longest_alphanumeric_run(&decoded) >= KEY_RUN_CHARS
+    })
+}
+
 /// Whether a query parameter (`name=value`) is one [`clean_url`] drops.
 /// The name is compared percent-decoded, so `access%5Ftoken` goes too.
 fn is_dropped_param(param: &str) -> bool {
-    let name = param.split('=').next().unwrap_or_default();
-    let name = percent_decode(name).to_ascii_lowercase();
-    SECRET_PARAMS.contains(&name.as_str())
+    let name = param_name(param);
+    is_secret_param(&name)
         || TRACKING_PARAMS.contains(&name.as_str())
-        || SECRET_PARAM_PREFIXES.iter().any(|prefix| name.starts_with(prefix))
+        || TRACKING_PARAM_PREFIXES.iter().any(|prefix| name.starts_with(prefix))
 }
 
 /// A fragment that only names a place in the page: short, letters, digits
@@ -601,7 +694,7 @@ fn longest_alphanumeric_run(s: &str) -> usize {
 
 /// `%XX` escapes decoded; anything that is not one, or does not make
 /// UTF-8, is kept as written.
-fn percent_decode(s: &str) -> String {
+pub(crate) fn percent_decode(s: &str) -> String {
     let bytes = s.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;

@@ -67,6 +67,8 @@ pub struct SavedState {
     pub sections_fill: bool,
     /// Whether Developer mode is on.
     pub developer_mode: bool,
+    /// Whether a post asks first before it goes out by hand without a yes.
+    pub posts_need_approval: bool,
     /// The orange theme that shows: `"dark"` or `"light"`.
     pub theme: ThemeMode,
     pub file_tree: SavedFileTree,
@@ -199,6 +201,9 @@ pub struct Layout {
     pub sections_fill: bool,
     /// Whether Developer mode is on.
     pub developer_mode: bool,
+    /// Whether a post asks first before it goes out by hand without a
+    /// yes; off unless the file says on.
+    pub posts_need_approval: bool,
     /// The orange theme that shows; dark unless the file says light.
     pub theme: ThemeMode,
     pub file_tree_visible: bool,
@@ -225,6 +230,7 @@ impl Default for Layout {
             rail_views: true,
             sections_fill: ui::SECTION_TABS_FILL,
             developer_mode: false,
+            posts_need_approval: false,
             theme: ThemeMode::Dark,
             file_tree_visible: true,
             file_tree_width: ui::SIDEBAR_WIDTH,
@@ -251,6 +257,7 @@ impl Layout {
             rail_views: self.rail_views,
             sections_fill: self.sections_fill,
             developer_mode: self.developer_mode,
+            posts_need_approval: self.posts_need_approval,
             theme: self.theme,
             file_tree_visible: self.file_tree_visible,
             file_tree_width: self.file_tree_width,
@@ -277,6 +284,8 @@ pub struct LayoutView<'a> {
     pub sections_fill: bool,
     /// Whether Developer mode is on.
     pub developer_mode: bool,
+    /// Whether a post asks first before it goes out without a yes.
+    pub posts_need_approval: bool,
     pub theme: ThemeMode,
     pub file_tree_visible: bool,
     pub file_tree_width: f32,
@@ -317,6 +326,7 @@ pub fn capture(view: &LayoutView) -> SavedState {
         rail_views: view.rail_views,
         sections_fill: view.sections_fill,
         developer_mode: view.developer_mode,
+        posts_need_approval: view.posts_need_approval,
         theme: view.theme,
         file_tree: SavedFileTree {
             visible: view.file_tree_visible,
@@ -431,6 +441,7 @@ pub fn parse(text: &str) -> Restored {
     layout.rail_views = bool_at(root, "rail_views", true, &mut issues);
     layout.sections_fill = bool_at(root, "sections_fill", ui::SECTION_TABS_FILL, &mut issues);
     layout.developer_mode = bool_at(root, "developer_mode", false, &mut issues);
+    layout.posts_need_approval = bool_at(root, "posts_need_approval", false, &mut issues);
     // Missing is dark; a name this version does not know is dark too.
     if let Some(value) = root.get("theme") {
         match value.as_str().and_then(ui::theme_mode_named) {
@@ -1180,6 +1191,29 @@ mod tests {
         let value: Value = serde_json::from_str(&to_json(&layout.capture())).unwrap();
         assert_eq!(value["rail_views"], false);
         assert_eq!(value["sections_fill"], true);
+    }
+
+    #[test]
+    fn posts_need_approval_loads_back_off_by_default() {
+        // Missing: off, quietly.
+        let missing = parse("{\"version\":1}");
+        assert!(!missing.layout.posts_need_approval);
+        assert_eq!(missing.issues, vec![]);
+        // Written and read back.
+        let mut layout = Layout::default();
+        layout.posts_need_approval = true;
+        let text = to_json(&layout.capture());
+        let value: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(value["posts_need_approval"], true);
+        let restored = parse(&text);
+        assert!(restored.layout.posts_need_approval);
+        assert_eq!(restored.issues, vec![]);
+        // Not a yes or no: off, and reported.
+        for bad in ["\"yes\"", "1", "null", "[]"] {
+            let restored = parse(&format!("{{\"version\":1,\"posts_need_approval\":{bad}}}"));
+            assert!(!restored.layout.posts_need_approval, "{bad}");
+            assert_eq!(restored.issues, vec![Issue::BadPart("posts_need_approval")], "{bad}");
+        }
     }
 
     #[test]

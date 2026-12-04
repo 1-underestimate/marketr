@@ -9,6 +9,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::time::{Duration, SystemTime};
 
 use app_core::posts::{Day, Month, PostEntry};
@@ -21,8 +22,9 @@ use gpui_kit::*;
 
 use super::Shell;
 use super::overlays;
-use super::post_doc::{PostDoc, PostEvent};
+use super::post_doc::{PostDoc, PostEvent, Shared};
 use crate::panes::PaneKind;
+use crate::post_flow::{self, PostFacts};
 use crate::post_plan::{self, platforms};
 use crate::tree_model;
 
@@ -43,6 +45,8 @@ pub(super) struct DraftPane {
     pub(super) narrow: bool,
     /// While narrow: the list shows, not the editor.
     pub(super) show_list: bool,
+    /// The campaign the list shows; `None` for every post.
+    pub(super) campaign: Option<String>,
     _search: Subscription,
 }
 
@@ -53,6 +57,8 @@ pub(super) struct CalendarPane {
     pub(super) wide: bool,
     /// The size of a day of the grid, as last measured.
     pub(super) cell: (f32, f32),
+    /// The campaign the calendar shows; `None` for every post.
+    pub(super) campaign: Option<String>,
 }
 
 #[derive(Default)]
@@ -69,6 +75,25 @@ pub(super) struct Posts {
     relist: Option<Task<()>>,
     pub(super) drafts: HashMap<(u32, u32), DraftPane>,
     pub(super) calendars: HashMap<(u32, u32), CalendarPane>,
+    /// The setting: a post goes out by hand only after a yes (asks first
+    /// otherwise); saved.
+    pub(super) need_approval: bool,
+    /// What the open posts need of the folder and the settings, made when
+    /// the posts are listed.
+    facts: Rc<PostFacts>,
+}
+
+impl Posts {
+    pub(super) fn new(need_approval: bool) -> Self {
+        Self {
+            need_approval,
+            facts: Rc::new(PostFacts {
+                need_approval,
+                ..PostFacts::default()
+            }),
+            ..Self::default()
+        }
+    }
 }
 
 impl Shell {
@@ -126,6 +151,7 @@ impl Shell {
                 month: Month::of(post_plan::today()),
                 wide: true,
                 cell: (0., 0.),
+                campaign: None,
             });
         }
     }
@@ -146,6 +172,7 @@ impl Shell {
                     search,
                     narrow: false,
                     show_list: true,
+                    campaign: None,
                     _search: subscription,
                 },
             );
@@ -182,6 +209,7 @@ impl Shell {
                     }
                 }
                 shell.posts.listed = true;
+                shell.refresh_post_facts(cx);
                 cx.notify();
             });
         }));
@@ -294,8 +322,103 @@ impl Shell {
                 self.log_info(text.clone(), cx);
                 self.show_status(text, cx);
             }
+            PostEvent::Note(text) => {
+                self.log_info(text.clone(), cx);
+                self.show_status(text.clone(), cx);
+            }
+            PostEvent::Failed(text) => {
+                self.log_error(text, cx);
+                overlays::notify_error(text.clone(), window, cx);
+            }
+            PostEvent::Open { platform, url, copy } => {
+                if !self.open_in_column(platform, url, cx) {
+                    self.open_in_browser_tabs(vec![url.clone()], cx);
+                }
+                let copied = copy.as_ref().is_some_and(|text| self.post_clipboard(text, cx));
+                let mut text = post_flow::opened_note(&[*platform], None);
+                if copied {
+                    text = format!("The text is too long for the address: it is on the clipboard. {text}");
+                }
+                self.log_info(text.clone(), cx);
+                self.show_status(text, cx);
+            }
+            PostEvent::OpenAll { pages, copy } => {
+                let urls: Vec<String> = pages.iter().map(|(_, url)| url.clone()).collect();
+                let opened = self.open_in_browser_tabs(urls, cx);
+                let names: Vec<&str> = pages.iter().take(opened).map(|(platform, _)| *platform).collect();
+                let copied = copy
+                    .as_ref()
+                    .filter(|_| opened > 0)
+                    .and_then(|(platform, text)| self.post_clipboard(text, cx).then_some(*platform));
+                let text = post_flow::opened_note(&names, copied);
+                self.log_info(text.clone(), cx);
+                self.show_status(text, cx);
+                if opened < pages.len() {
+                    self.log_warning("The Browser pane had no room for every page; close some of its tabs.", cx);
+                }
+            }
+            PostEvent::Planned(new) => {
+                self.log_info(format!("Planned the post again: {new}"), cx);
+                if let Some(key) = self.pane_of_post(doc) {
+                    self.open_post_in(key, new, window, cx);
+                }
+            }
         }
         cx.notify();
+    }
+
+    /// What a post that opens gets: the shared thumbnails and the facts.
+    fn post_shared(&self) -> Shared {
+        Shared {
+            library: self.assets.library(),
+            facts: self.posts.facts.clone(),
+        }
+    }
+
+    /// The facts the open posts need, made again from the listing and the
+    /// setting, and handed to them.
+    fn refresh_post_facts(&mut self, cx: &mut Context<Self>) {
+        let facts = Rc::new(PostFacts {
+            campaigns: post_flow::campaigns(&self.posts.entries),
+            posts: self.posts.entries.clone(),
+            need_approval: self.posts.need_approval,
+        });
+        self.posts.facts = facts.clone();
+        for pane in self.posts.drafts.values() {
+            if let Some(open) = &pane.open {
+                let facts = facts.clone();
+                open.doc.update(cx, |doc, cx| doc.set_facts(facts, cx));
+            }
+        }
+    }
+
+    /// Posts need approval before they go out (or not); saved.
+    pub fn set_posts_need_approval(&mut self, on: bool, cx: &mut Context<Self>) {
+        if self.posts.need_approval != on {
+            self.posts.need_approval = on;
+            self.refresh_post_facts(cx);
+            cx.notify();
+        }
+    }
+
+    /// Puts a post's text on the clipboard for the user to paste. A fresh
+    /// run (`--fresh`, no saved layout) leaves the clipboard alone, as Clip
+    /// Page does; false then.
+    fn post_clipboard(&mut self, text: &str, cx: &mut Context<Self>) -> bool {
+        if self.saver.is_none() {
+            return false;
+        }
+        cx.write_to_clipboard(ClipboardItem::new_string(text.to_string()));
+        true
+    }
+
+    /// The Post Draft pane that shows `doc`.
+    fn pane_of_post(&self, doc: &Entity<PostDoc>) -> Option<(u32, u32)> {
+        self.posts
+            .drafts
+            .iter()
+            .find(|(_, pane)| pane.open.as_ref().is_some_and(|open| open.doc == *doc))
+            .map(|(key, _)| *key)
     }
 
     /// Opens the post at `rel` in the Post Draft pane `key`.
@@ -313,7 +436,8 @@ impl Shell {
         }
         let writer = self.notes.writer();
         let rel = rel.to_string();
-        let doc = cx.new(|cx| PostDoc::open(PathBuf::from(folder), rel, writer, window, cx));
+        let shared = self.post_shared();
+        let doc = cx.new(|cx| PostDoc::open(PathBuf::from(folder), rel, writer, shared, window, cx));
         self.show_post_doc(key, doc, window, cx);
     }
 
@@ -325,7 +449,8 @@ impl Shell {
             return;
         };
         let writer = self.notes.writer();
-        let doc = cx.new(|cx| PostDoc::new_draft(PathBuf::from(folder), writer, date, window, cx));
+        let shared = self.post_shared();
+        let doc = cx.new(|cx| PostDoc::new_draft(PathBuf::from(folder), writer, date, shared, window, cx));
         doc.update(cx, |doc, cx| doc.focus_title(window, cx));
         self.show_post_doc(key, doc, window, cx);
     }
@@ -465,6 +590,59 @@ impl Shell {
     }
 }
 
+impl Shell {
+    /// The campaign filter of a post list or a calendar: a button that
+    /// names the campaign shown (or All) and lists the folder's campaigns.
+    /// `None` while the folder has no campaign and none is chosen.
+    pub(super) fn campaign_filter(
+        &self,
+        id: SharedString,
+        current: Option<&str>,
+        pick: impl Fn(&mut Shell, Option<String>, &mut Context<Shell>) + Clone + 'static,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        use gpui_kit::component::{
+            Icon, Sizable as _,
+            button::{Button, ButtonVariants as _},
+            menu::{DropdownMenu as _, PopupMenuItem},
+        };
+        let campaigns = self.posts.facts.campaigns.clone();
+        if campaigns.is_empty() && current.is_none() {
+            return None;
+        }
+        let label = current.unwrap_or("All").to_string();
+        let current = current.map(str::to_string);
+        let shell = cx.entity().downgrade();
+        let button = Button::new(id)
+            .ghost()
+            .xsmall()
+            .icon(Icon::default().path(post_flow::ICON_CAMPAIGN))
+            .label(label)
+            .tooltip("Show the posts of one campaign")
+            .dropdown_menu(move |menu, _, _| {
+                let item = |name: Option<String>| {
+                    let (shell, pick) = (shell.clone(), pick.clone());
+                    let checked = name == current;
+                    let label = name.clone().unwrap_or_else(|| "All posts".to_string());
+                    PopupMenuItem::new(label).checked(checked).on_click(move |_, _, cx| {
+                        let _ = shell.update(cx, |shell, cx| pick(shell, name.clone(), cx));
+                    })
+                };
+                campaigns
+                    .iter()
+                    .fold(menu.item(item(None)), |menu, name| menu.item(item(Some(name.clone()))))
+            });
+        Some(
+            div()
+                .flex_none()
+                .max_w(px(crate::ui::POST_FILTER_MAX_WIDTH))
+                .overflow_hidden()
+                .child(button)
+                .into_any_element(),
+        )
+    }
+}
+
 /// Where `rel` is after `from` became `to`: itself, or inside it.
 fn moved_path(rel: &str, from: &str, to: &str) -> Option<String> {
     if rel == from {
@@ -489,15 +667,76 @@ mod tests {
     }
 }
 
-/// The colour of a post's status: grey idea, amber draft, blue ready,
-/// green posted (the theme's own colours).
+/// The colour of a post's status: grey idea, amber draft, purple review,
+/// cyan ready, blue scheduled, green posted (the theme's own colours).
 pub(super) fn status_colour(status: app_core::posts::PostStatus, cx: &App) -> Hsla {
+    status_colour_in(status, cx.theme())
+}
+
+/// `status_colour` from the theme's colours.
+fn status_colour_in(status: app_core::posts::PostStatus, theme: &gpui_kit::component::ThemeColor) -> Hsla {
     use app_core::posts::PostStatus;
-    let theme = cx.theme();
     match status {
         PostStatus::Idea => theme.muted_foreground,
         PostStatus::Draft => theme.warning,
+        PostStatus::Review => theme.magenta,
         PostStatus::Ready => theme.info,
+        PostStatus::Scheduled => theme.blue,
         PostStatus::Posted => theme.success,
+    }
+}
+
+#[cfg(test)]
+mod status_colour_tests {
+    use std::rc::Rc;
+
+    use app_core::posts::PostStatus;
+    use gpui_kit::Hsla;
+    use gpui_kit::component::{Theme, ThemeConfig, ThemeMode};
+
+    use super::status_colour_in;
+    use crate::ui;
+
+    /// The app's theme of `mode`, as `ui::apply_theme` makes it.
+    fn theme(mode: ThemeMode) -> Theme {
+        let mut base = ThemeConfig::default();
+        base.mode = mode;
+        let accent = if mode.is_dark() { &ui::DARK_ACCENT } else { &ui::LIGHT_ACCENT };
+        let surfaces = if mode.is_dark() { &ui::DARK_SURFACES } else { &ui::LIGHT_SURFACES };
+        let mut config = ui::accent_config(&base, accent);
+        ui::apply_surfaces(&mut config, surfaces);
+        let mut theme = Theme::default();
+        theme.apply_config(&Rc::new(config));
+        theme
+    }
+
+    #[test]
+    fn every_status_has_a_colour_of_its_own_that_shows_on_both_themes() {
+        for mode in [ThemeMode::Dark, ThemeMode::Light] {
+            let theme = theme(mode);
+            let card = theme.background;
+            let colours: Vec<Hsla> = PostStatus::ALL.iter().map(|status| status_colour_in(*status, &theme)).collect();
+            for (status, colour) in PostStatus::ALL.iter().zip(&colours) {
+                // A dot and a chip are graphics: the new statuses keep 3:1
+                // on the card; the theme's amber draft is 2.8:1 on the light
+                // one, so no status may be below that.
+                let ratio = ui::contrast(*colour, card);
+                let least = if matches!(status, PostStatus::Review | PostStatus::Scheduled) { 3. } else { 2.5 };
+                assert!(ratio >= least, "{mode:?}: {status:?} is {ratio:.2}:1 on the card");
+            }
+            // Told apart by hue, or (the grey idea) by how much colour.
+            for (i, a) in colours.iter().enumerate() {
+                for (j, b) in colours.iter().enumerate().skip(i + 1) {
+                    let hue = (a.h - b.h).abs().min(1. - (a.h - b.h).abs());
+                    let saturation = (a.s - b.s).abs();
+                    assert!(
+                        hue > 0.05 || saturation > 0.4,
+                        "{mode:?}: {:?} and {:?} look alike",
+                        PostStatus::ALL[i],
+                        PostStatus::ALL[j]
+                    );
+                }
+            }
+        }
     }
 }
