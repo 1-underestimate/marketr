@@ -23,6 +23,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
 
+use app_core::posts::sent::Sent;
 use app_core::posts::{Day, Post, PostFile, PostStatus, count};
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Selectable as _, Sizable as _,
@@ -231,6 +232,9 @@ impl PostDoc {
             }),
             way_subscription,
         ];
+        // The Postiz row follows the connection and its channels.
+        let mut subscriptions = subscriptions;
+        subscriptions.push(cx.observe_global::<super::publish::Publishing>(|_, cx| cx.notify()));
         // Looks at the file now and then: a post without unsaved changes
         // follows a change made elsewhere; one with unsaved changes says so.
         let watch = cx.spawn_in(window, {
@@ -297,6 +301,48 @@ impl PostDoc {
 
     fn place(&self) -> Option<NotePath> {
         Some(NotePath::new(self.root.clone(), self.rel.clone()?))
+    }
+
+    /// What its file says about where the post went (Postiz).
+    pub(super) fn sent(&self) -> Sent {
+        self.file.as_ref().map(PostFile::sent).unwrap_or_default()
+    }
+
+    /// Whether the post can be handed to Postiz: it has its file, read and
+    /// in step with it. Why not, in words.
+    pub(super) fn ready_to_send(&self) -> Result<(), &'static str> {
+        match (&self.load, self.trouble, &self.file, &self.rel) {
+            (LoadState::Ready, None, Some(_), Some(_)) => Ok(()),
+            (LoadState::Ready, Some(_), _, _) => Err("This post and its file disagree. Sort that out first."),
+            (LoadState::Ready, None, _, _) => Err("Give the post a title or a text first, so it has its file."),
+            _ => Err("The post is not loaded."),
+        }
+    }
+
+    /// Records where the post went, as Postiz accepted it: its status, its
+    /// day (`None` keeps it) and `sent` go into its file, which is saved at
+    /// once. Unsaved changes of the user's are saved with it.
+    pub(super) fn record_sent(&mut self, status: PostStatus, day: Option<Day>, sent: &Sent, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(file) = &self.file else {
+            return;
+        };
+        let mut post = self.post.clone();
+        post.status = status;
+        if day.is_some() {
+            post.date = day;
+        }
+        let text = file.render_sent(&post, sent, platforms());
+        self.file = PostFile::parse(&text, platforms());
+        self.post = post;
+        if day.is_some() {
+            self.date.update(cx, |date, cx| {
+                date.set_date(PickerDate::Single(day.and_then(to_picker)), window, cx);
+            });
+        }
+        self.revision += 1;
+        cx.emit(PostEvent::Changed);
+        self.save(false, cx);
+        cx.notify();
     }
 
     /// Puts the cursor in the title.
@@ -1007,6 +1053,7 @@ impl PostDoc {
                     .min_h(px(ui::POST_TEXT_MIN_HEIGHT))
                     .child(self.render_text(cx)),
             )
+            .children(super::publish_view::row(self, cx))
             .child(self.render_footer(cx))
             .children(self.render_below_text(cx))
             .children(self.render_way_out(window, cx))
@@ -1076,7 +1123,7 @@ fn mark(site: &Site, behind: Hsla, fallback: Hsla) -> Icon {
 }
 
 /// A day as the date picker holds it.
-fn to_picker(day: Day) -> Option<jiff::civil::Date> {
+pub(super) fn to_picker(day: Day) -> Option<jiff::civil::Date> {
     let year = i16::try_from(day.year()).ok()?;
     let month = i8::try_from(day.month()).ok()?;
     let date = i8::try_from(day.day()).ok()?;
@@ -1084,7 +1131,7 @@ fn to_picker(day: Day) -> Option<jiff::civil::Date> {
 }
 
 /// A day from the date picker.
-fn from_picker(date: jiff::civil::Date) -> Option<Day> {
+pub(super) fn from_picker(date: jiff::civil::Date) -> Option<Day> {
     Day::new(
         i32::from(date.year()),
         u32::try_from(date.month()).ok()?,

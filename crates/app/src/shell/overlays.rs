@@ -110,6 +110,57 @@ pub(super) fn confirm(
     });
 }
 
+/// Asks before something is sent: like `confirm`, with a body built by
+/// `body` (a list of what goes where) and a button whose words are made
+/// for the case ("Post to 3 channels now").
+pub(super) fn confirm_with(
+    title: impl Into<SharedString>,
+    body: impl Fn(&App) -> AnyElement + 'static,
+    ok_text: impl Into<SharedString>,
+    on_ok: impl Fn(&mut Window, &mut App) + 'static,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let on_ok = Rc::new(on_ok);
+    let body = Rc::new(body);
+    let (title, ok_text) = (title.into(), ok_text.into());
+    window.open_alert_dialog(cx, move |alert, _, cx| {
+        let on_ok = on_ok.clone();
+        alert
+            .confirm()
+            .width(px(ui::CONFIRM_WIDTH))
+            .title(title.clone())
+            .description(body(cx))
+            .ok_text(ok_text.clone())
+            .on_ok(move |_, window, cx| {
+                on_ok(window, cx);
+                true
+            })
+    });
+}
+
+/// A small form in a dialog (the schedule form): `content` and its own
+/// buttons. Escape closes it; a click outside does not, so a half-filled
+/// form is not lost by a stray click.
+pub(super) fn open_form(title: impl Into<SharedString>, width: f32, content: AnyView, window: &mut Window, cx: &mut App) {
+    let title = title.into();
+    open(window, cx, move |dialog, _, _| {
+        dialog
+            .title(title.clone())
+            .w(px(width))
+            .margin_top(px(ui::palette_top()))
+            .entrance(DialogEntrance::None)
+            .overlay_closable(false)
+            .keyboard(true)
+            .child(content.clone())
+    });
+}
+
+/// Closes the form `open_form` opened (the newest overlay).
+pub(super) fn close_form(window: &mut Window, cx: &mut App) {
+    close(window, cx);
+}
+
 /// What the palette lists.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum PaletteMode {

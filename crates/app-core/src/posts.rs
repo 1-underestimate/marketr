@@ -45,6 +45,7 @@ pub mod compose;
 pub mod count;
 pub mod links;
 mod review;
+pub mod sent;
 
 pub use review::{REVIEW_DIR, review_markdown};
 

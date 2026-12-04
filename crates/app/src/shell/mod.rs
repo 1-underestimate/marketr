@@ -36,6 +36,8 @@ mod overlays;
 mod post_doc;
 mod post_draft;
 mod posts;
+mod publish;
+mod publish_view;
 mod saving;
 mod section_close;
 mod section_row;
@@ -323,6 +325,8 @@ impl Shell {
         if shell.developer_mode {
             shell.find_tools(cx);
         }
+        // Posting through Postiz: a test run keeps its key in memory.
+        shell.init_publishing(scratch_profile, cx);
         // What was loaded needs no saving.
         shell.mark_saved(cx);
         shell
