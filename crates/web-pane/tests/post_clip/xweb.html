@@ -1,0 +1,60 @@
+<!doctype html>
+<!-- A timeline of X's newer web client (x-web), cut down to what the post
+     buttons read: plain articles with data-engagement-action buttons, in a
+     row (li > div[role="link"]) that carries the post's address in
+     data-href, the text in div[dir="auto"][lang], counts in aria-label (or
+     only shown), pictures in img[src*="/media/"]. Made from the selectors
+     of the owner's X Score extension (content.js and styles.css). Served as
+     https://x.com/home by site-shot.mjs, without the network. -->
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>ホーム / X</title>
+<style>
+  body { margin: 0; font: 15px/1.4 system-ui, sans-serif; background: #000; color: #e7e9ea; }
+  ul { list-style: none; margin: 0 auto; padding: 0; width: 600px; border-left: 1px solid #2f3336; border-right: 1px solid #2f3336; }
+  li > div { cursor: pointer; }
+  article { display: block; padding: 12px 16px; border-bottom: 1px solid #2f3336; }
+  a { color: inherit; text-decoration: none; }
+  .head { display: flex; gap: 4px; }
+  .head .name { font-weight: 700; }
+  .head .muted, time { color: rgb(113, 118, 123); }
+  div[dir="auto"][lang] { white-space: pre-wrap; margin: 4px 0; }
+  div[dir="auto"][lang] a { color: rgb(29, 155, 240); }
+  .hide { display: none; }
+  img { width: 160px; height: 90px; background: #333; border-radius: 8px; }
+  [role="group"] { display: flex; justify-content: space-between; align-items: center; max-width: 520px;
+    margin-top: 8px; color: rgb(113, 118, 123); }
+  [role="group"] button { display: flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none;
+    color: inherit; font: inherit; font-size: 13px; }
+  svg { width: 18.75px; height: 18.75px; fill: currentColor; }
+</style>
+<script>
+  window.__opened = 0;
+  // The row opens the post on a click, unless the click is on an element
+  // marked data-navigation-stop.
+  document.addEventListener('click', (event) => {
+    const row = event.target.closest && event.target.closest('[data-href]');
+    if (row && !event.target.closest('[data-navigation-stop]')) window.__opened += 1;
+  });
+</script>
+</head>
+<body>
+<ul id="timeline">
+  <li><div role="link" data-href="/dave/status/2000000000000000001"><article>
+    <div class="head"><a href="/dave" class="name"><span>Dave Writer</span></a> <a href="/dave"><span class="muted">@dave</span></a>
+      <span class="muted">·</span> <time datetime="2026-12-01T10:00:00.000Z">12月1日</time></div>
+    <div dir="auto" lang="ja">日本語の投稿です。
+二行目 <a href="https://t.co/zzz9"><span class="hide" aria-hidden="true">https://</span>example.jp/path</a>。</div>
+    <div><img alt="画像" src="https://pbs.twimg.com/media/CCC?format=jpg&amp;name=small"></div>
+    <div role="group">
+      <div data-engagement-action="reply" aria-label="5 件の返信。返信する"><button type="button"><svg viewBox="0 0 24 24"><path d="M2 4h20v14H8l-6 4z"/></svg><span dir="ltr">5</span></button></div>
+      <div data-engagement-action="retweet"><button type="button" aria-label="リポスト"><svg viewBox="0 0 24 24"><path d="M4 4h16v4H4zM4 16h16v4H4z"/></svg><span dir="ltr">2</span></button></div>
+      <div data-engagement-action="like" aria-label="44643 件のいいね。いいねする"><button type="button"><svg viewBox="0 0 24 24"><path d="M12 21 3 12a5 5 0 0 1 9-6 5 5 0 0 1 9 6z"/></svg><span dir="ltr">4.4万</span></button></div>
+      <div data-engagement-action="bookmark"><button type="button" aria-label="ブックマーク"><svg viewBox="0 0 24 24"><path d="M6 3h12v18l-6-4-6 4z"/></svg></button></div>
+      <div data-engagement-action="generic"><button type="button" aria-label="表示"><svg viewBox="0 0 24 24"><path d="M4 20V10h3v10zM10 20V4h3v16zM16 20v-7h3v7z"/></svg><span dir="ltr">1.2万</span></button></div>
+    </div>
+  </article></div></li>
+</ul>
+</body>
+</html>

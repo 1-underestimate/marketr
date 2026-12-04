@@ -21,6 +21,8 @@
 //!   [`clean_url`] and [`quote_markdown`] keep sign-ins and page markup out.
 //! - [`Extract`]: a page's text, links, tables or picked items as a clip
 //!   note with `extract:`, saved with [`Workspace::save_extract`].
+//! - [`PostClip`]: one post of a timeline as a clip note with `author:` and
+//!   `posted:`, saved with [`Workspace::save_post_clip`] (once per post).
 //! - [`boards`]: the whiteboard of a folder as data (items, hit tests, undo)
 //!   and its JSON file.
 //! - [`walk_files`]: a capped walk of a folder for the files a caller picks
@@ -48,6 +50,11 @@ mod watch;
 mod workspace;
 
 pub use clips::{CLIPS_DIR, Clip, clean_url, markdown_link, quote_markdown};
+// A post clipped from its own Clip button on a social site's timeline.
+pub use clips::{
+    MAX_POST_PAGE_BYTES, MAX_POST_TEXT_CHARS, PostAuthor, PostClip, PostClipError, PostCounts,
+    QuotedPost, SavedPost, x_post,
+};
 pub use error::{FsError, NameError, Result};
 pub use extract::{
     Extract, ExtractError, ExtractKind, MAX_EXTRACT_BYTES, MAX_EXTRACT_RESULT_BYTES,

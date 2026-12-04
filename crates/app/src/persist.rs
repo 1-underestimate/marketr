@@ -70,6 +70,8 @@ pub struct SavedState {
     pub developer_mode: bool,
     /// Whether a post asks first before it goes out by hand without a yes.
     pub posts_need_approval: bool,
+    /// Whether every post on X gets a Clip button inside the page.
+    pub post_clip_buttons: bool,
     /// The orange theme that shows: `"dark"` or `"light"`.
     pub theme: ThemeMode,
     /// The language the reader chose for the guide: `"en"`, `"ja"`, or
@@ -220,6 +222,9 @@ pub struct Layout {
     /// Whether a post asks first before it goes out by hand without a
     /// yes; off unless the file says on.
     pub posts_need_approval: bool,
+    /// Whether every post on X gets a Clip button inside the page; on
+    /// unless the file says off.
+    pub post_clip_buttons: bool,
     /// The orange theme that shows; dark unless the file says light.
     pub theme: ThemeMode,
     /// The guide's language as the reader chose it; `None` (the system's)
@@ -254,6 +259,7 @@ impl Default for Layout {
             sections_fill: ui::SECTION_TABS_FILL,
             developer_mode: false,
             posts_need_approval: false,
+            post_clip_buttons: true,
             theme: ThemeMode::Dark,
             guide_language: None,
             file_tree_visible: true,
@@ -283,6 +289,7 @@ impl Layout {
             sections_fill: self.sections_fill,
             developer_mode: self.developer_mode,
             posts_need_approval: self.posts_need_approval,
+            post_clip_buttons: self.post_clip_buttons,
             theme: self.theme,
             guide_language: self.guide_language,
             file_tree_visible: self.file_tree_visible,
@@ -313,6 +320,8 @@ pub struct LayoutView<'a> {
     pub developer_mode: bool,
     /// Whether a post asks first before it goes out without a yes.
     pub posts_need_approval: bool,
+    /// Whether every post on X gets a Clip button inside the page.
+    pub post_clip_buttons: bool,
     pub theme: ThemeMode,
     /// The guide's language as the reader chose it.
     pub guide_language: Option<Lang>,
@@ -357,6 +366,7 @@ pub fn capture(view: &LayoutView) -> SavedState {
         sections_fill: view.sections_fill,
         developer_mode: view.developer_mode,
         posts_need_approval: view.posts_need_approval,
+        post_clip_buttons: view.post_clip_buttons,
         theme: view.theme,
         guide_language: view.guide_language,
         file_tree: SavedFileTree {
@@ -474,6 +484,7 @@ pub fn parse(text: &str) -> Restored {
     layout.sections_fill = bool_at(root, "sections_fill", ui::SECTION_TABS_FILL, &mut issues);
     layout.developer_mode = bool_at(root, "developer_mode", false, &mut issues);
     layout.posts_need_approval = bool_at(root, "posts_need_approval", false, &mut issues);
+    layout.post_clip_buttons = bool_at(root, "post_clip_buttons", true, &mut issues);
     // Missing is dark; a name this version does not know is dark too.
     if let Some(value) = root.get("theme") {
         match value.as_str().and_then(ui::theme_mode_named) {
@@ -1385,6 +1396,30 @@ mod tests {
             let restored = parse(&format!("{{\"version\":1,\"posts_need_approval\":{bad}}}"));
             assert!(!restored.layout.posts_need_approval, "{bad}");
             assert_eq!(restored.issues, vec![Issue::BadPart("posts_need_approval")], "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_clip_buttons_on_posts_load_back_on_by_default() {
+        // Missing (a file from before the setting): on, quietly.
+        let missing = parse("{\"version\":1}");
+        assert!(missing.layout.post_clip_buttons);
+        assert_eq!(missing.issues, vec![]);
+        assert!(Layout::default().post_clip_buttons);
+        // Off is written and read back.
+        let mut layout = Layout::default();
+        layout.post_clip_buttons = false;
+        let text = to_json(&layout.capture());
+        let value: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(value["post_clip_buttons"], false);
+        let restored = parse(&text);
+        assert!(!restored.layout.post_clip_buttons);
+        assert_eq!(restored.issues, vec![]);
+        // Not a yes or no: on, and reported.
+        for bad in ["\"no\"", "0", "null", "[]", "{}"] {
+            let restored = parse(&format!("{{\"version\":1,\"post_clip_buttons\":{bad}}}"));
+            assert!(restored.layout.post_clip_buttons, "{bad}");
+            assert_eq!(restored.issues, vec![Issue::BadPart("post_clip_buttons")], "{bad}");
         }
     }
 

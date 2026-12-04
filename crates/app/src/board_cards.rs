@@ -144,6 +144,20 @@ mod tests {
     }
 
     #[test]
+    fn a_clipped_post_shows_its_site_and_its_text() {
+        // A post's note has two more keys and more below its quote; the
+        // card reads it as any clip.
+        let json = r#"{"site":"x","n":1,"url":"https://x.com/alice/status/42","name":"Alice",
+            "text":"Line one\nline two","images":["https://pbs.twimg.com/media/A"],"counts":{"likes":3}}"#;
+        let at = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_795_936_320);
+        let note = app_core::PostClip::from_page(json, at, 540).unwrap().to_markdown();
+        let end = note.find("---\n\n").unwrap() + 4;
+        let face = face("clips/2026-11-29 Alice (@alice) Line one.md", Some(("Alice (@alice): Line one", &note, Some(0..end))));
+        assert_eq!(face.site.as_deref(), Some("x.com"));
+        assert_eq!(face.lines, ["Line one", "line two", "Pictures:", "Picture 1"]);
+    }
+
+    #[test]
     fn a_missing_or_untitled_note_shows_its_file_name() {
         let missing = face("clips/2026-12-02 Gone.md", None);
         assert_eq!((missing.title.as_str(), missing.missing), ("2026-12-02 Gone", true));

@@ -106,6 +106,49 @@ extract: links
 - クリップの引用と同じく、ページの文字は文字として書き込みます（`[`、`<`、`#`、`|` などの前に `\`）。アドレスは全部掃除します。
 - Markdown は 1MB まで。それより長いときはブロックの切れ目で切り、最後の行が `[The extract was cut here.]` になります。
 
+**X から取った投稿。** X では、投稿 1 つ 1 つの操作の列（返信、リポスト、いいね…）の最後に Clip ボタンが付きます。Browser でも SNS の列でも同じです。1 回押すと、その投稿が、キーが 2 つ多いクリップとして保存されます: `author`（名前とハンドル）と `posted`（投稿された時刻。現地の時刻で。ページにあればそれ、無ければ投稿の番号が持つ時刻。2010 年 11 月より前の投稿には無いことがあります）。
+
+```markdown
+---
+type: clip
+url: "https://x.com/alice/status/1795936320123456789"
+title: "Alice Example (@alice): 投稿の 1 行目"
+clipped: 2026-11-29T16:12:00+09:00
+author: "Alice Example (@alice)"
+posted: 2026-11-29T15:00:30+09:00
+---
+
+# Alice Example (@alice): 投稿の 1 行目
+
+> 投稿の 1 行目
+> 2 行目 https://example.com/real
+> [The timeline showed only this much of the post.]
+
+Reposted by Bob (@bob).
+
+Quoting:
+
+> > Carol (@carol)
+> > 引用された投稿の文
+> > [The quoted post](https://x.com/carol/status/42)
+
+Pictures:
+
+- [Picture 1](https://pbs.twimg.com/media/AAA?format=jpg&name=small)
+
+The post has a video. The video itself was not saved.
+
+Counts when clipped: 12 replies, 1 repost, 3,456 likes, 1,234,567 views.
+
+[Alice Example (@alice): 投稿の 1 行目](https://x.com/alice/status/1795936320123456789)
+```
+
+- `url` は投稿そのもののアドレスで、いつも `https://x.com/<ハンドル>/status/<番号>` の形で書きます。タイトルは、書いた人と本文の書き出しです。
+- 引用は、ページに出ていたとおりの投稿の本文です（改行もそのまま）。短縮リンク（`t.co`）は、それが指すアドレスで書き、ほかのアドレスと同じく掃除します。タイムラインが投稿の一部だけを出していたとき（「さらに表示」）は、引用の最後の行が `[The timeline showed only this much of the post.]` になります。
+- そのあとに、投稿にあるときだけ: タイムラインに流した人（リポスト）、引用している投稿（引用の中の引用と、そのリンク）、画像のアドレス（画像そのものはダウンロードしません）、動画があるかどうか（これもダウンロードしません）、ページに出ていた数（押したときの数）。
+- 1 つの投稿は 1 回だけ保存します。もう `clips/` にある投稿の Clip を押しても何も書かず、ステータスバーがそのファイルを示します。投稿の番号で探すので、twitter.com から取ったときや、数が変わっていても同じです。
+- ボタンを消すには、Settings の **Clip button on posts** を切ります。そのあとに開いたページには出ません。
+
 ### 投稿
 
 投稿も Markdown のファイルで、frontmatter に `type: post` が付いています。

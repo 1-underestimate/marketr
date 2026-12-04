@@ -688,6 +688,7 @@ mod tests {
             sections_fill: layout.sections_fill,
             developer_mode: layout.developer_mode,
             posts_need_approval: layout.posts_need_approval,
+            post_clip_buttons: layout.post_clip_buttons,
             theme: layout.theme,
             guide_language: layout.guide_language,
             file_tree_visible: layout.file_tree_visible,

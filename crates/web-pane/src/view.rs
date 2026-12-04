@@ -33,6 +33,7 @@ use crate::overlay::OverlayKind;
 use crate::policy::{
     self, DownloadDecision, DownloadRequest, NewWindowAction, PageSecurity, PermissionRequest, Refusal, Security,
 };
+use crate::post_clip::{self, FloodGate, PostPress, PressOutcome};
 use crate::profile::Profile;
 use crate::registry::{self, ProfileHold};
 use crate::settings::{BrowserSettings, DownloadBehavior};
@@ -127,6 +128,11 @@ pub struct BrowserOptions {
     /// folder; without one the view starts empty. Usually paired with
     /// `show_toolbar: false`.
     pub local: Option<LocalFolder>,
+    /// Put a Clip button on every post of a post site (X) the view shows
+    /// ([`crate::post_clip`]); a press arrives as
+    /// [`BrowserEvent::PostPressed`]. Off by default; never in a locked
+    /// view.
+    pub post_clip: bool,
 }
 
 impl BrowserOptions {
@@ -144,6 +150,7 @@ impl BrowserOptions {
             page_background: (255, 255, 255),
             show_toolbar: true,
             local: None,
+            post_clip: false,
         }
     }
 }
@@ -196,6 +203,13 @@ pub enum BrowserEvent {
     ExtractFailed { kind: ExtractKind, reason: String },
     /// Picking similar items ended without a pick (Escape, or Cancel pick).
     PickCancelled,
+    /// The user pressed the Clip button of a post on the page. The host
+    /// reads the post (untrusted data), saves it, and answers with
+    /// [`BrowserView::answer_post`].
+    PostPressed(PostPress),
+    /// A press of a post's Clip button was not taken; `reason` is a
+    /// sentence. The button was told.
+    PostPressRefused(String),
     /// A reserved shortcut arrived from the page and was dispatched.
     ReservedShortcut(String),
     FocusChanged(bool),
@@ -252,6 +266,8 @@ pub struct BrowserView {
     extract_seq: u64,
     /// The last navigation failed: the page shown is an error page.
     load_failed: bool,
+    /// Presses of the posts' Clip buttons taken lately.
+    post_presses: FloodGate,
     data_folder: Option<String>,
     asked_downloads: HashMap<u64, DownloadRequest>,
     focus: FocusHandle,
@@ -345,6 +361,7 @@ impl BrowserView {
             extracting: None,
             extract_seq: 0,
             load_failed: false,
+            post_presses: FloodGate::default(),
             data_folder: None,
             asked_downloads: HashMap::new(),
             focus,
@@ -640,6 +657,26 @@ impl BrowserView {
         cx.notify();
     }
 
+    /// Whether the posts of a post site get their Clip buttons.
+    pub fn post_clip(&self) -> bool {
+        self.options.post_clip
+    }
+
+    /// Turn the posts' Clip buttons on or off. Pages opened (or reloaded)
+    /// from now on follow; the page that shows keeps its buttons, and a
+    /// press of one while off is answered as off.
+    pub fn set_post_clip(&mut self, on: bool) {
+        let on = on && self.options.local.is_none();
+        self.options.post_clip = on;
+        self.with_native(|n| n.set_post_clip(on));
+    }
+
+    /// Tell the button of `press` what came of it: `Clipped`, or back to
+    /// Clip. A page that has gone since is not told.
+    pub fn answer_post(&self, press: &PostPress, outcome: PressOutcome) {
+        self.with_native(|n| n.answer_post(press.context, press.press, outcome));
+    }
+
     /// Whether the user is picking similar items on the page now.
     pub fn is_picking(&self) -> bool {
         self.extracting.as_ref().is_some_and(|p| p.kind == ExtractKind::List)
@@ -872,6 +909,8 @@ impl BrowserView {
         native.set_zoom(zoom);
         self.zoom = zoom;
         self.data_folder = native.user_data_folder();
+        // Before the first page, so it gets its buttons.
+        native.set_post_clip(self.options.post_clip && self.options.local.is_none());
         if let Some(url) = &start
             && let Err(e) = native.load(url)
         {
@@ -1136,6 +1175,7 @@ impl BrowserView {
                     Err(reason) => cx.emit(BrowserEvent::ExtractFailed { kind, reason }),
                 }
             }
+            NativeEvent::PostPress(params) => self.on_post_press(&params, cx),
             NativeEvent::ProcessFailed(kind) => {
                 self.loading = false;
                 self.show_notice("The page stopped working. Reload to try again.".into(), cx);
@@ -1158,6 +1198,38 @@ impl BrowserView {
             self.with_native(|n| n.set_zoom(wanted));
         }
         self.zoom = wanted;
+    }
+
+    /// A call of the post script's binding. It is taken as a press only
+    /// when it is one (the binding's name, a press number, within the size
+    /// limit), the buttons are on, the page shown is on a post site, and
+    /// presses do not come faster than a person makes them. A press that is
+    /// not taken is answered, so its button does not wait.
+    fn on_post_press(&mut self, params: &str, cx: &mut Context<Self>) {
+        let (context, press, json) = match post_clip::read_binding_call(params) {
+            Ok(call) => call,
+            Err(refusal) => {
+                log::warn!("a post's Clip button sent something that is not a press ({refusal:?})");
+                return;
+            }
+        };
+        if !self.options.post_clip {
+            self.with_native(|n| n.answer_post(context, press, PressOutcome::Off));
+            return;
+        }
+        let refusal = if !post_clip::is_post_site(&self.url) {
+            "the page is not a post site's"
+        } else {
+            let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+            if self.post_presses.allow(now) {
+                let page_url = self.url.clone();
+                cx.emit(BrowserEvent::PostPressed(PostPress { context, press, json, page_url, pressed_at_ms: now }));
+                return;
+            }
+            "more presses came at once than a person makes; wait a moment"
+        };
+        self.with_native(|n| n.answer_post(context, press, PressOutcome::Failed));
+        cx.emit(BrowserEvent::PostPressRefused(format!("The post was not clipped: {refusal}.")));
     }
 
     /// The zoom WebView2 reports for the page (None before creation).

@@ -14,7 +14,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use app_core::{CLIPS_DIR, Clip, EntryKind, FsError, RelPath, Workspace};
+use app_core::{CLIPS_DIR, Clip, EntryKind, FsError, PostClip, RelPath, SavedPost, Workspace};
 
 use crate::clip_list::{self, ClipRow};
 use crate::tree_model;
@@ -94,6 +94,43 @@ pub fn save_into(root: &Path, clip: &Clip) -> Result<String, String> {
         .save_clip(clip)
         .map_err(|error| tree_model::error_text(&error))?;
     Ok(saved.as_str().to_string())
+}
+
+/// What a press of a post's Clip button became: a new note, or the note
+/// that already clips the post (nothing was written). Paths with forward
+/// slashes (`clips/...`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PostSaved {
+    New(String),
+    Already(String),
+}
+
+/// The post a page's Clip button sent (JSON, untrusted), read as the note
+/// it becomes, or a sentence saying why it is not one. `pressed_at_ms` and
+/// `offset_minutes` are as for `from_browser`.
+pub fn post_from_page(json: &str, pressed_at_ms: u64, offset_minutes: i32) -> Result<PostClip, String> {
+    let at = UNIX_EPOCH + Duration::from_millis(pressed_at_ms);
+    PostClip::from_page(json, at, offset_minutes).map_err(|error| error.to_string())
+}
+
+/// Saves `post` in the folder at `root`, unless a note there already clips
+/// the same post; or a sentence saying why it could not.
+pub fn save_post_into(root: &Path, post: &PostClip) -> Result<PostSaved, String> {
+    let folder = Workspace::open(root).map_err(|error| tree_model::error_text(&error))?;
+    match folder.save_post_clip(post).map_err(|error| tree_model::error_text(&error))? {
+        SavedPost::New(path) => Ok(PostSaved::New(path.as_str().to_string())),
+        SavedPost::Already(path) => Ok(PostSaved::Already(path.as_str().to_string())),
+    }
+}
+
+/// What the status bar and the log say about a post's clip: `Clipped
+/// @alice's post to clips/....md.`, or that it was in the clips already
+/// and where.
+pub fn post_message(handle: &str, saved: &PostSaved) -> String {
+    match saved {
+        PostSaved::New(path) => format!("Clipped {handle}'s post to {path}."),
+        PostSaved::Already(path) => format!("{handle}'s post is already in the clips: {path}."),
+    }
 }
 
 /// One file of `clips/` as last read: its size and time then, and the row
@@ -314,6 +351,43 @@ mod tests {
         assert!(scan_clips(dir.path(), &ClipScan::default()).unwrap().rows().is_empty());
         // A folder that is gone.
         assert!(scan_clips(&dir.path().join("missing"), &ClipScan::default()).is_err());
+    }
+
+    /// What a page's Clip button on a post sends, at its smallest.
+    const PRESS: &str = r#"{"v":1,"site":"x","n":1,"url":"https://x.com/alice/status/42","name":"Alice","text":"Hello\nthere","counts":{"likes":3}}"#;
+
+    #[test]
+    fn a_post_is_clipped_once_and_said_so() {
+        let dir = tempfile::tempdir().unwrap();
+        let post = post_from_page(PRESS, MS, 540).unwrap();
+        assert_eq!(post.handle_label(), "@alice");
+        let saved = save_post_into(dir.path(), &post).unwrap();
+        let path = "clips/2026-11-29 Alice (@alice) Hello.md";
+        assert_eq!(saved, PostSaved::New(path.to_string()));
+        assert_eq!(post_message("@alice", &saved), format!("Clipped @alice's post to {path}."));
+        // The note is a clip the Clips view lists, with the text as its quote.
+        let scan = scan_clips(dir.path(), &ClipScan::default()).unwrap();
+        let rows = scan.rows();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].title, "Alice (@alice): Hello");
+        assert_eq!(rows[0].host, "x.com");
+        assert_eq!(rows[0].excerpt, "Hello there");
+        // Pressed again: no second file, and the message names the first.
+        let again = save_post_into(dir.path(), &post_from_page(PRESS, MS + 5_000, 540).unwrap()).unwrap();
+        assert_eq!(again, PostSaved::Already(path.to_string()));
+        assert_eq!(post_message("@alice", &again), format!("@alice's post is already in the clips: {path}."));
+        assert_eq!(fs::read_dir(dir.path().join("clips")).unwrap().count(), 1);
+        // What is not a post's address is not saved, and says why.
+        let reason = post_from_page(&PRESS.replace("x.com/alice/status/42", "example.com/x"), MS, 0).unwrap_err();
+        assert_eq!(reason, "The page did not give the address of a post.");
+        // A folder that is gone says why.
+        assert!(save_post_into(&dir.path().join("missing"), &post).is_err());
+    }
+
+    #[test]
+    fn the_page_and_the_note_agree_on_the_largest_press() {
+        // web-pane takes no press larger than app-core reads.
+        assert_eq!(web_pane::post_clip::MAX_PRESS_BYTES, app_core::MAX_POST_PAGE_BYTES);
     }
 
     #[test]

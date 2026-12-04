@@ -159,6 +159,7 @@ impl Shell {
             sections_fill: self.sections_fill,
             developer_mode: self.developer_mode,
             posts_need_approval: self.posts.need_approval,
+            post_clip_buttons: self.post_clip_buttons,
             theme: self.theme,
             guide_language: self.guide_language,
             file_tree_visible: self.file_tree_visible,
