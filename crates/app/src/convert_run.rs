@@ -72,13 +72,26 @@ impl Tools {
     }
 }
 
-/// Looks ffmpeg and ffprobe up the way Developer tools are, then asks ffmpeg
-/// for its encoders and test-encodes on each GPU it lists. Blocks for up to
-/// a few seconds: call it off the UI thread.
+/// `program` on this process's `PATH`, the way Developer tools are looked
+/// up, but only as an `.exe` on Windows: a `.bat` or `.cmd` of that name
+/// would run through cmd.exe, a shell. Nothing is started.
+fn find_program(program: &str) -> Option<PathBuf> {
+    find_program_in(program, &std::env::var_os("PATH").unwrap_or_default())
+}
+
+/// `find_program` in the folders of `path` (a `PATH` value).
+fn find_program_in(program: &str, path: &std::ffi::OsStr) -> Option<PathBuf> {
+    let extension = if cfg!(windows) { ".exe" } else { "" };
+    developer::find_in(program, path, &[extension.to_string()])
+}
+
+/// Looks ffmpeg and ffprobe up on the `PATH`, then asks ffmpeg for its
+/// encoders and test-encodes on each GPU it lists. Blocks for up to a few
+/// seconds: call it off the UI thread.
 pub fn find_tools() -> Tools {
     let mut tools = Tools {
-        ffmpeg: developer::find_program("ffmpeg"),
-        ffprobe: developer::find_program("ffprobe"),
+        ffmpeg: find_program("ffmpeg"),
+        ffprobe: find_program("ffprobe"),
         ..Tools::default()
     };
     if let Some(ffmpeg) = tools.ffmpeg.clone() {
@@ -718,6 +731,23 @@ mod tests {
         control.stop();
         assert!(control.is_cancelled());
         assert!(!scratch.exists());
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn ffmpeg_is_only_ever_an_exe() {
+        // A batch file of the name, earlier on the PATH, would run through
+        // cmd.exe: it is passed over for the program itself.
+        let dir = tempfile::tempdir().unwrap();
+        let (first, second) = (dir.path().join("a"), dir.path().join("b"));
+        fs::create_dir_all(&first).unwrap();
+        fs::create_dir_all(&second).unwrap();
+        fs::write(first.join("ffmpeg.cmd"), b"@echo off").unwrap();
+        fs::write(first.join("ffmpeg.bat"), b"@echo off").unwrap();
+        let path = std::env::join_paths([&first, &second]).unwrap();
+        assert_eq!(find_program_in("ffmpeg", &path), None);
+        fs::write(second.join("ffmpeg.exe"), b"").unwrap();
+        assert_eq!(find_program_in("ffmpeg", &path), Some(second.join("ffmpeg.exe")));
     }
 
     #[test]
