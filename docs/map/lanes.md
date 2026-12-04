@@ -27,6 +27,17 @@
 
 作業者は commit しない。終わった枝の成果は、複製の中に未コミットで残っている。**取り込む前に、まず枝に保存して push する**（`git -C .worktrees/<名前> add -A && git -C .worktrees/<名前> commit` → `git push origin lane/<名前>`）。これで、複製が消えても成果は残る。
 
+### いま出している枝（2026-12-04 午後。持ち主が Social を触って出した指摘から）
+
+| 枝 | 中身 | 指示書 | 状態 |
+|---|---|---|---|
+| `social-deck` | SNS の列の上の 2 行（タブの帯と列ごとの見出し）を 1 行にまとめる。タブが列の見出しになる。見えていない列は端のチップ | `briefs/social-deck.md` | 作業中 |
+| `guide` | ガイド（`docs/guide/`）をアプリの中で読む。左バーのいちばん下から開く。Postiz の使い方のページを書く | `briefs/guide.md` | 作業中 |
+| `post-clip` | ページの中の投稿ごとに Clip ボタン（まず X）。開かずに 1 回で取る | `briefs/post-clip.md` | 次に出す（`social-deck` のあと。同じ画面を触る） |
+| `extensions` | ユーザー自身の拡張機能のフォルダを読み込む（Developer mode の中）。最初の 1 つは持ち主の X Score | `briefs/extensions.md` | 次に出す（`post-clip` と同じく `crates/web-pane` を触る） |
+
+同時に走らせるのは 2 本まで（16 GB の機械で、持ち主が使っている。SNS のページは重い）。取り込みの順は `social-deck` → `guide` → `post-clip` → `extensions`。ぶつかりそうな所: `shell/browser.rs`（`social-deck` は列の見出し、`post-clip` はクリップの受け口）、`shell/settings.rs`（`guide`、`post-clip`、`extensions` がそれぞれ 1 か所足す）、`crates/web-pane/src/native.rs`（`post-clip` と `extensions`）、`panes.rs` と `views.rs`（`guide` がビューを 1 つ足す）。
+
 ## 2. 取り込みの順番
 
 1 度に 1 本。前の枝を取り込んで本線のテストが通ってから、次へ。
