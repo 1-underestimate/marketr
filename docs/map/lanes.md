@@ -4,7 +4,7 @@
 
 ## 1. いまの枝（2026-12-04 13:00 時点）
 
-本線は v0.3.52-beta（v0.3.52 で `social-deck` を取り込んだ。v0.3.51 は指示書だけ。v0.3.50 で `convert` を、v0.3.49 で `publish` を、v0.3.48 で `post-flow` を取り込んだ。v0.3.47 は `extract` の画面の確かめの記録だけ）。作業用の複製は `.worktrees/<名前>/`、ブランチは `lane/<名前>`、指示書は `briefs/<名前>.md`。
+本線は v0.3.54-beta（v0.3.54 で `guide` を取り込んだ。v0.3.53 は指示書だけ（`arrange`）。v0.3.52 で `social-deck` を取り込んだ。v0.3.51 は指示書だけ。v0.3.50 で `convert` を、v0.3.49 で `publish` を、v0.3.48 で `post-flow` を取り込んだ。v0.3.47 は `extract` の画面の確かめの記録だけ）。作業用の複製は `.worktrees/<名前>/`、ブランチは `lane/<名前>`、指示書は `briefs/<名前>.md`。
 
 **取り込みを待っている枝は無い**（`extract` は v0.3.46-beta、`post-flow` は v0.3.48-beta、`publish` は v0.3.49-beta、`convert` は v0.3.50-beta で取り込んだ）。次は 3 節の波。作業役の報告は [`reports/`](reports/) に写してある（複製の `.lane/report.md` と同じもの）。
 
@@ -32,8 +32,8 @@
 | 枝 | 中身 | 指示書 | 状態 |
 |---|---|---|---|
 | `social-deck` | SNS の列の上の 2 行（タブの帯と列ごとの見出し）を 1 行にまとめる。タブが列の見出しになる。見えていない列は端のチップ | `briefs/social-deck.md` | 取り込み済み（2026-12-04、v0.3.52-beta。別の複製 `integrate-social-deck`（ブランチ `lane/integrate-social-deck`）でマージ。ぶつかった所は無し。直したのは: 古いレイアウトを起動しただけで書き直さない（行の始まりは、自分の始まりを持つペインだけ保存）、チップの名前がポインタで伸びなかった（GPUI の group_hover で幅を変えるには id が要る）、チップを灰色に（ポインタでサイトの色）、`tiles.rs` の使われなくなった SNS の分岐。記録は `memory/decisions.md`、報告は `reports/social-deck.md`。ブランチ `lane/social-deck` は残す） |
-| `guide` | ガイド（`docs/guide/`）をアプリの中で読む。左バーのいちばん下から開く。Postiz の使い方のページを書く | `briefs/guide.md` | 作業中 |
-| `post-clip` | ページの中の投稿ごとに Clip ボタン（まず X）。開かずに 1 回で取る | `briefs/post-clip.md` | 次に出す（`social-deck` は取り込み済み。v0.3.52 から切る。列の見出しの Clip ボタンは無くなり、列の Clip は `⋯` のメニューと `Ctrl+D`（選んでいる列）。`shell/browser.rs` の旧 `social_columns` などは `shell/social_deck.rs` に移った） |
+| `guide` | ガイド（`docs/guide/`）をアプリの中で読む。左バーのいちばん下から開く。Postiz の使い方のページを書く | `briefs/guide.md` | 取り込み済み（2026-12-04、v0.3.54-beta。v0.3.51 から切った枝。別の複製 `integrate-guide`（ブランチ `lane/integrate-guide`）でマージ。ぶつかったのは `commands.rs`（テスト）と `ui.rs`（定数のかたまり）で、どちらも両方を残した。`social-deck` と同じ一覧・保存の欄に足していたが、ビルドとテストで意味のぶつかりも無かった。直したのは: Postiz の文書に合わせて、アプリの説明のキーの場所を「Settings, Developers」に、自前の Postiz のアドレスを `https://<your domain>/api/public/v1` の形に（Postiz のページも）、HTML の画像と参照の形の画像をガイドのページに書けないテスト。記録は `memory/decisions.md`、報告は `reports/guide.md`。ブランチ `lane/guide` は残す） |
+| `post-clip` | ページの中の投稿ごとに Clip ボタン（まず X）。開かずに 1 回で取る | `briefs/post-clip.md` | 次に出す（`guide` は v0.3.54 で入った: `shell/settings.rs` の Posting の先頭に 1 行、`persist.rs` に `guide_language`。`social-deck` は取り込み済み。v0.3.52 から切る。列の見出しの Clip ボタンは無くなり、列の Clip は `⋯` のメニューと `Ctrl+D`（選んでいる列）。`shell/browser.rs` の旧 `social_columns` などは `shell/social_deck.rs` に移った） |
 | `extensions` | ユーザー自身の拡張機能のフォルダを読み込む（Developer mode の中）。最初の 1 つは持ち主の X Score | `briefs/extensions.md` | 次に出す（`post-clip` と同じく `crates/web-pane` を触る） |
 
 | `arrange` | ペインは横並びを先に。並べ方（Columns / Rows / Grid、Turn Split、Even Out）を自分で選べる。持ち主: 「4 分割して 2x2 にすると正方形になって見づらい」 | `briefs/arrange.md` | 作業中（`panes.rs` の分け方を変えてよい、ただ 1 つの枝） |
