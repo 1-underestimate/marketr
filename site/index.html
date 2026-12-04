@@ -19,8 +19,25 @@
 <link rel="stylesheet" href="app.css">
 <link rel="stylesheet" href="journey.css">
 <link rel="stylesheet" href="landing.css">
+<link rel="stylesheet" href="header.css">
 </head>
 <body>
+
+<!-- The bar across the top. It steps away while the page is scrolled down and comes back on the way up (header.js). -->
+<header class="topbar" id="topbar">
+  <a class="tb-brand" href="#landing"><i class="tb-mark"></i><b data-brand="name"></b><span class="tb-ver" id="tbVer"></span></a>
+  <nav class="tb-nav">
+    <a id="tbDocs" data-i18n="nav.docs" target="_blank" rel="noopener"></a>
+    <a id="tbSource" target="_blank" rel="noopener">GitHub</a>
+    <div class="lang" role="group" aria-label="Language">
+      <button type="button" data-lang="ja">JA</button>
+      <button type="button" data-lang="en">EN</button>
+    </div>
+    <button type="button" class="tb-icon" id="tbTheme"></button>
+    <button type="button" class="tb-install" id="tbInstall" aria-haspopup="dialog" aria-expanded="false" data-i18n="nav.install"></button>
+  </nav>
+  <div class="install" id="install" role="dialog" aria-labelledby="inTitle" hidden></div>
+</header>
 
 <!-- The landing: photographs of the app as it runs (assets/shots/, taken by
      tools/shots.ps1). One card stays put while the scroll works on it: it
@@ -103,10 +120,12 @@
     <p class="margin-line problem" id="problem" data-i18n="problem"></p>
     <p class="margin-line closing" id="closing" data-i18n="closing"></p>
     <div class="scroll-cue" id="cue" aria-hidden="true"><span data-i18n="cue"></span><i></i></div>
-    <!-- The way in: a photograph of the app, torn down the middle, with the working copy behind it. -->
-    <div class="rift" id="rift" aria-hidden="true">
-      <div class="rift-side"><div class="rift-half"><i></i></div><svg class="rift-edge"><polyline class="glow" pathLength="1"/><polyline pathLength="1"/></svg></div>
-      <div class="rift-side"><div class="rift-half"><i></i></div><svg class="rift-edge"><polyline class="glow" pathLength="1"/><polyline pathLength="1"/></svg></div>
+    <!-- The way in: a photograph of the app lies where the working copy lies. A band of particles
+         crosses it from the left and leaves the copy behind it (journey.js: drawEntry). -->
+    <div class="entry" id="entry" aria-hidden="true">
+      <div class="entry-ground" id="entryGround"></div>
+      <img class="entry-photo" id="entryPhoto" alt="">
+      <canvas class="entry-fx" id="entryFx"></canvas>
     </div>
   </div>
 </main>
@@ -132,9 +151,11 @@
 <script src="brand.js"></script>
 <script src="i18n.js"></script>
 <script src="shots.js"></script>
+<script src="copy-sample.js" onerror="this.remove()"></script>
 <script src="core.js"></script>
 <script src="icons.js"></script>
 <script src="points.js"></script>
+<script src="header.js"></script>
 <script src="landing.js"></script>
 <script src="app.js"></script>
 <script src="journey.js"></script>

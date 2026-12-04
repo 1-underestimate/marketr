@@ -460,8 +460,13 @@ SNS の列の上の 2 段（全部の列を並べたタブの帯と、列ごと�
 - 結果: `cargo test -p app-core` 204 passed（結合テストも全部 ok）、`cargo test -p app` 476 passed、0 failed、3 ignored、`cargo check -p app` 警告 0。
 - 画面で確かめたこと（`target/ui-check/integrate-guide/app/app.exe` を `post.ps1` で。同時に 1 つ、自前の TEMP。画像は `target/ui-check/integrate-guide/shots/`）: フォルダ無しで空のタブに F1、全 5 ページ × 2 言語を開いて最後までスクロール（落ちない）、Postiz のページの「Usage」のリンク → 使い方の見出しで開き、`Back` で Postiz のページの元の位置、見出しへのリンク、「日本語」のリンク、「Postiz's documentation」を押すと Browser が横に開き docs.postiz.com を表示（押す前は何も読み込まない）、Help メニュー（Guide と F1 が先頭）、明るいテーマ、ナビゲーションに名前を出してビューのボタンを消した形（Guide が下に残る）、約 315×226 のペインの選ぶボタンとそのメニュー、言語の保存（state file に `"guide_language": "ja"`）と次の起動で日本語、Settings → Posting の新しい説明と「How to connect Postiz」（設定が閉じて、その Guide のペインが Postiz のページへ）、ffmpeg の無い PATH での Convert / Compress の「Guide」（横に開いて Convert / Compress の見出し）、列 0 の SNS のペインの行（ページは読み込まない）。
 - 誰も確かめていないこと: 本物の Postiz（クラウドも自前も。`http://localhost:4007/api/public/v1` が答えるかも）、日本語の Windows で最初から日本語で開くこと、キーボードだけで一覧の行を選ぶこと（行はフォーカスを持たない）、Guide のペインを別のセクションへ動かしたときの履歴（最初に戻る。作業役の報告どおり）。
+- ウェブサイトを、持ち主が見たあとの指示で直した（2026-12-04、v0.3.55-beta）。
+  - 持ち主の言葉: 「particle morph のセクションはいったんいい、中止」「真ん中から割れるやつも、雰囲気に合ってなかった」「そのあとの 3D のセクションに、たぶんやったほうがいいのは particle morph で次のに移るみたいの」「3D のところのやつが後ろ派手すぎ、もっと細かい grid で」「まともなアプリみたいに上の header も付けて、install みたいな感じで」。
+  - したこと: 写真を次の写真に替える場面をやめた（カードは 1 枚の写真のまま、割れて部品になる）。裂け目を消し、ウォークスルーへは粒子の帯で入るようにした（写真が、押せる写しに替わる。司令塔の解釈: 「次のに移る」は次のセクションへ移ること）。板のグリッドを 48px から 24px に、めくれるマスを 96px から 48px に、裏の色を薄くした。上に帯と Install のパネルを足した。
+  - Install は、うそを書かない（司令塔の判断）: インストーラーが無いので、ソースからビルドする手順と「リポジトリは、いまは非公開」を出す。公開のしかた（リポジトリを開くのか、ビルド済みを配るのか）が決まったら `site/brand.js` を直す。
+  - まだのこと: HERO と動画に使うロゴのエフェクト（21st.dev の `construction-lines-logo`。Remotion 用の 7 秒の動画の部品）。21st.dev のログインが切れていて中身を取れなかった（HTTP 401）。持ち主のログイン、使い方（素の JS に移すか、Remotion で mp4 にするか）、ロゴの絵が決まってから。
 
-## 2026-12-04 夜: 枝 `arrange` の取り込み、ペインは横並びが先、並べ方を手で選ぶ（v0.3.55-beta）
+## 2026-12-04 夜: 枝 `arrange` の取り込み、ペインは横並びが先、並べ方を手で選ぶ（v0.3.56-beta）
 
 - 入ったもの: 持ち主の「4 分割して 2x2 にすると正方形になってめちゃくちゃ見づらい」への答え。(1) ビューを開くときの割り方を「横並びが先」に（`panes.rs` の `PaneTree::plan`。前の `plan_split` は「長い辺を割る」だったので、4 枚は広い画面でも 2×2 になった）。(2) 手で並べる Columns / Rows / Grid / Turn Split / Even Out（`panes/arrange.rs`、`shell/arrange.rs`）。入口はステータスバーのペイン数（ボタン。上にメニュー）、Window → Arrange ▸、パレット（「Arrange: Columns」など）。Turn Split だけ `Ctrl+Alt+R`。作業役の報告は `docs/map/reports/arrange.md`。
 - 取り込み方: 本線では触らず、複製 `.worktrees/integrate-arrange`（ブランチ `lane/integrate-arrange`、`codegen-units` 240）で `git merge --no-ff lane/arrange`。枝は v0.3.51 から切ったもので、その後に `social-deck`（v0.3.52）と `guide`（v0.3.54）が入っていたが、文字の上でぶつかった所は無かった（`commands.rs`、`panes.rs`、`shell/actions.rs`、`shell/mod.rs`、`ui.rs` は自動でまとまった）。

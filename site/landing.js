@@ -5,7 +5,7 @@
      1. It starts tilted back under the heading and appears as a dot matrix;
         the scroll lays it flat (the scroll card: 20 degrees to none, 1.05 to 1).
         Under the pointer the photograph is a dot matrix again.
-     2. It turns into the next photograph, three times, as particles.
+     2. (Stopped for now: with more than one photograph in SEQ, it turns into the next as a band of particles.)
      3. It is cut along a grid, and every cell turns over to show one part of
         the app, with what that part is called.
    Then a wall of all the photographs, drifting; a tile comes forward under
@@ -24,7 +24,9 @@
   function url(key) { return SH.dir + key + '.png'; }
 
   /* The photographs the card goes through, and where each plate's line ends (in the photograph's own pixels). */
-  var SEQ = ['story', 'graph', 'clips', 'story-dark'];
+  /* One photograph for now. With more names here the card turns into each in turn as a band of
+     particles (['story', 'graph', 'clips', 'story-dark'] was tried; the owner stopped it on 2026-12-04). */
+  var SEQ = ['story'];
   var ANCHOR = [[300, 616], [1033, 629], [880, 610], null];
   /* The cut: a cell's place on a grid of 12 x 8, and the part its back shows (a photograph and a rectangle of it). */
   var CELLS = [
@@ -94,12 +96,10 @@
   function drawWords() {
     var shots = S.t('shots') || [], parts = S.t('parts') || {}, word = String(S.t('photo') || 'Photo').toUpperCase();
     slot.innerHTML = '';
-    plates = shots.slice(0, SEQ.length).map(function (sh, i) { return plate(word + ' ' + (i + 1) + ' / ' + SEQ.length, sh.title, sh.body, still && i ? url(SEQ[i]) : null); });
+    plates = shots.slice(0, SEQ.length).map(function (sh, i) { return plate(SEQ.length > 1 ? word + ' ' + (i + 1) + ' / ' + SEQ.length : word, sh.title, sh.body, still && i ? url(SEQ[i]) : null); });
     if (!still) plates.push(plate(String(parts.num || '').toUpperCase(), parts.title, parts.body));
-    var eyebrow = S.qs('#heroEyebrow');
-    eyebrow.innerHTML = '<b></b>';
-    S.qs('b', eyebrow).textContent = S.brand.name;
-    eyebrow.appendChild(document.createTextNode('  ' + S.brand.version + '  ·  ' + ((S.t('end') || {}).status || '')));
+    /* The bar across the top has the name and the version; the line over the heading only says where things stand. */
+    S.qs('#heroEyebrow').textContent = (S.t('end') || {}).status || '';
     var wt = S.qs('#wallPlate .cap-title'), wb = S.qs('#wallPlate .cap-body');
     if (wt) wt.textContent = fill(S.t('wall.title'));
     if (wb) wb.textContent = fill(S.t('wall.body'));
@@ -128,16 +128,7 @@
     return d;
   }
   /* Two photographs as one set of particles: each leaves its place in the first and lands on the same place in the second, a wave from the left. */
-  function makeMorph(a, b, seed) {
-    var n = COLS * ROWS, r = rnd(seed), d = { from: new Float32Array(n * 2), to: new Float32Array(n * 2), col0: new Float32Array(n * 3), col1: new Float32Array(n * 3), rnd: new Float32Array(n * 4) };
-    for (var i = 0; i < n; i++) {
-      var x = (i % COLS + .5) / COLS, y = (Math.floor(i / COLS) + .5) / ROWS;
-      d.from[i * 2] = d.to[i * 2] = x; d.from[i * 2 + 1] = d.to[i * 2 + 1] = y;
-      for (var k = 0; k < 3; k++) { d.col0[i * 3 + k] = a[i * 4 + k] / 255; d.col1[i * 3 + k] = b[i * 4 + k] / 255; }
-      d.rnd[i * 4] = x * KX + y * KY + r() * .1; d.rnd[i * 4 + 1] = r(); d.rnd[i * 4 + 2] = r(); d.rnd[i * 4 + 3] = r();
-    }
-    return d;
-  }
+  function makeMorph(a, b, seed) { return S.morph(a, b, COLS, ROWS, KX, KY, seed); }
   if (points) {
     SEQ.forEach(function (key, i) {
       var src = SH.samples[key];

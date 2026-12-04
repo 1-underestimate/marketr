@@ -160,6 +160,23 @@
     img.src = src;
   }
 
+  /* Two pictures (rgba on the same grid of cols x rows) as one set of particles: each leaves its
+     place in the first and lands on the same place in the second. kx and ky say how a particle's
+     turn depends on where it is (the same numbers go to draw() as `sweep`). */
+  function morph(a, b, cols, rows, kx, ky, seed) {
+    var n = cols * rows, s = seed || 7;
+    function r() { s = (s * 16807) % 2147483647; return s / 2147483647; }
+    var d = { from: new Float32Array(n * 2), to: new Float32Array(n * 2), col0: new Float32Array(n * 3), col1: new Float32Array(n * 3), rnd: new Float32Array(n * 4) };
+    for (var i = 0; i < n; i++) {
+      var x = (i % cols + .5) / cols, y = (Math.floor(i / cols) + .5) / rows;
+      d.from[i * 2] = d.to[i * 2] = x; d.from[i * 2 + 1] = d.to[i * 2 + 1] = y;
+      for (var k = 0; k < 3; k++) { d.col0[i * 3 + k] = a[i * 4 + k] / 255; d.col1[i * 3 + k] = b[i * 4 + k] / 255; }
+      d.rnd[i * 4] = x * kx + y * ky + r() * .1; d.rnd[i * 4 + 1] = r(); d.rnd[i * 4 + 2] = r(); d.rnd[i * 4 + 3] = r();
+    }
+    return d;
+  }
+
   S.Points = Points;
+  S.morph = morph;
   S.sample = sample;
 })();
