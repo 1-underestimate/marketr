@@ -30,7 +30,8 @@
 //! page can not post anything to the app. The script calls the binding
 //! only from a click with `isTrusted` on its own button, once per press,
 //! and the host answers in the same world ([`answer_params`]) so the
-//! button can show `Clipped`.
+//! button can show a check mark (in the same box as the clip icon, so the
+//! site's row of actions never moves).
 //!
 //! Everything that arrives is data: [`read_binding_call`] takes only calls
 //! of the binding, at most [`MAX_PRESS_BYTES`]; [`FloodGate`] cuts off more
@@ -293,6 +294,10 @@ mod tests {
         assert!(PAGE_SCRIPT.contains("attachShadow({ mode: 'closed' })"));
         assert!(PAGE_SCRIPT.contains("if (!event.isTrusted) return;"));
         assert_eq!(PAGE_SCRIPT.matches("send(JSON.stringify(data))").count(), 1);
+        // One box in every state: no word in the row that would widen it
+        // and push the site's counts together.
+        assert!(PAGE_SCRIPT.contains("width:34px;height:34px;padding:0;"));
+        assert!(!PAGE_SCRIPT.contains("textContent = 'Clipped'"));
     }
 
     #[test]

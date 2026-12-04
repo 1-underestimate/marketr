@@ -114,6 +114,26 @@ Rust のワークスペースで、クレートは 3 つ。
 
 運ぶものごとに型を作り（`DraggedTab`、`DraggedSection` が例）、落とせる所だけが光る（`shell/tiles.rs` の `drop_veil`、`drag_over`）。落とす先は、落ちた瞬間にもう一度相手が生きているかを確かめる。ドラッグだけの機能にしない。
 
+### 型 H: サイトのページに自前のものを置く（サイトのアダプタ）
+
+手本: 投稿ごとの Clip ボタン（v0.3.60）。`crates/web-pane/src/post_clip.rs`、`post_clip/core.js`（どのサイトにも共通: ボタン、押下、返事）、`post_clip/x.js`（X のアダプタ）、`post_clip/start.js`（始めると変化の監視）、`crates/web-pane/tests/post_clip/`（フィクスチャと `check.ps1`）、app-core の `clips/post.rs`。仕組みは `docs/architecture.md` の web-pane の節。
+
+別のサイト（Threads、Instagram、TikTok、YouTube）に足すとき:
+
+1. `post_clip/<サイト>.js` に `SITES.push({ id, hosts, post, bar, status, read })` を 1 つ書く。選択子は、どこから取ったかをコメントに書く。`read` は投稿の要素の中だけを読み、`core.js` の `textOf`、`webAddress`、`shownNumber` を使う。
+2. `post_clip.rs` の `PAGE_SCRIPT`（`concat!`）にそのファイルを、`POST_HOSTS` にホストを足す。テストの一覧も直す。
+3. app-core の `clips/post.rs` で、そのサイトの投稿のアドレスの形を厳しく決める（X の `x_post` が手本）。知らない `site` は断る。
+4. そのサイトの形のフィクスチャを `tests/post_clip/` に足し、`check.ps1` に節を足す（`site-shot.mjs --serve` で、ネットワーク無し）。本物のページの形は、推測でなく確かめてから書く（X の新しいクライアントには `<time>` が無かった）。
+
+どのアダプタも守ること:
+
+- 読むことと、投稿ごとに 1 つ足すことだけ。押す、打つ、スクロール、開く、再生、通信、Cookie と保存領域は無し（`post_clip.rs` のテスト `the_script_only_reads_and_adds_its_button` が字で止める）。
+- 足す物は閉じたシャドウルートの中に。大きさは状態で変えない（サイトの並びを動かさない）。
+- 送るのは `isTrusted` のクリックだけ、1 回の押下に 1 回。ページから呼べる道を作らない（`postMessage`、ページのワールドの関数、`window` に置く物は無し）。アプリへの戻りは、そのワールドにだけ出すバインディング。
+- アプリに届く物はデータ。大きさの上限、アドレスの形、`clean_url`、クリップの名付け。パス、コマンド、マークアップにしない。連打の制限。
+- スクリプトは、アダプタのあるサイトにだけ、設定が ON のときだけ入れる。DevTools のドメインは、使う分だけ、使うときに有効にする。サイトの検知を避ける処理や、ブラウザを別の物に見せる処理は作らない。
+- 分かっている限界: ページはボタンの上に、クリックを素通しする物を重ねられる。X では受け入れた（`memory/decisions.md` の 2026-12-04）。第三者がページの見た目を変えられるサイト（利用者の書いた HTML や CSS が載るサイト）に足すとき、押下がメモを 1 つ保存するより多くのことをするときは、考え直す。
+
 ## 3. 守ること
 
 - **ユーザーのファイル**: 消さない（ごみ箱へ）、黙って上書きしない、フォルダの外に書かない。`Dummy-project/` は持ち主の実データで、テストで書き込まない。

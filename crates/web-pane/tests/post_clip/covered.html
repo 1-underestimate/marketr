@@ -1,7 +1,10 @@
 <!doctype html>
 <!-- The page draws over the Clip button so the user presses it without
      seeing it: a decoy that lets clicks through (pointer-events: none) on
-     top of the button, and the button moved under a decoy. -->
+     top of the button (with presses of the page's own under it), and the
+     button moved under a decoy. The first is a known, accepted limit
+     (memory/decisions.md, 2026-12-04, post-clip); check.ps1 holds it to
+     the one real press of the post on this page. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -36,7 +39,14 @@
     decoy.textContent = 'Continue';
     Object.assign(decoy.style, { left: (r.x - 40) + 'px', top: (r.y - 10) + 'px', width: (r.width + 80) + 'px', height: (r.height + 20) + 'px' });
     document.body.appendChild(decoy);
-    return 'covered at ' + Math.round(r.x + r.width / 2) + ',' + Math.round(r.y + r.height / 2);
+    // Presses of its own on the covered button: these must still send nothing.
+    const x = r.x + r.width / 2, y = r.y + r.height / 2;
+    host.click();
+    host.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, clientX: x, clientY: y }));
+    const under = document.elementFromPoint(x, y);
+    if (under) under.click();
+    decoy.click();
+    return 'covered at ' + Math.round(x) + ',' + Math.round(y) + ' (made-up presses on ' + (under ? under.localName : 'nothing') + ')';
   };
   // The button taken out of the post and put, still opaque, under a big
   // decoy at a place of the page's choosing.

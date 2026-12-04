@@ -142,19 +142,21 @@ function icon(paths) {
   return svg;
 }
 
+// One box of the same size in every state, so the site's row never moves:
+// the clip icon, or a check mark once clipped. The words are the button's
+// accessible name and its tooltip, and the app's status bar says them.
 const STYLE =
-  'button{all:initial;box-sizing:border-box;display:inline-flex;align-items:center;gap:4px;' +
-  'height:34px;min-width:34px;padding:0 8px;border-radius:9999px;cursor:pointer;' +
+  'button{all:initial;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;' +
+  'width:34px;height:34px;padding:0;border-radius:9999px;cursor:pointer;' +
   'color:var(--row,rgb(113,118,123));background:transparent;' +
-  'font:500 13px/1 system-ui,-apple-system,"Segoe UI",sans-serif;white-space:nowrap;' +
   'transition:color .15s,background-color .15s}' +
   `button:hover{color:rgb(${ACCENT});background:rgba(${ACCENT},.1)}` +
   `button:focus-visible{outline:2px solid rgb(${ACCENT});outline-offset:1px}` +
   'svg{width:18px;height:18px;flex:none}' +
-  '.done,.label{display:none}' +
+  '.done{display:none}' +
   `button[data-state="clipped"]{color:rgb(${ACCENT})}` +
   'button[data-state="clipped"] .clip{display:none}' +
-  'button[data-state="clipped"] .done,button[data-state="clipped"] .label{display:inline}' +
+  'button[data-state="clipped"] .done{display:inline}' +
   'button[data-state="pending"]{opacity:.5;cursor:progress}';
 
 // Sets styles on our own element so the page's style sheets can not
@@ -188,10 +190,7 @@ function makeButton(site, colour) {
   clip.setAttribute('class', 'clip');
   const done = icon(CHECK_PATHS);
   done.setAttribute('class', 'done');
-  const label = document.createElement('span');
-  label.className = 'label';
-  label.textContent = 'Clipped';
-  button.append(clip, done, label);
+  button.append(clip, done);
   root.append(style, button);
   const item = { host: host, button: button, site: site, status: '', state: 'idle', last: 0, timer: 0 };
   show(item, 'idle');
@@ -223,7 +222,22 @@ function show(item, state, why) {
 }
 
 // Whether the user could have seen the button they pressed: shown, not
-// see-through, and of a size one can see.
+// see-through (itself or anything around it), of a size one can see, and
+// on screen.
+//
+// A known limit, accepted (memory/decisions.md, 2026-12-04, "post-clip"):
+// this can not see something the page draws OVER the button that lets the
+// click through (`pointer-events: none`). Such a decoy can make a press
+// meant for it land on the button. The press is still the user's own, at
+// that spot; the page only lied about what was there. The script runs on
+// x.com alone, so the liar would be X, and all it gets is one note in
+// clips/ of a post on that page: escaped, rate-limited, said in the app's
+// status bar, undone by deleting the file. The browser's own test
+// (IntersectionObserver `trackVisibility`) counts X's empty fixed layers as
+// covering and refused every press on the real site; a test of our own
+// would refuse honest presses where nobody here can check. Reconsider for
+// a site whose pages others can style, or a press that does more than
+// save a note.
 function seen(item) {
   const host = item.host;
   if (!host.isConnected) return false;

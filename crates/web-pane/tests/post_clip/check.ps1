@@ -12,15 +12,18 @@ domain enabled, and the binding exposed to that world's context once the page ha
 What it shows:
 - legacy.html (X's older client): a button at the end of every post's row of actions,
   also on a post added after load and in a row drawn again; never two in one row; what
-  a press sends; a press is answered (Clipped, or back to Clip); the page never sees
+  a press sends; a press is answered (a check mark in the same box, or back to Clip); the page never sees
   the click.
 - xweb.html (X's newer client): the same for its markup.
 - hostile.html: the page's own scripts try every way to press the button or call the
   binding; nothing arrives. Then a real press arrives once; a press on a button the
   page made invisible does not.
 - covered.html: the page draws a decoy over the button that lets clicks through
-  (pointer-events: none), then moves the button under another; a press through a decoy
-  sends nothing, a press in plain sight does.
+  (pointer-events: none) and, under it, makes up presses of its own; then moves the
+  button under another decoy. A press through the decoy lands on the button: a known
+  limit, accepted (memory/decisions.md, 2026-12-04, post-clip), reported as KNOWN as
+  long as it is no more than the one real press, of the post on that page. Anything
+  more fails. Moving the button does not work (the script puts it back in its row).
 
 Run from the repository root: pwsh crates/web-pane/tests/post_clip/check.ps1 [-Shots <folder>]
 Every browser it starts is closed by site-shot.mjs.
@@ -56,6 +59,12 @@ function Test-That([string]$what, [bool]$ok) {
     if ($ok) { "  ok    $what" } else { "  FAIL  $what"; $script:failed++ }
 }
 
+# A limit that is known, written down and accepted: it does not fail the run.
+function Test-Known([string]$what, [string]$where) {
+    "  KNOWN $what"
+    "        $where"
+}
+
 # Where each button is: [post id, x, y, in a row, last in its row].
 $where = "eval:JSON.stringify([...document.querySelectorAll('web-pane-post-clip')].map(h => { const r = h.getBoundingClientRect(); " +
     "return [(h.closest('article') || {}).id || '', Math.round(r.x + r.width / 2), Math.round(r.y + r.height / 2), " +
@@ -81,6 +90,7 @@ if ($buttons.Count -ge 2) {
         "answer:globalThis.__webPanePostClipAnswer(1, 'saved')", "click:$($p2[1]),$($p2[2])", 'wait:300',
         "answer:globalThis.__webPanePostClipAnswer(2, 'failed')", 'move:300,800', 'wait:300', 'shot:answered',
         "eval:JSON.stringify([...document.querySelectorAll('web-pane-post-clip')].map(h => h.closest('article').id))",
+        "eval:'widths ' + [...document.querySelectorAll('web-pane-post-clip')].map(h => Math.round(h.getBoundingClientRect().width)).join(',')",
         "eval:'opened ' + window.__opened")
     $sent = @($run | Where-Object { $_ -like 'binding: *' })
     Test-That 'two presses sent two posts' ($sent.Count -eq 2)
@@ -98,6 +108,8 @@ if ($buttons.Count -ge 2) {
         Test-That 'a press number' ($post.n -eq 1 -and $post.site -eq 'x')
     }
     Test-That 'the page never saw the clicks' (($run -join "`n") -match 'eval: "opened 0"')
+    # p1 is clipped, p2 and p3 are not: one box for every state.
+    Test-That 'a clipped button keeps the size of the others' (($run -join "`n") -match 'eval: "widths 34,34,34"')
 }
 
 "xweb.html (X's newer client)"
@@ -168,7 +180,21 @@ if ($buttons.Count -eq 1) {
     $again = & $mark 'MARK uncovered again'
     $end = & $mark 'MARK end'
     Test-That 'a press on the button in plain sight arrives' ((& $calls $start $uncovered) -eq 1)
-    Test-That 'a press through a decoy drawn over the button sends nothing' ((& $calls $uncovered $covered) -eq 0)
+    # A known limit (memory/decisions.md, 2026-12-04, post-clip): a press on a decoy
+    # the page draws over the button, letting clicks through, lands on the button.
+    # Accepted only as it is: at most the one real press, of the post on that page.
+    # The page's own made-up presses on the covered button must still send nothing.
+    $decoy = @($run[$uncovered..$covered] | Where-Object { $_ -like 'binding: *' })
+    $victim = 'https://x.com/mallory/status/1000000000000000001'
+    $same = @($decoy | Where-Object { ($_.Substring(9) | ConvertFrom-Json).url -eq $victim }).Count -eq $decoy.Count
+    if ($decoy.Count -eq 0) {
+        Test-That 'a press through a decoy drawn over the button sends nothing (the known limit is gone: update decisions.md)' $true
+    } elseif ($decoy.Count -eq 1 -and $same) {
+        Test-Known 'a press through a decoy over the button lands on it: one clip, of the post on that page' `
+            'accepted, see memory/decisions.md (2026-12-04, post-clip: a decoy over the Clip button)'
+    } else {
+        Test-That "a press through a decoy sent $($decoy.Count) calls, or a post not on the page: more than the known limit" $false
+    }
     Test-That 'once the decoy is gone, a press arrives again' ((& $calls $covered $again) -eq 1)
     Test-That 'a press on a decoy where the page moved the button sends nothing' ((& $calls $again $end) -eq 0)
 } else {

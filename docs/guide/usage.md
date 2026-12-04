@@ -195,13 +195,14 @@ Good to know about clips:
 
 **Clipping one post on X** keeps that post without opening it. On x.com, in a Browser pane and in an SNS column alike, every post has a Clip button at the end of its row of actions (reply, repost, like, …), in the grey of the row's icons.
 
-1. Press the Clip button under the post. Once the file is written it shows a check mark and **Clipped**.
+1. Press the Clip button under the post. Once the file is written its icon turns into an orange check mark (the button keeps its size, so the row does not move).
 2. `clips/2026-12-04 Alice (@alice) The first words.md` is written: the post's address, who wrote it and when, its text, the addresses of its pictures, a quoted post, who reposted it, and the counts as they were at that moment (the shape is in [Folders and files](files.md#clips)).
 3. The status bar says `Clipped @alice's post to clips/….md.`
 
 - A post is saved once. Pressing Clip again on the same post writes nothing; the status bar names the file it is already in.
 - A post's clip does not go to the clipboard, and needs an open folder.
 - The button only reads its post and adds itself to the page. It presses nothing on the page, loads nothing and reads no cookies. The page cannot press it for you.
+- A page could put something over the button so that your press on that thing lands on the button. All that can happen is a clip of a post on that page, and the status bar always says when a clip was saved (delete the file to undo it).
 - **Clip button on posts** in Settings → Browser turns the buttons off (on by default). Pages opened after that have none; a page already open keeps its buttons until it loads again.
 - Only X has these buttons for now.
 
