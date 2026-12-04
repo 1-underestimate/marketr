@@ -11,6 +11,8 @@
 | キー | すること |
 |---|---|
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> | コマンドパレット |
+| <kbd>Ctrl</kbd>+<kbd>K</kbd> | [全部から探す（Search Everything）](usage.ja.md#全部から探すsearch-everything): メモ、クリップ、投稿、板、ファイル、コマンド、ガイド、開いているもの。Browser のページの中でも効く（そのとき、サイト自身の <kbd>Ctrl</kbd>+<kbd>K</kbd> はページに届かない） |
+| <kbd>Alt</kbd>+<kbd>Space</kbd> | これも Search Everything。ほかのプログラム（ランチャーなど）がこのキーを握っていないときだけ。Browser のページの中では効かない |
 | <kbd>Ctrl</kbd>+<kbd>,</kbd> | 設定 |
 | <kbd>Ctrl</kbd>+<kbd>O</kbd> | フォルダを開く |
 | <kbd>Ctrl</kbd>+<kbd>B</kbd> | ファイルツリーを出す / 隠す |
@@ -110,7 +112,8 @@ Next Column、Previous Column、Move Column Left、Move Column Right、Close Col
 
 | キー | すること |
 |---|---|
-| <kbd>↑</kbd> / <kbd>↓</kbd>、<kbd>Enter</kbd> | 選んで実行する（コマンドパレット、名前から開く） |
+| <kbd>↑</kbd> / <kbd>↓</kbd>、<kbd>Enter</kbd> | 選んで実行する（コマンドパレット、名前から開く、Search Everything） |
+| <kbd>Tab</kbd> / <kbd>Shift</kbd>+<kbd>Tab</kbd> | Search Everything で、次 / 前の種類（All、Notes、Clips、Posts、Files、Commands、Guide）。先頭に `>` でコマンドだけ |
 | <kbd>Esc</kbd> | 閉じる、取り消す |
 
 ---

@@ -21,6 +21,7 @@ How the screen is laid out, and what each view does. Read it top to bottom, or l
 - [Asset Library and Preview](#asset-library-and-preview)
 - [Convert / Compress](#convert--compress)
 - [Post Draft and Content Calendar](#post-draft-and-content-calendar)
+- [Search Everything](#search-everything)
 - [The command palette](#the-command-palette)
 - [Settings and themes](#settings-and-themes)
 - [Your own browser extensions (Developer mode)](#your-own-browser-extensions-developer-mode)
@@ -387,6 +388,34 @@ A month (weeks start on Monday). Previous / Today / Next move through the months
 - Drag a chip to another day and the day changes (only the `date` line of the file is rewritten).
 - A post scheduled in Postiz carries a small clock. Dragging it to another day asks whether to move it in Postiz too; without a connection it does not move.
 - Posts without a date are listed under "No date" beside the month. You can drag from there to a day and from a day to there.
+
+## Search Everything
+
+<kbd>Ctrl</kbd>+<kbd>K</kbd> from anywhere, or File → Search Everything.... One box finds what is in the open folder and in the app, and takes you there. <kbd>Ctrl</kbd>+<kbd>K</kbd> again or <kbd>Esc</kbd> closes it.
+
+| It finds | By | <kbd>Enter</kbd> takes you to |
+|---|---|---|
+| Notes | name and text (the line that matched is shown) | the note in Notes, the cursor at that line |
+| Clips | title, address and text | the clip's note |
+| Posts | text, campaign and status | the post in Post Draft |
+| Boards | name, and the text beside the board | the board in Storyboard |
+| Files | name: pictures, videos, PDFs and the rest | the file, the way the file tree opens it |
+| Open | the sections, and the pages open in Browser tabs (title and address) | that section, that page |
+| Guide | page titles (in English and Japanese) and headings | that page of the Guide, at the heading |
+| Commands | name, shown with its key | runs the command |
+
+- Every word you type has to appear, in any order, as part of the text; case does not matter. Japanese needs no spaces: 発表 finds 新アプリ発表の段取り.
+- Full-width and half-width letters are not the same (ＡＢＣ does not find abc, ｶ does not find カ), and hiragana does not find katakana. Search in Notes matches the same way.
+- With nothing typed, the box lists what you opened lately in this run of the app, then the notes changed most recently.
+- The chips under the field narrow it to one kind: All, Notes, Clips, Posts, Files (boards are here too), Commands, Guide. <kbd>Tab</kbd> and <kbd>Shift</kbd>+<kbd>Tab</kbd> step through them, or click one. Typing `>` first shows only commands.
+- <kbd>↑</kbd> <kbd>↓</kbd> to choose, <kbd>Enter</kbd> or a click to go there.
+- When nothing matches, one row offers Search in Notes... with the same words.
+- If what you chose was moved, renamed or deleted after the search found it, the status bar says so and nothing opens.
+- It only reads: nothing in your folder changes, and nothing new is written to disk.
+
+Not searched yet: the text drawn on a board (its name and the text beside it are), the inside of files that are not notes (the text of a PDF, a `.txt`), the pages of SNS Columns, and single settings (the Settings... command is found). What you opened lately is forgotten when the app closes.
+
+While a Browser page has the keyboard, <kbd>Ctrl</kbd>+<kbd>K</kbd> still opens this box, so a site's own <kbd>Ctrl</kbd>+<kbd>K</kbd> does not reach the page. <kbd>Alt</kbd>+<kbd>Space</kbd> opens the box too, but only when no other program holds that key: launchers such as PowerToys Run or Flow Launcher usually take <kbd>Alt</kbd>+<kbd>Space</kbd> for the whole system, and then the app never sees it. Where the app does get it, <kbd>Alt</kbd>+<kbd>Space</kbd> no longer opens the window's system menu. While a Browser page has the keyboard, only <kbd>Ctrl</kbd>+<kbd>K</kbd> opens the box.
 
 ## The command palette
 

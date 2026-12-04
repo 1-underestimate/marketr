@@ -80,30 +80,30 @@ pub fn register_actions(shell: &Entity<Shell>, window: AnyWindowHandle, cx: &mut
         }
     });
 
-    let bindings: Vec<KeyBinding> = Command::all()
-        .into_iter()
-        .filter_map(|command| {
-            command
-                .key()
-                .map(|key| KeyBinding::new(key, RunCommand(command), command.key_context()))
-        })
-        .collect();
-    cx.bind_keys(bindings);
-    // A second key for a command, where its first applies (Alt+Space).
-    let second: Vec<KeyBinding> = Command::all()
-        .into_iter()
-        .filter_map(|command| {
-            command
-                .second_key()
-                .map(|key| KeyBinding::new(key, RunCommand(command), command.key_context()))
-        })
-        .collect();
-    cx.bind_keys(second);
+    cx.bind_keys(key_bindings());
     overlays::bind_keys(cx);
     search_box::bind_keys(cx);
     file_tree::bind_keys(cx);
     board::bind_keys(cx);
     asset_library::bind_keys(cx);
+}
+
+/// Every key the registry names, in the order it is bound. A command's
+/// second key (Alt+Space) comes first: menus, the palette and tooltips
+/// show the binding bound last, and that has to be the first key (Ctrl+K),
+/// which always reaches the app.
+fn key_bindings() -> Vec<KeyBinding> {
+    let second = Command::all().into_iter().filter_map(|command| {
+        command
+            .second_key()
+            .map(|key| KeyBinding::new(key, RunCommand(command), command.key_context()))
+    });
+    let first = Command::all().into_iter().filter_map(|command| {
+        command
+            .key()
+            .map(|key| KeyBinding::new(key, RunCommand(command), command.key_context()))
+    });
+    second.chain(first).collect()
 }
 
 /// Installs the menus; call again when a title that follows state changes.
@@ -248,6 +248,27 @@ mod tests {
         let stroke = Keystroke::parse("alt-space").unwrap();
         assert!(stroke.modifiers.alt && !stroke.modifiers.control);
         assert_eq!(stroke.key, "space");
+    }
+
+    #[test]
+    fn the_first_key_is_bound_last_so_menus_show_it() {
+        let bindings = key_bindings();
+        for command in Command::all() {
+            let (Some(first), Some(second)) = (command.key(), command.second_key()) else {
+                continue;
+            };
+            let at = |key: &str| {
+                let stroke = Keystroke::parse(key).unwrap();
+                bindings
+                    .iter()
+                    .rposition(|binding| {
+                        binding.action().partial_eq(&RunCommand(command))
+                            && binding.match_keystrokes(std::slice::from_ref(&stroke)).is_some()
+                    })
+                    .unwrap_or_else(|| panic!("{command:?}: {key} is not bound"))
+            };
+            assert!(at(second) < at(first), "{command:?}: {first} must be bound after {second}");
+        }
     }
 
     #[test]

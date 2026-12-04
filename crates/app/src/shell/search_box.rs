@@ -471,6 +471,9 @@ impl Shell {
             search.open = true;
             search.chosen = Filter::All;
             search.typed.clear();
+            // Not the last opening's results, even for the moment before
+            // the first search answers.
+            search.found = Arc::default();
             search.answered = None;
             search.commands = Arc::new(commands);
             search.open_things = Arc::new(open_things);
@@ -553,9 +556,32 @@ impl Shell {
         }
     }
 
+    /// Whether what `target` leads to is still there now: a file still in
+    /// the index (which follows renames, the trash and the disk), a section
+    /// still open, a page still in its tab.
+    fn still_there(&self, target: &Target, cx: &App) -> bool {
+        match *target {
+            Target::Section { id } => self.sections.index_of(id).is_some(),
+            Target::Page { section, pane, tab } => {
+                self.sections.index_of(section).is_some()
+                    && self
+                        .browser_tabs(section, pane, cx)
+                        .is_some_and(|tabs| tabs.iter().any(|open| open.id == tab))
+            }
+            _ => search_all::in_folder(self.index.read(cx).vault(), target),
+        }
+    }
+
     /// Goes where a result of Search Everything leads, where a view would
-    /// open it today.
+    /// open it today. One that has gone since the search says so in the
+    /// status bar and opens nothing (no empty note, no new board).
     fn go_to(&mut self, hit: Hit, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.still_there(&hit.target, cx) {
+            let line = search_all::gone_sentence(&hit.target);
+            self.show_status(line, cx);
+            self.log_info(line, cx);
+            return;
+        }
         match hit.target.clone() {
             Target::Note { path, line } => {
                 self.open_file(path.clone(), window, cx);

@@ -229,6 +229,56 @@ fn each_result_goes_where_its_kind_opens() {
 }
 
 #[test]
+fn a_result_gone_since_the_search_is_said_to_be_gone() {
+    let mut vault = folder();
+    let s = sources(folder());
+    let note = first(&find(&s, "発表", Filter::Notes), Kind::Note).target;
+    let board = first(&find(&s, "plan b", Filter::All), Kind::Board).target;
+    let beside = first(&find(&s, "オープニング", Filter::All), Kind::Board).target;
+    let file = first(&find(&s, "mp4", Filter::All), Kind::File).target;
+    for target in [&note, &board, &beside, &file] {
+        assert!(in_folder(&vault, target), "{target:?}");
+    }
+    // Trashed, renamed: no longer there under the name the search found.
+    assert!(vault.remove(&RelPath::new("notes/会議メモ.md").unwrap()));
+    assert!(vault.remove(&RelPath::new("boards/Plan B.json").unwrap()));
+    assert!(vault.rename(&RelPath::new("media/teaser.mp4").unwrap(), RelPath::new("media/final.mp4").unwrap()));
+    assert!(!in_folder(&vault, &note));
+    assert!(!in_folder(&vault, &board));
+    assert!(!in_folder(&vault, &file));
+    // A board with only its text beside it left is still a board.
+    assert!(vault.remove(&RelPath::new("boards/storyboard.json").unwrap()));
+    assert!(in_folder(&vault, &beside));
+    // What is not a file of the folder is not asked about here.
+    assert!(in_folder(&vault, &Target::Command(Command::About)));
+    // Each kind says what has gone and what to do, nothing else opens.
+    for target in [&note, &board, &file, &Target::Section { id: 9 }, &Target::Page { section: 1, pane: 2, tab: 3 }] {
+        let line = gone_sentence(target);
+        assert!(line.contains("Search again"), "{line}");
+        assert_eq!(line.matches(". ").count(), 1, "two sentences: {line}");
+    }
+    // Things opened lately that have gone leave the list too.
+    let mut s = sources(vault);
+    s.recent = vec![Hit { kind: Kind::Board, title: "Plan B".into(), detail: String::new(), target: board }];
+    assert!(!find(&s, "", Filter::All).groups.iter().flat_map(|(_, hits)| hits).any(|hit| hit.title == "Plan B"));
+}
+
+#[test]
+fn widths_and_scripts_match_as_the_notes_search_matches_them() {
+    // Case-folded only, as `Search in Notes` folds: full-width letters
+    // match their own lower case, not the half-width ones; half-width and
+    // full-width katakana, and hiragana and katakana, are different text.
+    let mut vault = Vault::new();
+    vault.upsert_note(RelPath::new("w.md").unwrap(), "ＡＢＣ　テスト\n", at(1));
+    let s = sources(vault.clone());
+    for (typed, found) in [("ａｂｃ", true), ("ABC", false), ("ﾃｽﾄ", false), ("てすと", false), ("テスト", true)] {
+        let ours = !titles(&find(&s, typed, Filter::Notes), Kind::Note).is_empty();
+        assert_eq!(ours, found, "{typed}");
+        assert_eq!(ours, !vault.search(typed, 5).is_empty(), "{typed}: as the notes search");
+    }
+}
+
+#[test]
 fn every_row_has_a_bundled_icon() {
     use gpui_kit::AssetSource as _;
     let s = sources(folder());

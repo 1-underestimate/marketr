@@ -498,10 +498,34 @@ fn browse(sources: &Sources, filter: Filter) -> Found {
 /// Whether a thing opened lately is still in the folder, as far as the
 /// index knows (a file renamed or trashed since is left out).
 fn still_there(vault: Option<&Vault>, hit: &Hit) -> bool {
-    match (hit.target.path(), vault) {
-        (Some(path), Some(vault)) => app_core::RelPath::new(path).is_ok_and(|path| vault.contains(&path)),
-        (Some(_), None) => false,
-        (None, _) => true,
+    match vault {
+        Some(vault) => in_folder(vault, &hit.target),
+        None => hit.target.path().is_none() && !matches!(hit.target, Target::Board { .. }),
+    }
+}
+
+/// Whether what `target` leads to is still in the folder, as the index
+/// knows it now: a note, a clip, a post or a file by its path, a board by
+/// its file or the text beside it. What is not a file of the folder (a
+/// command, a guide page, a section, a page) is not asked about here.
+pub fn in_folder(vault: &Vault, target: &Target) -> bool {
+    let indexed = |path: &str| app_core::RelPath::new(path).is_ok_and(|path| vault.contains(&path));
+    match target {
+        Target::Board { name } => {
+            indexed(&format!("{BOARDS_DIR}/{name}.json")) || indexed(&format!("{BOARDS_DIR}/{name}.md"))
+        }
+        _ => target.path().is_none_or(indexed),
+    }
+}
+
+/// What the status bar says when a result has gone between the search and
+/// the choice: what is in the way, and the way out. Nothing opens instead.
+pub fn gone_sentence(target: &Target) -> &'static str {
+    match target {
+        Target::Section { .. } => "That section is closed now. Search again to see what is open.",
+        Target::Page { .. } => "That page is closed now. Search again to see what is open.",
+        Target::Board { .. } => "That board is no longer in the folder. Search again to find it where it is now.",
+        _ => "That file is no longer in the folder. Search again to find it where it is now.",
     }
 }
 

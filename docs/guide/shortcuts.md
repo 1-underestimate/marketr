@@ -11,6 +11,8 @@ Every keyboard shortcut on one page. Inside the app, [the command palette](usage
 | Key | What it does |
 |---|---|
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> | The command palette |
+| <kbd>Ctrl</kbd>+<kbd>K</kbd> | [Search Everything](usage.md#search-everything): notes, clips, posts, boards, files, commands, the guide and what is open. Also inside a Browser page, where a site's own <kbd>Ctrl</kbd>+<kbd>K</kbd> then does not reach the page |
+| <kbd>Alt</kbd>+<kbd>Space</kbd> | Search Everything too, when no other program holds the key (a launcher often does). Not inside a Browser page |
 | <kbd>Ctrl</kbd>+<kbd>,</kbd> | Settings |
 | <kbd>Ctrl</kbd>+<kbd>O</kbd> | Open a folder |
 | <kbd>Ctrl</kbd>+<kbd>B</kbd> | Show or hide the file tree |
@@ -110,7 +112,8 @@ While you are typing text, single-letter keys (<kbd>V</kbd> and the others) do n
 
 | Key | What it does |
 |---|---|
-| <kbd>↑</kbd> / <kbd>↓</kbd>, <kbd>Enter</kbd> | Choose and run (the command palette, open by name) |
+| <kbd>↑</kbd> / <kbd>↓</kbd>, <kbd>Enter</kbd> | Choose and run (the command palette, open by name, Search Everything) |
+| <kbd>Tab</kbd> / <kbd>Shift</kbd>+<kbd>Tab</kbd> | In Search Everything: the next / previous kind (All, Notes, Clips, Posts, Files, Commands, Guide). `>` typed first: commands only |
 | <kbd>Esc</kbd> | Close, cancel |
 
 ---
