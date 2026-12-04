@@ -89,6 +89,26 @@ impl DraggedTab {
     pub(super) fn is_other_pane(&self, section: u32, pane: u32) -> bool {
         self.section != section || self.pane != pane
     }
+
+    /// A column of an SNS Columns pane, carried from its cell or chip in
+    /// the pane's row (`social_deck`): it carries the pane too.
+    pub(super) fn column(section: u32, pane: u32, column: usize) -> Self {
+        Self {
+            section,
+            pane,
+            kind: PaneKind::Social,
+            tab: Some((TabFamily::Column, column)),
+        }
+    }
+
+    /// The column it carries, when it comes from the row of `pane` of
+    /// `section`.
+    pub(super) fn column_from(&self, section: u32, pane: u32) -> Option<usize> {
+        match self.tab {
+            Some((TabFamily::Column, column)) if !self.is_other_pane(section, pane) => Some(column),
+            _ => None,
+        }
+    }
 }
 
 /// The chip under the cursor while a tab is dragged.
@@ -269,6 +289,9 @@ impl Shell {
         };
         // A closing pane is no place to drop a tab on.
         let leaving = self.closing.contains(&(section, id));
+        // An SNS Columns pane showing its columns draws its own row where
+        // the strip is: each column's header is its tab (`social_deck`).
+        let own_row = kind == PaneKind::Social && self.draws_column_row(section, id);
 
         // Browser and SNS Columns panes show their browsers; until those
         // exist (and where there is no embedded browser) the placeholder.
@@ -306,6 +329,7 @@ impl Shell {
             // Children clip to a rectangle, so anything flush with the card's
             // corners has to round them itself.
             .rounded_b(ui::card_inner_radius())
+            .when(own_row, |body| body.rounded_t(ui::card_inner_radius()))
             .overflow_hidden()
             .child(content);
 
@@ -330,7 +354,7 @@ impl Shell {
             .on_drop(cx.listener(move |this, drag: &DraggedTab, _, cx| {
                 this.drop_on_pane(drag, section, id, cx)
             }))
-            .child(self.render_tab_strip(section, id, kind, focused, scale, cx))
+            .when(!own_row, |card| card.child(self.render_tab_strip(section, id, kind, focused, scale, cx)))
             .child(body)
             // Lights the card from the top where a drop would land; the
             // content below stays clear.

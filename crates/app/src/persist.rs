@@ -78,6 +78,8 @@ pub struct SavedState {
     pub workspace_folder: Option<String>,
     /// Site ids of the SNS columns, left to right.
     pub social_columns: Vec<String>,
+    /// Where the columns each SNS Columns pane shows start.
+    pub social_runs: Vec<SavedRun>,
     /// The notes open in each Notes pane that has any.
     pub open_notes: Vec<SavedNotes>,
     /// The pages open in each Browser pane.
@@ -95,6 +97,16 @@ pub struct SavedNotes {
     pub files: Vec<String>,
     /// Position in `files` of the note that shows.
     pub active: usize,
+}
+
+/// The columns one SNS Columns pane shows side by side, kept as the
+/// first of them: a place in `social_columns`, from 0.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct SavedRun {
+    /// Ids of the section and the pane, as in `sections`.
+    pub section: u32,
+    pub pane: u32,
+    pub first: usize,
 }
 
 /// The pages open in one Browser pane, as tabs from left to right.
@@ -213,6 +225,10 @@ pub struct Layout {
     pub workspace_folder: Option<String>,
     /// The SNS columns: which sites, in what order.
     pub social: Columns,
+    /// Where each SNS Columns pane's columns start. A pane missing here,
+    /// or with a place past the last column, starts where the selected
+    /// column is, as before runs were saved.
+    pub social_runs: Vec<SavedRun>,
     /// The notes to open again, per Notes pane. They belong to
     /// `workspace_folder`: a start that opens another folder drops them.
     pub open_notes: Vec<SavedNotes>,
@@ -238,6 +254,7 @@ impl Default for Layout {
             window: None,
             workspace_folder: None,
             social: Columns::default(),
+            social_runs: Vec::new(),
             open_notes: Vec::new(),
             open_pages: Vec::new(),
         }
@@ -265,6 +282,7 @@ impl Layout {
             window: self.window,
             workspace_folder: self.workspace_folder.as_deref(),
             social: &self.social,
+            social_runs: self.social_runs.clone(),
             open_notes: self.open_notes.clone(),
             open_pages: self.open_pages.clone(),
         })
@@ -293,6 +311,7 @@ pub struct LayoutView<'a> {
     pub window: Option<SavedWindow>,
     pub workspace_folder: Option<&'a str>,
     pub social: &'a Columns,
+    pub social_runs: Vec<SavedRun>,
     pub open_notes: Vec<SavedNotes>,
     pub open_pages: Vec<SavedPages>,
 }
@@ -350,6 +369,7 @@ pub fn capture(view: &LayoutView) -> SavedState {
             .into_iter()
             .map(str::to_string)
             .collect(),
+        social_runs: view.social_runs.clone(),
         open_notes: view.open_notes.clone(),
         open_pages: view.open_pages.clone(),
         sections,
@@ -481,6 +501,15 @@ pub fn parse(text: &str) -> Restored {
         }
         Some(_) => issues.push(Issue::BadPart("social_columns")),
     }
+    // Missing (a file from before runs were saved): every pane starts where
+    // the selected column is, as it did then.
+    match root.get("social_runs") {
+        None => {}
+        Some(Value::Array(entries)) => {
+            layout.social_runs = entries.iter().filter_map(parse_social_run).collect();
+        }
+        Some(_) => issues.push(Issue::BadPart("social_runs")),
+    }
     match root.get("open_notes") {
         None => {}
         Some(Value::Array(entries)) => {
@@ -496,6 +525,24 @@ pub fn parse(text: &str) -> Restored {
         Some(_) => issues.push(Issue::BadPart("open_pages")),
     }
     Restored { layout, issues }
+}
+
+/// One SNS Columns pane's run. An entry of the wrong shape, or with a place
+/// no column can have, is skipped: the pane starts where the selected
+/// column is. Whether the pane exists, and a place past the last column of
+/// fewer, is the shell's to check.
+fn parse_social_run(value: &Value) -> Option<SavedRun> {
+    let object = value.as_object()?;
+    let id = |key: &str| object.get(key)?.as_u64().and_then(|id| u32::try_from(id).ok());
+    let first = object
+        .get("first")?
+        .as_u64()
+        .filter(|first| *first < crate::social::MAX_COLUMNS as u64)?;
+    Some(SavedRun {
+        section: id("section")?,
+        pane: id("pane")?,
+        first: first as usize,
+    })
 }
 
 /// One pane's open notes. An entry of the wrong shape, or without a usable
@@ -989,6 +1036,11 @@ mod tests {
         });
         layout.workspace_folder = Some("C:/Users/me/vault".to_string());
         layout.social = Columns::from_site_ids(["x", "threads", "x"]);
+        layout.social_runs = vec![SavedRun {
+            section: 4,
+            pane: 2,
+            first: 1,
+        }];
         layout.open_notes = vec![SavedNotes {
             section: 1,
             pane: 2,
@@ -1063,6 +1115,75 @@ mod tests {
         let bad = parse("{\"version\":1,\"social_columns\":\"x\"}");
         assert_eq!(bad.layout.social, Columns::default());
         assert_eq!(bad.issues, vec![Issue::BadPart("social_columns")]);
+    }
+
+    #[test]
+    fn the_sns_runs_load_back_and_unusable_entries_are_skipped() {
+        let text = r#"{"version":1,"social_columns":["x","tiktok","threads","youtube"],"social_runs":[
+            {"section":1,"pane":2,"first":2},
+            {"section":4,"pane":7,"first":0,"future_field":true},
+            {"section":1,"pane":3,"first":6},
+            {"section":1,"pane":4,"first":-1},
+            {"section":1,"pane":5,"first":"2"},
+            {"section":1,"first":1},
+            {"section":99999999999,"pane":1,"first":1},
+            "nonsense"]}"#;
+        let restored = parse(text);
+        assert_eq!(restored.issues, vec![]);
+        assert_eq!(
+            restored.layout.social_runs,
+            vec![
+                SavedRun {
+                    section: 1,
+                    pane: 2,
+                    first: 2
+                },
+                SavedRun {
+                    section: 4,
+                    pane: 7,
+                    first: 0
+                },
+            ]
+        );
+        // Not a list: none, and reported; the columns load all the same.
+        let bad = parse(r#"{"version":1,"social_columns":["x"],"social_runs":{"first":1}}"#);
+        assert!(bad.layout.social_runs.is_empty());
+        assert_eq!(bad.layout.social.site_ids(), ["x"]);
+        assert_eq!(bad.issues, vec![Issue::BadPart("social_runs")]);
+        // Written under its own name, each run as its section, pane and
+        // first column.
+        let mut layout = Layout::default();
+        layout.social_runs = vec![SavedRun {
+            section: 1,
+            pane: 2,
+            first: 3,
+        }];
+        let value: Value = serde_json::from_str(&to_json(&layout.capture())).unwrap();
+        assert_eq!(value["social_runs"], serde_json::json!([{ "section": 1, "pane": 2, "first": 3 }]));
+    }
+
+    #[test]
+    fn a_layout_saved_before_runs_were_kept_loads_as_before() {
+        // What v0.3.50 wrote: the columns, and no runs.
+        let text = r#"{"version":1,"active_section":0,"social_columns":["instagram","x","tiktok","threads"],
+            "sections":[{"id":1,"name":"Social","focused":2,"panes":{"pane":2,"view":"social"}}]}"#;
+        let restored = parse(text);
+        assert_eq!(restored.issues, vec![]);
+        assert!(restored.layout.social_runs.is_empty());
+        assert_eq!(restored.layout.social.site_ids(), ["instagram", "x", "tiktok", "threads"]);
+        assert_eq!(kinds(restored.layout.sections.active()), [PaneKind::Social]);
+        // The runs change nothing else that loads: with them or without,
+        // the rest comes back the same. (An older build passes over the
+        // part it does not know, as `a_newer_version_is_read_...` shows.)
+        let mut value: Value = serde_json::from_str(&to_json(&changed_layout().capture())).unwrap();
+        let runs = value.as_object_mut().unwrap().remove("social_runs").unwrap();
+        let without = parse(&value.to_string());
+        value["social_runs"] = runs;
+        let with = parse(&value.to_string());
+        assert_eq!(with.issues, without.issues);
+        let mut expected = without.layout.capture();
+        expected.social_runs = changed_layout().social_runs;
+        assert_eq!(with.layout.capture(), expected);
     }
 
     #[test]

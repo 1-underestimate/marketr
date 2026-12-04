@@ -166,6 +166,7 @@ impl Shell {
             window: self.window_bounds,
             workspace_folder: tree.folder(),
             social: &self.social,
+            social_runs: self.saved_column_runs(),
             open_notes: self.saved_notes(cx),
             open_pages: self.saved_pages(cx),
         })

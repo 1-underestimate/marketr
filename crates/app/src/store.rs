@@ -701,6 +701,7 @@ mod tests {
             }),
             workspace_folder: Some("D:/vault"),
             social: &layout.social,
+            social_runs: Vec::new(),
             open_notes: Vec::new(),
             open_pages: Vec::new(),
         };

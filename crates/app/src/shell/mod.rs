@@ -45,6 +45,7 @@ mod section_row;
 mod settings;
 mod sidebar;
 mod social;
+mod social_deck;
 mod status_note;
 mod storyboard;
 mod strip_motion;
@@ -132,6 +133,9 @@ pub struct Shell {
     social_selected: Option<usize>,
     /// How many columns fit in each SNS Columns pane, as last measured.
     social_room: HashMap<(u32, u32), usize>,
+    /// Where each SNS Columns pane's run of columns starts (saved), and
+    /// its row's width and More menu (`social_deck`).
+    deck: social_deck::DeckState,
     /// How many tile columns each empty tab's chooser has, from the room
     /// last measured, by (section id, pane id).
     chooser_columns: HashMap<(u32, u32), usize>,
@@ -202,6 +206,7 @@ impl Shell {
             window: _,
             workspace_folder,
             social,
+            social_runs,
             open_notes,
             open_pages,
         } = layout;
@@ -297,6 +302,7 @@ impl Shell {
             social,
             social_selected: None,
             social_room: HashMap::new(),
+            deck: social_deck::DeckState::new(social_runs),
             chooser_columns: HashMap::new(),
             pane_area: ui::initial_pane_area(nav_expanded),
             notes_graph: false,
@@ -328,6 +334,8 @@ impl Shell {
             clips,
             _subscriptions: subscriptions,
         };
+        // A restored SNS run keeps its place: its first column is selected.
+        shell.select_restored_column();
         if shell.developer_mode {
             shell.find_tools(cx);
         }
@@ -739,6 +747,7 @@ impl Shell {
         let active = self.sections.active_mut();
         if active.id == section && active.panes.swap(drag.pane, pane) {
             self.swap_browsers(section, drag.pane, pane);
+            self.swap_column_runs(section, drag.pane, pane);
             self.swap_notes(section, drag.pane, pane);
             self.swap_storyboards(section, drag.pane, pane);
             self.swap_clips(section, drag.pane, pane);

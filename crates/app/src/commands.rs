@@ -42,6 +42,16 @@ pub enum Command {
     PreviousTab,
     /// Adds a column for the site with this id to the SNS columns.
     AddColumn(&'static str),
+    /// Selects the SNS column right (or left) of the selected one, going
+    /// round at the ends; the panes bring it into view. Ctrl+PageDown and
+    /// PageUp do the same in a focused SNS Columns pane.
+    NextColumn,
+    PreviousColumn,
+    /// Moves the selected SNS column one place in the order.
+    MoveColumnLeft,
+    MoveColumnRight,
+    /// Closes the selected SNS column and its pages.
+    CloseColumn,
     ToggleFileTree,
     ToggleNavigation,
     /// Swaps Notes panes between the editor and the graph.
@@ -155,6 +165,7 @@ impl Command {
         ]);
         all.extend((0..MAX_SECTIONS).map(Command::SwitchToSection));
         all.extend(social::SITES.iter().map(|site| Command::AddColumn(site.id)));
+        all.extend(COLUMN_COMMANDS);
         all.extend(FILE_COMMANDS);
         all.extend([
             Command::CommandPalette,
@@ -196,6 +207,11 @@ impl Command {
             Command::NextTab => "pane.next-tab".into(),
             Command::PreviousTab => "pane.previous-tab".into(),
             Command::AddColumn(site) => format!("social.add-column.{site}"),
+            Command::NextColumn => "social.next-column".into(),
+            Command::PreviousColumn => "social.previous-column".into(),
+            Command::MoveColumnLeft => "social.move-column-left".into(),
+            Command::MoveColumnRight => "social.move-column-right".into(),
+            Command::CloseColumn => "social.close-column".into(),
             Command::ToggleFileTree => "view.toggle-file-tree".into(),
             Command::ToggleNavigation => "view.toggle-navigation".into(),
             Command::ToggleNotesGraph => "notes.toggle-graph".into(),
@@ -251,6 +267,11 @@ impl Command {
             Command::ClipPage => "Browser",
             Command::Extract(_) => "Browser",
             Command::AddColumn(_) => "Social",
+            Command::NextColumn
+            | Command::PreviousColumn
+            | Command::MoveColumnLeft
+            | Command::MoveColumnRight
+            | Command::CloseColumn => "Social",
             Command::ToggleDock(_) | Command::ShowPanel(_) => "Dock",
             Command::NextSection
             | Command::PreviousSection
@@ -295,6 +316,11 @@ impl Command {
                 Some(site) => format!("Add {} Column", site.name),
                 None => format!("Add {id} Column"),
             },
+            Command::NextColumn => "Next Column".into(),
+            Command::PreviousColumn => "Previous Column".into(),
+            Command::MoveColumnLeft => "Move Column Left".into(),
+            Command::MoveColumnRight => "Move Column Right".into(),
+            Command::CloseColumn => "Close Column".into(),
             Command::ToggleFileTree => "Toggle File Tree".into(),
             Command::ToggleNavigation if labels.nav_expanded => "Collapse Navigation".into(),
             Command::ToggleNavigation => "Expand Navigation".into(),
@@ -392,6 +418,12 @@ impl Command {
             | Command::ToggleSectionFill
             | Command::ToggleTheme
             | Command::AddColumn(_)
+            // Free to carry one later; none taken from a view now.
+            | Command::NextColumn
+            | Command::PreviousColumn
+            | Command::MoveColumnLeft
+            | Command::MoveColumnRight
+            | Command::CloseColumn
             | Command::ShowPanel(_)
             | Command::NewSection
             | Command::CloseSection
@@ -428,6 +460,11 @@ impl Command {
             Command::NextTab => "icons/chevron-right.svg",
             Command::PreviousTab => "icons/chevron-left.svg",
             Command::AddColumn(_) => "icons/columns-3.svg",
+            Command::NextColumn => "icons/chevron-right.svg",
+            Command::PreviousColumn => "icons/chevron-left.svg",
+            Command::MoveColumnLeft => "icons/move-left.svg",
+            Command::MoveColumnRight => "icons/move-right.svg",
+            Command::CloseColumn => "icons/x.svg",
             Command::ToggleFileTree => "icons/folder-tree.svg",
             Command::ToggleNavigation => "icons/panel-left-open.svg",
             Command::ToggleNotesGraph => "icons/waypoints.svg",
@@ -463,6 +500,16 @@ impl Command {
         }
     }
 }
+
+/// What can be done to the selected SNS column, in palette order. Adding
+/// one is `AddColumn`, per site.
+pub const COLUMN_COMMANDS: [Command; 5] = [
+    Command::NextColumn,
+    Command::PreviousColumn,
+    Command::MoveColumnLeft,
+    Command::MoveColumnRight,
+    Command::CloseColumn,
+];
 
 /// The file tree's commands, in palette order.
 pub const FILE_COMMANDS: [Command; 10] = [
@@ -916,6 +963,35 @@ mod tests {
                 MenuEntry::Command(Command::Quit)
             ]
         );
+    }
+
+    #[test]
+    fn every_action_of_an_sns_column_has_a_command_in_the_palette() {
+        let ids: Vec<String> = COLUMN_COMMANDS.iter().map(|command| command.id()).collect();
+        assert_eq!(
+            ids,
+            [
+                "social.next-column",
+                "social.previous-column",
+                "social.move-column-left",
+                "social.move-column-right",
+                "social.close-column"
+            ]
+        );
+        let palette = Command::palette(4);
+        for command in COLUMN_COMMANDS {
+            assert_eq!(Command::from_id(&command.id()), Some(command));
+            assert_eq!(command.category(), "Social");
+            assert!(palette.contains(&command), "{command:?}");
+            // No key taken from a view; the palette and the row reach them.
+            assert_eq!(command.key(), None);
+        }
+        assert_eq!(Command::CloseColumn.palette_label(Labels::default()), "Social: Close Column");
+        // Adding and clipping were there already.
+        assert!(palette.contains(&Command::AddColumn("x")));
+        assert_eq!(Command::ClipPage.key(), Some("ctrl-d"));
+        // Ctrl+PageDown and PageUp still step the columns of a focused pane.
+        assert_eq!(Command::NextTab.key(), Some("ctrl-pagedown"));
     }
 
     #[test]
