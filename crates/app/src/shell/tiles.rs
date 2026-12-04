@@ -5,7 +5,6 @@ use gpui_kit::component::{
     ActiveTheme as _, Icon, Sizable as _,
     button::{Button, ButtonVariants as _},
     h_flex,
-    menu::DropdownMenu as _,
     resizable::{h_resizable, resizable_panel, v_resizable},
     v_flex,
 };
@@ -17,9 +16,8 @@ use std::time::Duration;
 use super::Shell;
 use super::actions;
 use super::browser::PageTab;
-use crate::commands::{Command, Labels};
+use crate::commands::Command;
 use crate::panes::{Node, PaneKind, SplitAxis};
-use crate::social;
 use crate::ui;
 use crate::views;
 
@@ -29,8 +27,6 @@ enum StripTab {
     Pane,
     /// A page of a Browser pane.
     Page(PageTab),
-    /// A column of an SNS Columns pane.
-    Column(PageTab),
     /// An open note of a Notes pane (or its empty tab).
     Note(PageTab),
 }
@@ -395,8 +391,9 @@ impl Shell {
     }
 
     /// The strip on top of a pane's card. Most panes have the one tab, the
-    /// pane itself. A Browser pane has a tab per page and an SNS Columns
-    /// pane a tab per column, like a browser's tab strip.
+    /// pane itself. A Browser pane has a tab per page and a Notes pane a
+    /// tab per note, like a browser's tab strip. An SNS Columns pane with
+    /// columns draws its own row instead (`social_deck`).
     fn render_tab_strip(
         &self,
         section: u32,
@@ -410,7 +407,6 @@ impl Shell {
         let several = pages.is_some();
         let own = |page: PageTab| match kind {
             PaneKind::Browser => StripTab::Page(page),
-            PaneKind::Social => StripTab::Column(page),
             _ => StripTab::Note(page),
         };
         let mut strip = h_flex()
@@ -452,11 +448,6 @@ impl Shell {
         }
         match kind {
             PaneKind::Browser if several => strip.child(self.render_new_tab_button(section, id, cx)),
-            // Its tabs close columns, so the pane has a button of its own.
-            PaneKind::Social if several => strip
-                .child(self.render_add_column_button(section, id))
-                .child(div().flex_1())
-                .child(self.render_close_pane_button(section, id, cx)),
             PaneKind::Notes => strip
                 .when(several, |strip| strip.child(self.render_new_note_tab_button(section, id, cx)))
                 .child(div().flex_1())
@@ -500,46 +491,6 @@ impl Shell {
                     this.focus_pane(section, id, cx);
                     this.new_note_tab(section, id, cx);
                 })),
-        )
-    }
-
-    /// The + after an SNS Columns pane's tabs: a menu of the sites a
-    /// column can show, from the registry.
-    fn render_add_column_button(&self, section: u32, id: u32) -> impl IntoElement {
-        strip_control().pl(px(ui::TAB_GAP)).child(
-            Button::new(SharedString::from(format!("add-column-{section}-{id}")))
-                .ghost()
-                .xsmall()
-                .rounded(px(ui::PILL_RADIUS))
-                .icon(Icon::default().path("icons/plus.svg"))
-                .dropdown_menu(|menu, _, _| {
-                    social::SITES.iter().fold(menu, |menu, site| {
-                        let command = Command::AddColumn(site.id);
-                        menu.menu_with_icon(
-                            command.title(Labels::default()),
-                            Icon::default().path(command.icon_path()),
-                            actions::action(command),
-                        )
-                    })
-                }),
-        )
-    }
-
-    /// Closes the pane, at the right end of a strip whose tabs close
-    /// something else.
-    fn render_close_pane_button(&self, section: u32, id: u32, cx: &mut Context<Self>) -> impl IntoElement {
-        strip_control().child(
-            Button::new(SharedString::from(format!("close-pane-{section}-{id}")))
-                .ghost()
-                .xsmall()
-                .rounded(px(ui::PILL_RADIUS))
-                .icon(Icon::default().path("icons/x.svg"))
-                .tooltip_with_action(
-                    "Close pane",
-                    actions::action(Command::ClosePane).as_ref(),
-                    None,
-                )
-                .on_click(cx.listener(move |this, _, _, cx| this.close_pane(section, id, cx))),
         )
     }
 
@@ -595,7 +546,6 @@ impl Shell {
         let (page, family) = match &tab {
             StripTab::Pane => (None, TabFamily::Page),
             StripTab::Page(page) => (Some(page), TabFamily::Page),
-            StripTab::Column(column) => (Some(column), TabFamily::Column),
             StripTab::Note(note) => (Some(note), TabFamily::Note),
         };
         // The tab whose content the pane shows, and whether it is lit.

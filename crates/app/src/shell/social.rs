@@ -242,15 +242,20 @@ impl Shell {
     }
 
     /// The runs as they are saved: where each SNS Columns pane's columns
-    /// start, for each pane that has measured or kept a run.
+    /// start, for each pane that has a run of its own (restored, or written
+    /// down when the columns or the selection changed). A pane without one
+    /// starts where the selected column is, so it has nothing to save; and
+    /// a layout saved before runs were kept is not written again just
+    /// because a pane was measured.
     pub(super) fn saved_column_runs(&self) -> Vec<SavedRun> {
         self.column_panes()
             .into_iter()
             .filter_map(|(section, pane)| {
+                let kept = self.deck.first(section, pane)?;
                 let first = if self.social_room.contains_key(&(section, pane)) {
                     self.column_first(section, pane)
                 } else {
-                    self.deck.first(section, pane)?
+                    kept
                 };
                 Some(SavedRun { section, pane, first })
             })

@@ -597,17 +597,26 @@ mod on_windows {
                 .into_any_element()
         }
 
-        /// A column that does not fit: the site's mark alone, quiet. Under
-        /// the pointer its name grows beside the mark (a tooltip would open
-        /// under the page). A click brings the column into view with the
-        /// least sliding and selects it; a drag onto a cell or another chip
-        /// moves it there.
+        /// A column that does not fit: the site's mark alone, quiet (in the
+        /// muted text colour, as an idle icon is, so it does not read as a
+        /// cell's own mark). Under the pointer the mark takes the site's
+        /// colour and its name grows beside it (a tooltip would open under
+        /// the page). A click brings the column into view with the least
+        /// sliding and selects it; a drag onto a cell or another chip moves
+        /// it there.
         fn render_column_chip(&self, section: u32, pane: u32, column: Column, behind: Hsla, cx: &mut Context<Self>) -> Div {
             let (id, site) = (column.id, column.site);
             let group = SharedString::from(format!("deck-chip-{section}-{pane}-{id}"));
             let theme = cx.theme();
-            let (fg, hover, drop) = (theme.foreground, theme.secondary, theme.drop_target);
+            let (fg, muted, hover, drop) = (theme.foreground, theme.muted_foreground, theme.secondary, theme.drop_target);
             let mark = ui::mark_colour(site.accent, behind, fg);
+            let icon = |colour: Hsla| {
+                Icon::default()
+                    .path(site.icon)
+                    .w(px(ui::DECK_MARK_SIZE))
+                    .h(px(ui::DECK_MARK_SIZE))
+                    .text_color(colour)
+            };
             let from_this_row = move |drag: &DraggedTab| drag.column_from(section, pane).filter(|moved| *moved != id);
             let chip = h_flex()
                 .id(group.clone())
@@ -620,21 +629,35 @@ mod on_windows {
                 .rounded(px(ui::ROW_RADIUS))
                 .cursor_pointer()
                 .hover(move |style| style.bg(hover))
+                // The quiet mark and the coloured one, one over the other:
+                // the pointer swaps them.
                 .child(
                     div()
                         .flex_none()
-                        .opacity(ui::TAB_MARK_IDLE_OPACITY)
-                        .group_hover(group.clone(), |style| style.opacity(1.))
+                        .relative()
+                        .size(px(ui::DECK_MARK_SIZE))
                         .child(
-                            Icon::default()
-                                .path(site.icon)
-                                .w(px(ui::DECK_MARK_SIZE))
-                                .h(px(ui::DECK_MARK_SIZE))
-                                .text_color(mark),
+                            div()
+                                .absolute()
+                                .inset_0()
+                                .group_hover(group.clone(), |style| style.opacity(0.))
+                                .child(icon(muted)),
+                        )
+                        .child(
+                            div()
+                                .absolute()
+                                .inset_0()
+                                .opacity(0.)
+                                .group_hover(group.clone(), |style| style.opacity(1.))
+                                .child(icon(mark)),
                         ),
                 )
                 .child(
                     div()
+                        // An id keeps its hover state between frames: the
+                        // width is laid out before the chip's hover is known
+                        // in a frame, so without one the name never grows.
+                        .id(SharedString::from(format!("{group}-name")))
                         .max_w(px(0.))
                         .overflow_hidden()
                         .whitespace_nowrap()
