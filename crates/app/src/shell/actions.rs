@@ -138,6 +138,7 @@ impl Shell {
             Command::ClosePane => self.close_focused(cx),
             Command::NewBrowserTab => self.new_tab_in_focused(cx),
             Command::ClipPage => self.clip_focused_page(cx),
+            Command::Extract(kind) => self.extract_focused_page(kind, cx),
             Command::NextTab => self.step_tab(true, cx),
             Command::PreviousTab => self.step_tab(false, cx),
             Command::AddColumn(site) => self.add_column(site, window, cx),

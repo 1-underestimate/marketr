@@ -82,6 +82,10 @@ pub(crate) enum NativeEvent {
     Suspended(Result<bool, String>),
     Cleared { what: ClearData, result: Result<(), String> },
     Selection(Result<String, String>),
+    /// An extract script answered: `seq` names the request, `devtools`
+    /// says the answer is `Runtime.evaluate`'s (a pick), else the script's
+    /// own JSON.
+    Extract { seq: u64, devtools: bool, result: Result<String, String> },
     ProcessFailed(i32),
 }
 
@@ -1066,6 +1070,49 @@ impl NativeWeb {
         if let Err(e) = unsafe { self.core.ExecuteScript(&script, &handler) } {
             Self::send(&self.tx, NativeEvent::Selection(Err(e.message().to_string())));
         }
+    }
+
+    /// Run one of the fixed extract scripts that answer at once; the result
+    /// arrives as `Extract`.
+    pub fn run_extract(&self, script: &'static str, seq: u64) {
+        let tx = self.tx.clone();
+        let handler = ExecuteScriptCompletedHandler::create(Box::new(move |result, json| {
+            let result = result.map(|()| json).map_err(|e| e.message().to_string());
+            Self::send(&tx, NativeEvent::Extract { seq, devtools: false, result });
+            Ok(())
+        }));
+        // SAFETY: the script is a constant; the handler is reference counted.
+        if let Err(e) = unsafe { self.core.ExecuteScript(&HSTRING::from(script), &handler) } {
+            Self::send(&self.tx, NativeEvent::Extract { seq, devtools: false, result: Err(e.message().to_string()) });
+        }
+    }
+
+    /// Start picking similar items: the fixed pick script runs through the
+    /// DevTools protocol, which answers once its promise does (the user
+    /// clicked an item, or picking was cancelled). The answer arrives as
+    /// `Extract` with `devtools`.
+    pub fn run_pick(&self, seq: u64) {
+        let tx = self.tx.clone();
+        let handler = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |result, json| {
+            let result = result.map(|()| json).map_err(|e| e.message().to_string());
+            Self::send(&tx, NativeEvent::Extract { seq, devtools: true, result });
+            Ok(())
+        }));
+        let params = crate::extract::pick_params();
+        // SAFETY: constant method and script; the handler is reference counted.
+        let started = unsafe {
+            self.core.CallDevToolsProtocolMethod(&HSTRING::from("Runtime.evaluate"), &HSTRING::from(params), &handler)
+        };
+        if let Err(e) = started {
+            Self::send(&self.tx, NativeEvent::Extract { seq, devtools: true, result: Err(e.message().to_string()) });
+        }
+    }
+
+    /// End a pick that is waiting; its answer (`null`) arrives as `Extract`.
+    pub fn cancel_pick(&self) {
+        let handler = ExecuteScriptCompletedHandler::create(Box::new(|_, _| Ok(())));
+        // SAFETY: the script is a constant; the handler is reference counted.
+        let _ = unsafe { self.core.ExecuteScript(&HSTRING::from(crate::extract::CANCEL_PICK_SCRIPT), &handler) };
     }
 
     /// Run `script` in the page and get its JSON result (a test hook).

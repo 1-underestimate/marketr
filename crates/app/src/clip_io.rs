@@ -22,7 +22,7 @@ use crate::tree_model;
 /// Largest note in `clips/` that is read as a clip. One written here is at
 /// most about 50 KB (a 10,000-character quote, escaped); a bigger file was
 /// made elsewhere, and reading it would only slow the list down.
-const MAX_CLIP_NOTE_BYTES: u64 = 1024 * 1024;
+pub(crate) const MAX_CLIP_NOTE_BYTES: u64 = 1024 * 1024;
 
 /// The note a browser clip becomes, its address cleaned (see
 /// `app_core::clean_url`). `offset_minutes` is the user's UTC offset at
@@ -162,7 +162,14 @@ fn read_row(folder: &Workspace, path: &RelPath, size: Option<u64>) -> Option<Arc
     }
     let text = folder.read_text(path).ok()?;
     let clip = Clip::from_markdown(&text.text)?;
-    Some(Arc::new(ClipRow::new(path.as_str(), &clip)))
+    let mut row = ClipRow::new(path.as_str(), &clip);
+    // A page extract has no quote: its row names what was extracted.
+    if row.excerpt.is_empty()
+        && let Some(kind) = app_core::ExtractKind::of_note(&text.text)
+    {
+        row.excerpt = kind.label().to_string();
+    }
+    Some(Arc::new(row))
 }
 
 #[cfg(test)]

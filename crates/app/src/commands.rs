@@ -33,6 +33,9 @@ pub enum Command {
     /// pane, or the column of an SNS Columns pane. Its key works while a
     /// page has the keyboard.
     ClipPage,
+    /// Reads the page of the focused Browser pane into a clip note: its
+    /// text, its links, its tables, or the list the user points at.
+    Extract(app_core::ExtractKind),
     /// The tab right of the showing one in the focused pane (a page, a
     /// note or an SNS column), going round at the end.
     NextTab,
@@ -124,6 +127,9 @@ impl Command {
             Command::PreviousTab,
             Command::NewBrowserTab,
             Command::ClipPage,
+        ]);
+        all.extend(app_core::ExtractKind::ALL.map(Command::Extract));
+        all.extend([
             Command::ToggleFileTree,
             Command::ToggleNavigation,
             Command::ToggleNotesGraph,
@@ -186,6 +192,7 @@ impl Command {
             Command::ClosePane => "pane.close".into(),
             Command::NewBrowserTab => "browser.new-tab".into(),
             Command::ClipPage => "browser.clip-page".into(),
+            Command::Extract(kind) => format!("browser.extract.{}", kind.id()),
             Command::NextTab => "pane.next-tab".into(),
             Command::PreviousTab => "pane.previous-tab".into(),
             Command::AddColumn(site) => format!("social.add-column.{site}"),
@@ -242,6 +249,7 @@ impl Command {
             Command::NewTab | Command::ClosePane | Command::NextTab | Command::PreviousTab => "Pane",
             Command::NewBrowserTab => "Browser",
             Command::ClipPage => "Browser",
+            Command::Extract(_) => "Browser",
             Command::AddColumn(_) => "Social",
             Command::ToggleDock(_) | Command::ShowPanel(_) => "Dock",
             Command::NextSection
@@ -275,6 +283,12 @@ impl Command {
             // Not "New Tab": that is the empty tab, listed beside it.
             Command::NewBrowserTab => "New Browser Tab".into(),
             Command::ClipPage => "Clip Page".into(),
+            Command::Extract(kind) => match kind {
+                app_core::ExtractKind::Text => "Extract Text".into(),
+                app_core::ExtractKind::Links => "Extract Links".into(),
+                app_core::ExtractKind::Table => "Extract Table".into(),
+                app_core::ExtractKind::List => "Pick Similar Items".into(),
+            },
             Command::NextTab => "Next Tab".into(),
             Command::PreviousTab => "Previous Tab".into(),
             Command::AddColumn(id) => match social::site(id) {
@@ -373,6 +387,7 @@ impl Command {
             | Command::RefreshFileTree
             | Command::CollapseAllFolders => None,
             Command::NewBrowserTab
+            | Command::Extract(_)
             | Command::ToggleNavigation
             | Command::ToggleSectionFill
             | Command::ToggleTheme
@@ -404,6 +419,12 @@ impl Command {
             Command::ClosePane => "icons/square-x.svg",
             Command::NewBrowserTab => "icons/plus.svg",
             Command::ClipPage => crate::ui::CLIP_ICON,
+            Command::Extract(kind) => match kind {
+                app_core::ExtractKind::Text => crate::ui::EXTRACT_TEXT_ICON,
+                app_core::ExtractKind::Links => crate::ui::EXTRACT_LINKS_ICON,
+                app_core::ExtractKind::Table => crate::ui::EXTRACT_TABLE_ICON,
+                app_core::ExtractKind::List => crate::ui::EXTRACT_LIST_ICON,
+            },
             Command::NextTab => "icons/chevron-right.svg",
             Command::PreviousTab => "icons/chevron-left.svg",
             Command::AddColumn(_) => "icons/columns-3.svg",
@@ -515,10 +536,13 @@ pub fn menus() -> Vec<MenuSpec> {
         c(Open(PaneKind::Browser)),
         c(NewBrowserTab),
         c(ClipPage),
+    ];
+    browser.extend(app_core::ExtractKind::ALL.map(|kind| c(Extract(kind))));
+    browser.extend([
         c(Open(PaneKind::Clips)),
         Separator,
         c(Open(PaneKind::Social)),
-    ];
+    ]);
     browser.extend(social::SITES.iter().map(|site| c(AddColumn(site.id))));
     browser.extend([Separator, c(Open(PaneKind::Analytics))]);
     vec![
@@ -839,6 +863,32 @@ mod tests {
         for (index, kind) in PaneKind::OPENABLE[..9].iter().enumerate() {
             let key = Command::Open(*kind).key().map(str::to_string);
             assert_eq!(key, Some(format!("ctrl-{}", index + 1)), "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn extract_commands_sit_under_clip_page_without_keys() {
+        use app_core::ExtractKind;
+        let ids: Vec<String> = ExtractKind::ALL.map(|kind| Command::Extract(kind).id()).to_vec();
+        assert_eq!(
+            ids,
+            ["browser.extract.text", "browser.extract.links", "browser.extract.table", "browser.extract.list"]
+        );
+        let titles = ExtractKind::ALL.map(|kind| Command::Extract(kind).title(Labels::default()));
+        assert_eq!(titles, ["Extract Text", "Extract Links", "Extract Table", "Pick Similar Items"]);
+        let browser = &menus()[4];
+        let clip = browser
+            .entries
+            .iter()
+            .position(|entry| *entry == MenuEntry::Command(Command::ClipPage))
+            .unwrap();
+        for (offset, kind) in ExtractKind::ALL.into_iter().enumerate() {
+            let command = Command::Extract(kind);
+            assert_eq!(Command::from_id(&command.id()), Some(command));
+            assert_eq!(command.category(), "Browser");
+            assert_eq!(command.key(), None);
+            assert!(Command::palette(4).contains(&command));
+            assert_eq!(browser.entries[clip + 1 + offset], MenuEntry::Command(command));
         }
     }
 

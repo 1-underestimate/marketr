@@ -45,9 +45,9 @@ const CUT_LINE: &str = "[The selection was cut here.]";
 /// a line could start an image or a link (`[`, `]`), a wikilink or an
 /// embed, raw HTML (`<`), a tag (`#`) or a table (`|`). The backslash
 /// itself, so the page can not undo an escape.
-const QUOTE_ESCAPES: [char; 6] = ['\\', '[', ']', '<', '#', '|'];
+pub(crate) const QUOTE_ESCAPES: [char; 6] = ['\\', '[', ']', '<', '#', '|'];
 /// Characters escaped in the heading and in a link's text.
-const TITLE_ESCAPES: [char; 5] = ['\\', '[', ']', '<', '#'];
+pub(crate) const TITLE_ESCAPES: [char; 5] = ['\\', '[', ']', '<', '#'];
 
 /// Query parameters dropped from a clipped address, by name, ignoring case:
 /// the ones that carry sign-ins, keys and signatures.
@@ -158,26 +158,7 @@ impl Clip {
     /// `#`, quotes and leading dashes that would change plain YAML.
     pub fn to_markdown(&self) -> String {
         let c = self.normalized();
-        let mut out = String::with_capacity(c.title.len() * 3 + c.selection.len() + 200);
-        out.push_str("---\ntype: clip\n");
-        out.push_str(&format!("url: {}\n", yaml_quote(&c.url)));
-        out.push_str(&format!("title: {}\n", yaml_quote(&c.title)));
-        out.push_str(&format!(
-            "clipped: {}\n",
-            format_rfc3339(c.clipped, c.offset_minutes)
-        ));
-        out.push_str("---\n\n");
-        let heading = one_line(&c.title);
-        let heading = if heading.is_empty() {
-            host(&c.url).unwrap_or_default().to_owned()
-        } else {
-            heading
-        };
-        if !heading.is_empty() {
-            // Escaped so a title can not add `#tags`, `[[links]]` or HTML
-            // to the note.
-            out.push_str(&format!("# {}\n\n", escape(&heading, &TITLE_ESCAPES)));
-        }
+        let mut out = c.head_markdown(None);
         if !c.selection.is_empty() {
             out.push_str(&quote_markdown(&c.selection));
             out.push('\n');
@@ -281,6 +262,37 @@ impl Clip {
         }
     }
 
+    /// The start of every clip note: the frontmatter, with `extract: <kind>`
+    /// last for a page extract, and the `# title` heading (the host when
+    /// there is no title). Ends with a blank line. Expects a clip made by
+    /// [`Clip::new`].
+    pub(crate) fn head_markdown(&self, extract: Option<&str>) -> String {
+        let mut out = String::with_capacity(self.title.len() * 3 + self.url.len() + 200);
+        out.push_str("---\ntype: clip\n");
+        out.push_str(&format!("url: {}\n", yaml_quote(&self.url)));
+        out.push_str(&format!("title: {}\n", yaml_quote(&self.title)));
+        out.push_str(&format!(
+            "clipped: {}\n",
+            format_rfc3339(self.clipped, self.offset_minutes)
+        ));
+        if let Some(kind) = extract {
+            out.push_str(&format!("extract: {kind}\n"));
+        }
+        out.push_str("---\n\n");
+        let heading = one_line(&self.title);
+        let heading = if heading.is_empty() {
+            host(&self.url).unwrap_or_default().to_owned()
+        } else {
+            heading
+        };
+        if !heading.is_empty() {
+            // Escaped so a title can not add `#tags`, `[[links]]` or HTML
+            // to the note.
+            out.push_str(&format!("# {}\n\n", escape(&heading, &TITLE_ESCAPES)));
+        }
+        out
+    }
+
     fn normalized(&self) -> Clip {
         Clip::new(
             self.url.clone(),
@@ -310,18 +322,25 @@ impl Workspace {
                 "only http and https pages can be clipped",
             ));
         }
-        let file = TextFile::new(clip.to_markdown());
+        self.save_in_clips(&clip.file_name(), clip.to_markdown())
+    }
+
+    /// Writes `text` as a new note named `base` in [`CLIPS_DIR`] (created
+    /// when missing), the way [`Workspace::save_clip`] does: a taken name
+    /// gets a copy suffix, nothing is overwritten and no half-written note
+    /// is left on disk.
+    pub(crate) fn save_in_clips(&self, base: &str, text: String) -> Result<RelPath> {
+        let file = TextFile::new(text);
         match self.create_dir("", CLIPS_DIR) {
             Ok(_) | Err(FsError::AlreadyExists(_)) => {}
             Err(e) => return Err(e),
         }
-        let base = clip.file_name();
         let mut reserved = None;
         for n in 0..MAX_COPY_ATTEMPTS {
             let name = if n == 0 {
-                base.clone()
+                base.to_owned()
             } else {
-                copy_name(&base, n, false)
+                copy_name(base, n, false)
             };
             match self.create_file(CLIPS_DIR, &name) {
                 Ok(rel) => {
@@ -335,7 +354,7 @@ impl Workspace {
         let rel = reserved.ok_or_else(|| {
             FsError::AlreadyExists(format!(
                 "{CLIPS_DIR}/{}",
-                copy_name(&base, MAX_COPY_ATTEMPTS, false)
+                copy_name(base, MAX_COPY_ATTEMPTS, false)
             ))
         })?;
         let empty = TextFile::new("").stamp;
@@ -356,7 +375,7 @@ impl Workspace {
 
 /// True for an `http://` or `https://` address with a host and without
 /// whitespace or control characters.
-fn is_web_url(url: &str) -> bool {
+pub(crate) fn is_web_url(url: &str) -> bool {
     !url.chars().any(|c| c.is_whitespace() || c.is_control()) && host(url).is_some()
 }
 
@@ -389,7 +408,7 @@ fn host(url: &str) -> Option<&str> {
 
 /// Unified line breaks; control characters other than `\n` and tab, and
 /// bidi overrides (which can disguise text), removed.
-fn clean_text(s: &str) -> String {
+pub(crate) fn clean_text(s: &str) -> String {
     s.replace("\r\n", "\n")
         .replace('\r', "\n")
         .chars()
@@ -418,7 +437,7 @@ fn clean_selection(s: &str) -> String {
 }
 
 /// Whitespace runs (line breaks and tabs too) as one space, trimmed.
-fn one_line(s: &str) -> String {
+pub(crate) fn one_line(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
@@ -605,7 +624,7 @@ fn percent_decode(s: &str) -> String {
 }
 
 /// `s` with a backslash before each of `chars`.
-fn escape(s: &str, chars: &[char]) -> String {
+pub(crate) fn escape(s: &str, chars: &[char]) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
         if chars.contains(&c) {

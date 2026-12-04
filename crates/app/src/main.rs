@@ -15,6 +15,7 @@ mod clip_list;
 mod commands;
 mod developer;
 mod docks;
+mod extract_io;
 mod fuzzy;
 mod graph_layout;
 mod nav;
