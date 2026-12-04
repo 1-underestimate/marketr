@@ -61,6 +61,7 @@ fn the_wide_views_are_named_and_the_rest_read_at_the_minimum() {
             PaneKind::PostEditor,
             PaneKind::Preview,
             PaneKind::Clips,
+            PaneKind::Guide,
         ]
     );
     assert!(wide.iter().all(|kind| kind.comfortable_width() == WIDE_VIEW_MIN_WIDTH));
@@ -142,7 +143,7 @@ fn on_a_narrower_slot_two_sit_side_by_side_and_two_stack() {
 }
 
 #[test]
-fn a_view_that_needs_breadth_is_never_split_narrower_than_its_width() {
+fn a_view_that_needs_breadth_is_split_narrower_than_its_width_only_when_nothing_else_fits() {
     // A Calendar 900 wide: halves of 442 would be too narrow for it, so a
     // note goes under it.
     let narrow = space((900.0, 800.0));
@@ -167,11 +168,23 @@ fn a_view_that_needs_breadth_is_never_split_narrower_than_its_width() {
     let mut found = Vec::new();
     axes(tree.root(), &mut found);
     assert_eq!(found, [SplitAxis::Horizontal]);
-    // No room either way: New Tab refuses rather than squeeze the Calendar.
+    // Changed at the merge (2026-12-04): New Tab was refused here. Before
+    // the rule it opened beside the Calendar, which is left 442 wide, and
+    // the rule must not refuse what opened before: with no room at the
+    // comfortable width and none to stack, a pane splits side by side at
+    // the minimum (`plan`, step 4).
     let short = space((900.0, 400.0));
     let mut tree = PaneTree::new();
     tree.open_in(PaneKind::Calendar, &short);
-    assert_eq!(tree.new_tab(&short), None);
+    assert!(tree.new_tab(&short).is_some());
+    let mut found = Vec::new();
+    axes(tree.root(), &mut found);
+    assert_eq!(found, [SplitAxis::Horizontal]);
+    // Too small even for that: refused, as before.
+    let tiny = space((600.0, 400.0));
+    let mut tree = PaneTree::new();
+    tree.open_in(PaneKind::Calendar, &tiny);
+    assert_eq!(tree.new_tab(&tiny), None);
     assert_eq!(tree.leaf_count(), 1);
 }
 
@@ -192,73 +205,96 @@ fn a_column_goes_beside_the_widest_pane_when_the_focused_one_is_narrow() {
 }
 
 /// Whether a pane of `stays` in `slot` splits for `arriving`: side by side
-/// keeping both comfortable widths, and stacked keeping the minimum height.
-fn admits(slot: (f32, f32), stays: PaneKind, arriving: PaneKind, gap: f32) -> (bool, bool) {
+/// keeping both comfortable widths, stacked keeping the minimum height,
+/// and side by side keeping only the minimum width (the last resort).
+fn admits(slot: (f32, f32), stays: PaneKind, arriving: PaneKind, gap: f32) -> (bool, bool, bool) {
     let half_width = slot.0 / 2.0 - gap;
     let beside = half_width >= stays.comfortable_width() && half_width >= arriving.comfortable_width();
-    (beside, slot.1 / 2.0 - gap >= MIN_PANE_HEIGHT)
+    (beside, slot.1 / 2.0 - gap >= MIN_PANE_HEIGHT, half_width >= MIN_PANE_WIDTH)
 }
 
 /// Checks one open: when a pane split, the rule's order and sizes; when
-/// none did, that none could.
+/// none did, that none could, even at the minimum sizes (so nothing is
+/// replaced that opened before the rule).
 fn check_step(before: &PaneTree, after: &PaneTree, arriving: PaneKind, space: &Space, what: &str) {
     if before.blank().is_some() {
         return;
     }
     let slots = before.slots(space);
-    let options: Vec<(u32, (f32, f32), (bool, bool))> = slots
+    let options: Vec<(u32, (f32, f32), (bool, bool, bool))> = slots
         .iter()
         .map(|(id, slot)| (*id, *slot, admits(*slot, before.kind_of(*id).unwrap(), arriving, space.gap)))
         .collect();
-    let any_beside = options.iter().any(|(_, _, (beside, _))| *beside);
+    let any_beside = options.iter().any(|(_, _, (beside, _, _))| *beside);
+    let any_stacked = options.iter().any(|(_, _, (_, stacked, _))| *stacked);
+    let any_narrow = options.iter().any(|(_, _, (_, _, narrow))| *narrow);
     if after.leaf_count() == before.leaf_count() {
-        let any_stacked = options.iter().any(|(_, _, (_, stacked))| *stacked);
         if before.leaf_count() < MAX_PANES {
-            assert!(!any_beside && !any_stacked, "{what}: a view was replaced while a pane had room");
+            assert!(
+                !any_beside && !any_stacked && !any_narrow,
+                "{what}: a view was replaced while a pane had room"
+            );
         }
         return;
     }
     // The pane that split is the new one's sibling, with its old id.
     let new = after.focused();
     let split = after.heir(new).expect("the new pane has a sibling");
-    let (_, slot, (beside, stacked)) = options
+    let (_, slot, (beside, stacked, narrow)) = options
         .iter()
         .copied()
         .find(|(id, _, _)| *id == split)
         .expect("the split pane was there before");
     let mut parent = None;
     find_parent(after.root(), new, &mut parent);
+    let focused = options.iter().find(|(id, _, _)| *id == before.focused());
+    // The focused pane when `fits` it, else the largest by `length` that
+    // `fits`.
+    let check_order = |fits: fn(&(bool, bool, bool)) -> bool, length: fn((f32, f32)) -> f32, rule: &str| {
+        if focused.is_some_and(|(_, _, admits)| fits(admits)) {
+            assert_eq!(split, before.focused(), "{what}: {rule}: the focused pane comes first");
+        } else {
+            let largest = options
+                .iter()
+                .filter(|(_, _, admits)| fits(admits))
+                .map(|(_, slot, _)| length(*slot))
+                .fold(0.0, f32::max);
+            assert_eq!(length(slot), largest, "{what}: {rule}: else the largest");
+        }
+    };
     match parent.expect("the new pane sits in a split") {
+        SplitAxis::Horizontal if beside => {
+            check_order(|admits| admits.0, |slot| slot.0, "side by side");
+        }
         SplitAxis::Horizontal => {
-            assert!(beside, "{what}: a side by side split of {slot:?} left a view too narrow");
-            let focused = options.iter().find(|(id, _, _)| *id == before.focused());
-            if focused.is_some_and(|(_, _, (beside, _))| *beside) {
-                assert_eq!(split, before.focused(), "{what}: the focused pane comes first");
-            } else {
-                let widest = options
-                    .iter()
-                    .filter(|(_, _, (beside, _))| *beside)
-                    .map(|(_, slot, _)| slot.0)
-                    .fold(0.0, f32::max);
-                assert_eq!(slot.0, widest, "{what}: else the widest");
-            }
+            // The last resort: only when nothing had room otherwise.
+            assert!(
+                !any_beside && !any_stacked,
+                "{what}: a side by side split of {slot:?} left a view too narrow"
+            );
+            assert!(narrow, "{what}: a side by side split of {slot:?} went under the minimum");
+            check_order(|admits| admits.2, |slot| slot.0, "at the minimum");
         }
         SplitAxis::Vertical => {
             assert!(!any_beside, "{what}: stacked while a pane had room for a column");
             assert!(stacked, "{what}: a stacked split of {slot:?} left a pane too short");
-            let focused = options.iter().find(|(id, _, _)| *id == before.focused());
-            if focused.is_some_and(|(_, _, (_, stacked))| *stacked) {
-                assert_eq!(split, before.focused(), "{what}: the focused pane comes first");
-            } else {
-                let tallest = options
-                    .iter()
-                    .filter(|(_, _, (_, stacked))| *stacked)
-                    .map(|(_, slot, _)| slot.1)
-                    .fold(0.0, f32::max);
-                assert_eq!(slot.1, tallest, "{what}: else the tallest");
-            }
+            check_order(|admits| admits.1, |slot| slot.1, "stacked");
         }
     }
+}
+
+/// Whether New Tab made a pane where the rule before this one did: when
+/// some pane's halves kept the minimum size either way.
+fn check_new_tab(before: &PaneTree, space: &Space, what: &str) {
+    if before.blank().is_some() || before.leaf_count() >= MAX_PANES {
+        return;
+    }
+    let opened_before = before
+        .slots(space)
+        .into_iter()
+        .any(|(_, slot)| plan_split(slot, space.gap).1);
+    let mut tree = copy(before);
+    assert_eq!(tree.new_tab(space).is_some(), opened_before, "{what}: New Tab");
 }
 
 /// The axis of the split right above leaf `target`.
@@ -282,6 +318,8 @@ fn copy(tree: &PaneTree) -> PaneTree {
 
 #[test]
 fn a_sweep_of_sizes_and_views_never_leaves_a_pane_under_its_width_when_another_way_existed() {
+    // Also, since the merge (2026-12-04): nothing is replaced, and New Tab
+    // refuses nothing, that opened by a split before the rule.
     let sequences: [&[PaneKind]; 4] = [
         &[PaneKind::Notes, PaneKind::Browser, PaneKind::Social, PaneKind::Clips, PaneKind::PostEditor, PaneKind::Notes, PaneKind::Browser, PaneKind::Clips, PaneKind::Notes],
         &[PaneKind::Calendar, PaneKind::Notes, PaneKind::Storyboard, PaneKind::Browser, PaneKind::Assets, PaneKind::Clips, PaneKind::Converter, PaneKind::Notes, PaneKind::Calendar],
@@ -303,6 +341,7 @@ fn a_sweep_of_sizes_and_views_never_leaves_a_pane_under_its_width_when_another_w
                         tree.open_in(*kind, &space);
                         let what = format!("{width}x{height} gap {gap}, list {n} step {step} {kind:?}");
                         check_step(&before, &tree, *kind, &space, &what);
+                        check_new_tab(&before, &space, &what);
                         opens += 1;
                     }
                     // `place` never replaces; when it splits by the rule,

@@ -186,8 +186,9 @@ impl PaneKind {
     /// split the app picks itself. Views read top to bottom (a feed, a
     /// page, a note, a list) read well down to the minimum pane width; the
     /// ones that need breadth (a board, a month, a grid of thumbnails, the
-    /// converter's rows) need more. A choice by hand (`arrange`) may go
-    /// below either.
+    /// converter's rows) need more. Only when no pane has room for that
+    /// and none for a stacked split does the app go down to the minimum
+    /// (`PaneTree::plan`). A choice by hand (`arrange`) may go below either.
     pub fn comfortable_width(self) -> f32 {
         match self {
             PaneKind::Welcome
@@ -196,6 +197,8 @@ impl PaneKind {
             | PaneKind::Social
             | PaneKind::PostEditor
             | PaneKind::Clips
+            // Pages of the guide, read top to bottom like a note.
+            | PaneKind::Guide
             // A file's picture or player shrinks to the pane.
             | PaneKind::Preview => MIN_PANE_WIDTH,
             PaneKind::Storyboard
@@ -591,9 +594,14 @@ impl PaneTree {
     ///    reading order among equals).
     /// 3. Else stacked: the focused pane when both halves keep
     ///    `MIN_PANE_HEIGHT`, else the tallest pane whose halves do.
+    /// 4. Else side by side under a comfortable width but at
+    ///    `MIN_PANE_WIDTH`: the focused pane, else the widest. Before this
+    ///    rule such a split was made too, and a view is better beside the
+    ///    others a little narrow than not opened, or opened in place of
+    ///    another (added when the rule was merged, 2026-12-04).
     ///
-    /// `None` when no pane splits either way. The gap around each card
-    /// counts against the sizes.
+    /// `None` when no pane splits either way at the minimum sizes. The gap
+    /// around each card counts against the sizes.
     fn plan(&self, kind: PaneKind, space: &Space) -> Option<(u32, SplitAxis)> {
         let slots = self.slots(space);
         let beside = |(id, (width, _)): (u32, (f32, f32))| {
@@ -624,7 +632,14 @@ impl PaneTree {
         if focused.is_some_and(stacked) {
             return Some((self.focused, SplitAxis::Vertical));
         }
-        largest(&stacked, |(_, height)| height).map(|tallest| (tallest, SplitAxis::Vertical))
+        if let Some(tallest) = largest(&stacked, |(_, height)| height) {
+            return Some((tallest, SplitAxis::Vertical));
+        }
+        let narrow = |(_, (width, _)): (u32, (f32, f32))| width / 2.0 - space.gap >= MIN_PANE_WIDTH;
+        if focused.is_some_and(narrow) {
+            return Some((self.focused, SplitAxis::Horizontal));
+        }
+        largest(&narrow, |(width, _)| width).map(|widest| (widest, SplitAxis::Horizontal))
     }
 
     /// Splits pane `target`, puts `kind` in the new half and focuses it.
@@ -1221,16 +1236,15 @@ mod tests {
         let split = tree.split_ids()[0];
         let mut space = Space::even(SHORT);
 
-        // Changed with the side-by-side rule (2026-12-04): Assets and
-        // Calendar were opened here, but they now need 520 beside another
-        // view, so reading views stand in for them.
+        // As before the side-by-side rule: with no room at the comfortable
+        // widths, a pane still splits at the minimum (`plan`, step 4).
         // Even halves: the focused Browser pane is reused.
-        tree.open_in(PaneKind::Clips, &space);
+        tree.open_in(PaneKind::Assets, &space);
         assert_eq!(tree.leaf_count(), 2);
 
-        // The user dragged it to 70% (840 wide): it splits.
+        // The user dragged Browser to 70% (840 wide): it splits.
         space.ratios.insert(split, 0.3);
-        tree.open_in(PaneKind::PostEditor, &space);
+        tree.open_in(PaneKind::Calendar, &space);
         assert_eq!(tree.leaf_count(), 3);
     }
 
@@ -1245,32 +1259,36 @@ mod tests {
             tree
         };
 
-        // Changed with the side-by-side rule (2026-12-04): Assets needs 520
-        // beside another view now, so a reading view (Clips) stands in for
-        // it; and a pane too small to split no longer means reuse when
-        // another pane has room.
-        // At half, 700 wide, it splits.
+        // At half, 700 wide, it splits (at the minimum width: Assets would
+        // like 520, and nothing has room for that or for a stacked split).
         let mut tree = build();
-        tree.open_in(PaneKind::Clips, &Space::even(AREA));
+        tree.open_in(PaneKind::Assets, &Space::even(AREA));
         assert_eq!(tree.leaf_count(), 3);
 
+        // Changed with the side-by-side rule (2026-12-04): a pane too small
+        // to split no longer means reuse when another pane has room.
         // Shrunk to 560x400, a half would be 280 wide or 200 tall; the
         // Notes pane, 840 wide, splits instead.
         let mut tree = build();
         let mut space = Space::even(AREA);
         space.ratios.insert(tree.split_ids()[0], 0.6);
-        tree.open_in(PaneKind::Clips, &space);
+        tree.open_in(PaneKind::Assets, &space);
         assert_eq!(
             kinds(&tree),
-            vec![PaneKind::Notes, PaneKind::Clips, PaneKind::Browser]
+            vec![PaneKind::Notes, PaneKind::Assets, PaneKind::Browser]
         );
 
-        // When no pane has room, the shrunk pane is reused: a Calendar
-        // fits beside neither.
-        let mut tree = build();
-        tree.open_in(PaneKind::Calendar, &space);
+        // When no pane has room, the shrunk pane is reused: 1000 wide at
+        // the same share, Notes (600) and Browser (400) halve under 320.
+        const NARROW: (f32, f32) = (1000.0, 400.0);
+        let mut tree = PaneTree::new();
+        tree.open(PaneKind::Notes, NARROW);
+        tree.open(PaneKind::Browser, NARROW);
+        let mut space = Space::even(NARROW);
+        space.ratios.insert(tree.split_ids()[0], 0.6);
+        tree.open_in(PaneKind::Assets, &space);
         assert_eq!(tree.leaf_count(), 2);
-        assert_eq!(tree.focused_kind(), PaneKind::Calendar);
+        assert_eq!(tree.focused_kind(), PaneKind::Assets);
     }
 
     #[test]
