@@ -437,6 +437,25 @@ impl BrowserView {
         self.with_native(|n| n.is_suspended()).unwrap_or(false)
     }
 
+    /// Whether WebView2 holds the page's memory low now. It does from the
+    /// frame the page stops being shown (not under a modal's snapshot) until
+    /// it is shown again. `None` before creation or when WebView2 cannot say.
+    pub fn is_memory_low(&self) -> Option<bool> {
+        self.with_native(|n| n.is_memory_low()).flatten()
+    }
+
+    /// How many times in a row WebView2 refused to suspend this hidden page
+    /// (0 again once it is shown).
+    pub fn suspend_refusals(&self) -> u32 {
+        self.slot.rest.get().refusals()
+    }
+
+    /// How long until the next try to suspend this hidden page after a
+    /// refusal (`None` when there is none to make).
+    pub fn next_suspend_try(&self) -> Option<Duration> {
+        self.slot.rest.get().next_try_in(std::time::Instant::now())
+    }
+
     pub fn is_menu_open(&self) -> bool {
         self.slot.menu.get().is_some()
     }
@@ -660,8 +679,8 @@ impl BrowserView {
     /// Keep the view hidden (or allow it again) regardless of painting.
     pub fn set_visible(&mut self, visible: bool, cx: &mut Context<Self>) {
         self.slot.wanted.set(visible);
-        if !visible {
-            self.slot.sync(false, &[]);
+        if !visible && self.slot.sync(false, &[]).1 {
+            crate::layer::schedule_suspend(&self.slot, cx);
         }
         cx.notify();
     }
@@ -1090,7 +1109,8 @@ impl BrowserView {
             }
             NativeEvent::Suspended(result) => {
                 if !matches!(result, Ok(true)) {
-                    self.slot.suspended.set(false);
+                    // Hidden with its low target still; tried again later.
+                    crate::layer::suspend_refused(&self.slot, cx);
                 }
                 cx.emit(BrowserEvent::Suspended(result));
             }

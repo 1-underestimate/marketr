@@ -26,6 +26,7 @@ mod guide;
 mod nav;
 mod note_io;
 mod note_view;
+mod page_rest;
 mod panes;
 mod persist;
 mod post_flow;

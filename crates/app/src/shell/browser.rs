@@ -1065,6 +1065,25 @@ mod on_windows {
                 BrowserEvent::ProcessFailed(code) => {
                     self.log_error(format!("A browser process failed (code {code})"), cx);
                 }
+                // A page that is not on screen was suspended, or refused:
+                // said in the log only, by its site.
+                BrowserEvent::Suspended(result) => {
+                    use crate::page_rest::{RestingPage, SuspendAnswer, suspend_line};
+                    let page = view.read(cx);
+                    let name = match super::site_name(page.url()) {
+                        _ if page.local_folder().is_some() => RestingPage::File,
+                        Some(site) => RestingPage::Site(site),
+                        None => RestingPage::Unnamed,
+                    };
+                    let answer = SuspendAnswer {
+                        result: result.as_ref().map(|ok| *ok).map_err(String::as_str),
+                        refusals: page.suspend_refusals(),
+                        playing_sound: page.is_playing_audio() == Some(true),
+                        next_try: page.next_suspend_try(),
+                    };
+                    let line = suspend_line(name, answer);
+                    self.log_info(line, cx);
+                }
                 _ => {}
             }
         }
