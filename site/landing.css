@@ -11,7 +11,7 @@
 .shot-scene { position: relative; height: 860vh; }
 .shot-scene .pin { perspective: 1000px; perspective-origin: 50% 42%; }
 
-.hero-head { position: absolute; left: 28px; right: 28px; top: 8.5vh; z-index: 1; will-change: transform, opacity; }
+.hero-head { position: absolute; left: 28px; right: 28px; top: max(10.5vh, 86px); z-index: 1; will-change: transform, opacity; }
 .hero-eyebrow { margin: 0 0 20px; font: 12px/1.5 var(--mono); letter-spacing: .06em; color: var(--text-muted); white-space: pre; }
 .hero-eyebrow b { font-weight: 600; color: var(--primary); }
 .hero-title {
