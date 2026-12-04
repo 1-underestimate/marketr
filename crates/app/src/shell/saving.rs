@@ -160,6 +160,7 @@ impl Shell {
             // On for this run only by `--extension`: saved as it was.
             developer_mode: self.developer_mode && !self.extensions.developer_for_run(),
             posts_need_approval: self.posts.need_approval,
+            post_clip_buttons: self.post_clip_buttons,
             theme: self.theme,
             guide_language: self.guide_language,
             file_tree_visible: self.file_tree_visible,

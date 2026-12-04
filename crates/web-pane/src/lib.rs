@@ -16,6 +16,11 @@
 //! Do not put a browser view inside a cached GPUI view (`AnyView::cached`):
 //! a cached frame does not paint it, and the layer would hide it.
 //!
+//! On X, every post gets a Clip button inside the page ([`post_clip`]); a
+//! press arrives as [`BrowserEvent::PostPressed`] and is answered with
+//! [`BrowserView::answer_post`]. The host turns it on per view
+//! ([`BrowserOptions::post_clip`]).
+//!
 //! A view can also be locked to one local folder ([`BrowserOptions::local`])
 //! to preview the user's video, audio, images and PDFs; see [`local`].
 //!
@@ -31,6 +36,7 @@ pub mod lifecycle;
 pub mod local;
 pub mod overlay;
 pub mod policy;
+pub mod post_clip;
 pub mod profile;
 pub mod settings;
 
@@ -60,6 +66,7 @@ pub use policy::{
     DownloadDecision, DownloadRequest, NewWindowAction, PermissionKind, PermissionPolicy, PermissionRequest, Refusal,
     Security,
 };
+pub use post_clip::{PostPress, PressOutcome};
 pub use profile::{Profile, ProfileError, Proxy, ProxyKind};
 pub use settings::{BrowserSettings, ColorScheme, DownloadBehavior, TrackingPrevention};
 

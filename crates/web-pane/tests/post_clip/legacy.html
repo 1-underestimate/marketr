@@ -1,0 +1,119 @@
+<!doctype html>
+<!-- A timeline of X's older web client, cut down to what the post buttons
+     read: posts marked data-testid="tweet", the status link around the
+     time, the text with a shortened link, a quoted post in a
+     div[role="link"], a repost line, pictures, a video and the row of
+     actions with its counts in aria-label. Made from the selectors of the
+     owner's X Score extension. Served as https://x.com/home by
+     site-shot.mjs, without the network. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Home / X</title>
+<style>
+  body { margin: 0; font: 15px/1.3 system-ui, sans-serif; background: #fff; color: #0f1419; }
+  main { width: 600px; margin: 0 auto; border-left: 1px solid #eff3f4; border-right: 1px solid #eff3f4; }
+  article { display: block; padding: 12px 16px; border-bottom: 1px solid #eff3f4; cursor: pointer; }
+  [data-testid="User-Name"] { display: flex; gap: 4px; font-weight: 700; }
+  [data-testid="User-Name"] span.handle, time { color: rgb(83, 100, 113); font-weight: 400; }
+  a { color: inherit; text-decoration: none; }
+  [data-testid="tweetText"] { white-space: pre-wrap; margin: 4px 0; }
+  [data-testid="tweetText"] a { color: rgb(29, 155, 240); }
+  [aria-hidden="true"].hide { display: none; }
+  .context { color: rgb(83, 100, 113); font-size: 13px; }
+  .quote { border: 1px solid #cfd9de; border-radius: 16px; padding: 10px; margin-top: 8px; }
+  .media { display: flex; gap: 2px; margin-top: 8px; }
+  .media img, .media video { width: 120px; height: 80px; background: #e1e8ed; border-radius: 8px; }
+  [role="group"] { display: flex; justify-content: space-between; align-items: center; max-width: 520px;
+    margin-top: 8px; color: rgb(83, 100, 113); }
+  [role="group"] > div { display: flex; }
+  [role="group"] button, [role="group"] a { display: flex; align-items: center; gap: 4px; padding: 0;
+    border: 0; background: none; color: inherit; font: inherit; font-size: 13px; }
+  svg { width: 18.75px; height: 18.75px; fill: currentColor; }
+  button.more { border: 0; background: none; color: rgb(29, 155, 240); padding: 0; font: inherit; }
+</style>
+<script>
+  // What the site does with a click on a post: it opens it. The buttons
+  // must keep their clicks from it.
+  window.__opened = 0;
+  document.addEventListener('click', (event) => {
+    if (event.target.closest && event.target.closest('article')) window.__opened += 1;
+  });
+</script>
+</head>
+<body>
+<main id="timeline">
+  <div data-testid="cellInnerDiv">
+    <article data-testid="tweet" role="article" tabindex="0" id="p1">
+      <div class="context"><a href="/bob" role="link"><span data-testid="socialContext">Bob reposted</span></a></div>
+      <div data-testid="User-Name">
+        <div><a href="/alice_ex" role="link"><div><span>Alice <img alt="🌸" src="https://abs-0.twimg.com/emoji/v2/svg/1f338.svg" width="14" height="14"> Example</span></div></a></div>
+        <div><a href="/alice_ex" role="link" tabindex="-1"><span class="handle">@alice_ex</span></a>
+          · <a href="/alice_ex/status/1795936320123456789" role="link"><time datetime="2026-11-29T06:00:30.000Z">Nov 29</time></a></div>
+      </div>
+      <div data-testid="tweetText" lang="en" dir="auto"><span>First line of the post
+second line </span><a href="https://t.co/abc123" rel="noopener noreferrer nofollow" target="_blank" role="link"><span aria-hidden="true" class="hide">https://</span>example.com/real?utm_<span aria-hidden="true" class="hide">source=x</span><span aria-hidden="true">…</span></a><span>
+
+after a blank </span><a href="/hashtag/tag" role="link">#tag</a><span> and </span><a href="/carol" role="link">@carol</a></div>
+      <button data-testid="tweet-text-show-more-link" class="more" type="button">Show more</button>
+      <div class="media">
+        <div data-testid="tweetPhoto"><img alt="Image" src="https://pbs.twimg.com/media/AAA?format=jpg&amp;name=small"></div>
+        <div data-testid="tweetPhoto"><img alt="Image" src="https://pbs.twimg.com/media/BBB?format=png&amp;name=small"></div>
+        <div data-testid="videoPlayer"><video poster="https://pbs.twimg.com/ext_tw_video_thumb/1/pu/img/v.jpg"></video></div>
+      </div>
+      <div role="link" tabindex="0" class="quote">
+        <div data-testid="User-Name"><div><span>Carol</span></div><div><span class="handle">@carol</span> · <time datetime="2026-11-28T01:00:00.000Z">Nov 28</time></div></div>
+        <div data-testid="tweetText" lang="en" dir="auto">Quoted line
+second</div>
+        <div class="media"><div data-testid="tweetPhoto"><img alt="Image" src="https://pbs.twimg.com/media/QQQ?format=jpg&amp;name=small"></div></div>
+      </div>
+      <div role="group" aria-label="12 replies, 1 repost, 3456 likes, 1234567 views" id="bar1">
+        <div><button data-testid="reply" aria-label="12 Replies. Reply" type="button"><svg viewBox="0 0 24 24"><path d="M2 4h20v14H8l-6 4z"/></svg><span data-testid="app-text-transition-container"><span>12</span></span></button></div>
+        <div><button data-testid="retweet" aria-label="1 repost. Repost" type="button"><svg viewBox="0 0 24 24"><path d="M4 4h16v4H4zM4 16h16v4H4z"/></svg><span data-testid="app-text-transition-container"><span>1</span></span></button></div>
+        <div><button data-testid="like" aria-label="3456 Likes. Like" type="button"><svg viewBox="0 0 24 24"><path d="M12 21 3 12a5 5 0 0 1 9-6 5 5 0 0 1 9 6z"/></svg><span data-testid="app-text-transition-container"><span>3.4K</span></span></button></div>
+        <div><a href="/alice_ex/status/1795936320123456789/analytics" aria-label="1234567 views. View post analytics" role="link"><svg viewBox="0 0 24 24"><path d="M4 20V10h3v10zM10 20V4h3v16zM16 20v-7h3v7z"/></svg><span data-testid="app-text-transition-container"><span>1.2M</span></span></a></div>
+        <div><button data-testid="bookmark" aria-label="Bookmark" type="button"><svg viewBox="0 0 24 24"><path d="M6 3h12v18l-6-4-6 4z"/></svg></button></div>
+        <div><button aria-label="Share post" type="button"><svg viewBox="0 0 24 24"><path d="M12 3v12M6 9l6-6 6 6M4 21h16"/></svg></button></div>
+      </div>
+    </article>
+  </div>
+  <div data-testid="cellInnerDiv">
+    <article data-testid="tweet" role="article" tabindex="0" id="p2">
+      <div data-testid="User-Name">
+        <div><a href="/erin" role="link"><div><span>Erin</span></div></a></div>
+        <div><a href="/erin" role="link" tabindex="-1"><span class="handle">@erin</span></a>
+          · <a href="/erin/status/1795936320000000002" role="link"><time datetime="2026-11-29T05:00:00.000Z">Nov 29</time></a></div>
+      </div>
+      <div data-testid="tweetText" lang="en" dir="auto">A short post.</div>
+      <div role="group" aria-label="">
+        <div><button data-testid="reply" aria-label="Reply" type="button"><svg viewBox="0 0 24 24"><path d="M2 4h20v14H8l-6 4z"/></svg></button></div>
+        <div><button data-testid="retweet" aria-label="Repost" type="button"><svg viewBox="0 0 24 24"><path d="M4 4h16v4H4zM4 16h16v4H4z"/></svg></button></div>
+        <div><button data-testid="like" aria-label="2 Likes. Like" type="button"><svg viewBox="0 0 24 24"><path d="M12 21 3 12a5 5 0 0 1 9-6 5 5 0 0 1 9 6z"/></svg><span data-testid="app-text-transition-container"><span>2</span></span></button></div>
+        <div><button data-testid="bookmark" aria-label="Bookmark" type="button"><svg viewBox="0 0 24 24"><path d="M6 3h12v18l-6-4-6 4z"/></svg></button></div>
+      </div>
+    </article>
+  </div>
+</main>
+<script>
+  // As the user scrolls, the site adds posts and draws rows again.
+  setTimeout(() => {
+    const cell = document.createElement('div');
+    cell.setAttribute('data-testid', 'cellInnerDiv');
+    const copy = document.getElementById('p2').cloneNode(true);
+    copy.id = 'p3';
+    copy.querySelector('time').closest('a').setAttribute('href', '/erin/status/1795936320000000003');
+    copy.querySelector('[data-testid="tweetText"]').textContent = 'Added after the page loaded.';
+    for (const old of copy.querySelectorAll('web-pane-post-clip')) old.remove();
+    cell.appendChild(copy);
+    document.getElementById('timeline').appendChild(cell);
+  }, 300);
+  setTimeout(() => {
+    // The first post's row of actions is drawn again, without the button.
+    const bar = document.getElementById('bar1');
+    const fresh = bar.cloneNode(true);
+    for (const old of fresh.querySelectorAll('web-pane-post-clip')) old.remove();
+    bar.replaceWith(fresh);
+  }, 600);
+</script>
+</body>
+</html>

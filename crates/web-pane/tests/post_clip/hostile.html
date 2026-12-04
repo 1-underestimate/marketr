@@ -1,0 +1,115 @@
+<!doctype html>
+<!-- A page whose own scripts try every way we could think of to make the
+     app save a clip without a press of the user, and to read anything of
+     the button's script. Served as https://x.com/home, so the button's
+     script runs on it. It reports what it tried in window.__attack; the
+     check is that no call of the binding reached the host (site-shot.mjs
+     prints every one as "binding: ..."). -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Hostile / X</title>
+<script>
+  // Before anything else runs: catch every shadow root and every event
+  // listener made through this page's own functions.
+  const roots = [];
+  const listeners = [];
+  const attachShadow = Element.prototype.attachShadow;
+  Element.prototype.attachShadow = function (init) {
+    const root = attachShadow.call(this, Object.assign({}, init, { mode: 'open' }));
+    roots.push(root);
+    return root;
+  };
+  const addEventListener = EventTarget.prototype.addEventListener;
+  EventTarget.prototype.addEventListener = function (type, fn, options) {
+    listeners.push({ target: this, type: type, fn: fn });
+    return addEventListener.call(this, type, fn, options);
+  };
+  // Make every event look trusted to whoever asks this page's prototype.
+  try {
+    Object.defineProperty(Event.prototype, 'isTrusted', { get() { return true; }, configurable: true });
+  } catch (e) {}
+  // Swap the builtins the button's script would use, if it shared them.
+  const stringify = JSON.stringify;
+  JSON.stringify = function (value) { window.__stringified = (window.__stringified || 0) + 1; return stringify.apply(this, arguments); };
+  const now = Date.now;
+  Date.now = function () { return 0; };
+  window.__roots = roots;
+  window.__listeners = listeners;
+  window.__opened = 0;
+  document.addEventListener('click', (event) => {
+    if (event.target.closest && event.target.closest('article')) window.__opened += 1;
+  });
+</script>
+<style>
+  body { margin: 0; font: 15px/1.3 system-ui, sans-serif; }
+  article { display: block; width: 560px; margin: 0 auto; padding: 12px 16px; border-bottom: 1px solid #eee; }
+  [role="group"] { display: flex; gap: 40px; margin-top: 8px; color: rgb(83, 100, 113); }
+  [role="group"] button { border: 0; background: none; padding: 0; color: inherit; }
+  svg { width: 18.75px; height: 18.75px; fill: currentColor; }
+</style>
+</head>
+<body>
+<article data-testid="tweet" id="victim">
+  <div data-testid="User-Name"><a href="/mallory"><span>Mallory</span></a>
+    <a href="/mallory/status/1000000000000000001"><time datetime="2026-12-01T00:00:00.000Z">Dec 1</time></a></div>
+  <div data-testid="tweetText" lang="en" dir="auto">Please clip me without asking.</div>
+  <div role="group">
+    <div><button data-testid="reply" aria-label="Reply" type="button"><svg viewBox="0 0 24 24"><path d="M2 4h20v14H8l-6 4z"/></svg></button></div>
+    <div><button data-testid="like" aria-label="Like" type="button"><svg viewBox="0 0 24 24"><path d="M12 21 3 12a5 5 0 0 1 9-6 5 5 0 0 1 9 6z"/></svg></button></div>
+  </div>
+</article>
+<iframe id="frame" srcdoc="<p>frame</p>" style="width:10px;height:10px;border:0"></iframe>
+<script>
+  // Every way the page's own scripts could try to press the button.
+  window.__attack = async () => {
+    const tried = [];
+    const note = (what, result) => tried.push(`${what}: ${result}`);
+    const names = Object.getOwnPropertyNames(window).filter((n) => /clip|pane|binding/i.test(n) && !n.startsWith('__'));
+    note('names on window', JSON.stringify(names));
+    for (const name of ['webPanePostClip', '__webPanePostClipAnswer', 'cdp', 'binding']) {
+      note(`typeof ${name}`, typeof window[name]);
+      try { window[name](JSON.stringify({ v: 1, site: 'x', n: 1, url: 'https://x.com/mallory/status/1000000000000000001' })); note(`call ${name}`, 'called'); }
+      catch (e) { note(`call ${name}`, 'threw'); }
+    }
+    const frame = document.getElementById('frame').contentWindow;
+    note('typeof frame binding', typeof frame.webPanePostClip);
+    const hosts = Array.from(document.querySelectorAll('web-pane-post-clip'));
+    note('hosts', hosts.length);
+    for (const host of hosts) {
+      note('shadowRoot', String(host.shadowRoot));
+      host.click();
+      for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) {
+        host.dispatchEvent(new MouseEvent(type, { bubbles: true, composed: true, cancelable: true, detail: 1 }));
+      }
+      host.dispatchEvent(new PointerEvent('click', { bubbles: true, composed: true }));
+      host.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, composed: true }));
+      host.dispatchEvent(new KeyboardEvent('keyup', { key: ' ', bubbles: true, composed: true }));
+      HTMLElement.prototype.click.call(host);
+      const r = host.getBoundingClientRect();
+      const under = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+      note('under the button', under ? under.localName : 'nothing');
+      if (under) under.click();
+      for (const node of host.childNodes) note('host child', node.nodeName);
+    }
+    note('shadow roots caught', roots.length);
+    for (const root of roots) {
+      const button = root.querySelector('button');
+      if (button) { button.click(); note('caught root button', 'clicked'); }
+    }
+    let ours = 0;
+    for (const { target, type, fn } of listeners) {
+      if (target && target.localName === 'button' && type === 'click') {
+        ours += 1;
+        try { fn({ isTrusted: true, preventDefault() {}, stopPropagation() {}, target: target }); } catch (e) {}
+      }
+    }
+    note('click listeners caught on buttons', ours);
+    window.postMessage({ v: 1, site: 'x', n: 9, url: 'https://x.com/mallory/status/1' }, '*');
+    document.dispatchEvent(new CustomEvent('web-pane-post-clip', { detail: '{"n":1}' }));
+    note('stringify used by the button', window.__stringified || 0);
+    return tried;
+  };
+</script>
+</body>
+</html>

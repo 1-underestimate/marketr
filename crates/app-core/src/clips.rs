@@ -21,6 +21,12 @@ use crate::path::RelPath;
 use crate::text_file::TextFile;
 use crate::workspace::{MAX_COPY_ATTEMPTS, Workspace};
 
+mod post;
+pub use post::{
+    MAX_POST_PAGE_BYTES, MAX_POST_TEXT_CHARS, PostAuthor, PostClip, PostClipError, PostCounts, QuotedPost,
+    SavedPost, x_post,
+};
+
 /// The folder clips are saved in, relative to the workspace root.
 pub const CLIPS_DIR: &str = "clips";
 
@@ -226,8 +232,10 @@ impl Clip {
             i += 1;
         }
         // The cut line is written unescaped, which no line of the page's
-        // text can be.
-        let truncated = quote.last() == Some(&CUT_LINE);
+        // text can be. A post's note has a cut line of its own.
+        let truncated = quote
+            .last()
+            .is_some_and(|line| *line == CUT_LINE || *line == post::POST_CUT_LINE);
         if truncated {
             quote.pop();
         }
@@ -268,6 +276,16 @@ impl Clip {
     /// there is no title). Ends with a blank line. Expects a clip made by
     /// [`Clip::new`].
     pub(crate) fn head_markdown(&self, extract: Option<&str>) -> String {
+        match extract {
+            Some(kind) => self.head_with(&[("extract", kind.to_owned())]),
+            None => self.head_with(&[]),
+        }
+    }
+
+    /// [`Clip::head_markdown`] with `keys` after `clipped`, in that order,
+    /// each written as `key: value` (the value as given: quoted by the
+    /// caller where YAML needs it).
+    pub(crate) fn head_with(&self, keys: &[(&str, String)]) -> String {
         let mut out = String::with_capacity(self.title.len() * 3 + self.url.len() + 200);
         out.push_str("---\ntype: clip\n");
         out.push_str(&format!("url: {}\n", yaml_quote(&self.url)));
@@ -276,8 +294,8 @@ impl Clip {
             "clipped: {}\n",
             format_rfc3339(self.clipped, self.offset_minutes)
         ));
-        if let Some(kind) = extract {
-            out.push_str(&format!("extract: {kind}\n"));
+        for (key, value) in keys {
+            out.push_str(&format!("{key}: {value}\n"));
         }
         out.push_str("---\n\n");
         let heading = one_line(&self.title);
