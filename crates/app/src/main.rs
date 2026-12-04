@@ -28,6 +28,7 @@ mod nav;
 mod note_io;
 mod note_view;
 mod pane_state;
+mod page_rest;
 mod panes;
 mod persist;
 mod post_flow;

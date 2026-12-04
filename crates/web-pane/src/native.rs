@@ -1323,6 +1323,30 @@ impl NativeWeb {
         let _ = unsafe { self.core.cast::<ICoreWebView2_3>().and_then(|c| c.Resume()) };
     }
 
+    /// Ask WebView2 to hold as little memory as it can for this page
+    /// (`low`), or normal memory again. Best effort: scripts keep running,
+    /// and a WebView2 without the call (older than ICoreWebView2_19) is
+    /// left as it is. WebView2 ignores it while the page is suspended;
+    /// TrySuspend sets low and Resume normal by themselves.
+    pub fn set_memory_low(&self, low: bool) {
+        let level =
+            if low { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW } else { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL };
+        // SAFETY: plain COM call.
+        if let Err(e) = unsafe { self.core.cast::<ICoreWebView2_19>().and_then(|c| c.SetMemoryUsageTargetLevel(level)) } {
+            log::debug!("memory target not set: {}", e.message());
+        }
+    }
+
+    /// Whether WebView2 holds this page's memory low (`None` when it
+    /// cannot say).
+    pub fn is_memory_low(&self) -> Option<bool> {
+        let mut level = COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL::default();
+        // SAFETY: plain COM getter.
+        unsafe { self.core.cast::<ICoreWebView2_19>().and_then(|c| c.MemoryUsageTargetLevel(&mut level)) }
+            .ok()
+            .map(|()| level == COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW)
+    }
+
     // -------------------------------------------------------------- profile data
 
     pub fn clear_data(&self, what: ClearData) {

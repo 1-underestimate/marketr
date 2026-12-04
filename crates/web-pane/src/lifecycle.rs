@@ -6,7 +6,7 @@
 //! whatever GPUI draws there next. So the view must be hidden whenever its
 //! element was not painted in the last frame.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// The facts [`should_be_visible`] looks at.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -39,6 +39,117 @@ pub fn should_suspend(
     match hidden_for {
         Some(d) => !after.is_zero() && d >= after && !already_suspended && !covered_by_modal,
         None => false,
+    }
+}
+
+/// The longest wait between two tries to suspend a hidden page that keeps
+/// refusing (one playing sound, say).
+pub const SUSPEND_RETRY_MAX: Duration = Duration::from_secs(600);
+
+/// How long a hidden page that refused to be suspended `refusals` times in a
+/// row waits before the next try: the suspend time, doubled for each refusal
+/// after the first, at most [`SUSPEND_RETRY_MAX`] (or the suspend time, when
+/// that is longer).
+pub fn retry_after(after: Duration, refusals: u32) -> Duration {
+    let doubled = after.saturating_mul(1u32 << refusals.saturating_sub(1).min(16));
+    doubled.min(SUSPEND_RETRY_MAX.max(after))
+}
+
+/// What the layer asks of WebView2 for a page as it is hidden and shown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ask {
+    /// Hold as little memory as it can (`MemoryUsageTargetLevel` low).
+    /// Scripts keep running; WebView2 may move some of its memory to disk.
+    MemoryLow,
+    /// Normal memory again, before the page paints.
+    MemoryNormal,
+    /// Wake a page that was asked to suspend.
+    Resume,
+}
+
+/// One page's rest while it is not on screen: since when it is hidden,
+/// whether its memory target is low, whether it was asked to suspend, and
+/// how often in a row it refused. Pure: the layer keeps one per view, tells
+/// it what happened and asks WebView2 what it returns.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Rest {
+    hidden_at: Option<Instant>,
+    low: bool,
+    /// TrySuspend was asked and not refused (its answer may be on its way).
+    suspended: bool,
+    refusals: u32,
+    /// No try before this (after a refusal).
+    next_try: Option<Instant>,
+}
+
+impl Rest {
+    /// The page is on screen again: everything it asked of WebView2 is
+    /// undone, in this order, before it paints.
+    pub fn show(&mut self) -> impl Iterator<Item = Ask> + use<> {
+        let resume = self.suspended.then_some(Ask::Resume);
+        let normal = self.low.then_some(Ask::MemoryNormal);
+        *self = Rest::default();
+        [resume, normal].into_iter().flatten()
+    }
+
+    /// The page is not on screen (called for every frame that does not show
+    /// it). A page under a modal's snapshot is back in a moment: it keeps
+    /// its memory. Returns [`Ask::MemoryLow`] once, when the page starts to
+    /// rest; that is also when its suspend timer starts.
+    pub fn hide(&mut self, now: Instant, covered_by_modal: bool) -> Option<Ask> {
+        self.hidden_at.get_or_insert(now);
+        if covered_by_modal || self.low {
+            return None;
+        }
+        self.low = true;
+        Some(Ask::MemoryLow)
+    }
+
+    pub fn is_hidden(&self) -> bool {
+        self.hidden_at.is_some()
+    }
+
+    pub fn is_low(&self) -> bool {
+        self.low
+    }
+
+    /// Asked to suspend, and not refused (yet).
+    pub fn is_suspended(&self) -> bool {
+        self.suspended
+    }
+
+    /// Refusals in a row while hidden.
+    pub fn refusals(&self) -> u32 {
+        self.refusals
+    }
+
+    /// Whether to ask WebView2 to suspend the page now: hidden long enough,
+    /// not asked yet, not under a modal, and not waiting after a refusal.
+    pub fn due(&self, now: Instant, after: Duration, covered_by_modal: bool) -> bool {
+        let hidden_for = self.hidden_at.map(|t| now.saturating_duration_since(t));
+        should_suspend(hidden_for, after, self.suspended, covered_by_modal) && self.next_try.is_none_or(|t| now >= t)
+    }
+
+    /// TrySuspend was asked.
+    pub fn asked_suspend(&mut self) {
+        self.suspended = true;
+    }
+
+    /// WebView2 did not suspend the page. It stays hidden with its low
+    /// target and is tried again later; returns how long until then, or
+    /// `None` when it is on screen again (nothing to try).
+    pub fn refused(&mut self, now: Instant, after: Duration) -> Option<Duration> {
+        self.hidden_at?;
+        self.suspended = false;
+        self.refusals = self.refusals.saturating_add(1);
+        let wait = retry_after(after, self.refusals);
+        self.next_try = Some(now + wait);
+        Some(wait)
+    }
+
+    /// How long until the next try after a refusal (zero when it is due).
+    pub fn next_try_in(&self, now: Instant) -> Option<Duration> {
+        self.next_try.map(|t| t.saturating_duration_since(now))
     }
 }
 
@@ -160,6 +271,95 @@ mod tests {
         assert!(!should_suspend(Some(Duration::from_secs(90)), after, true, false));
         assert!(!should_suspend(Some(Duration::from_secs(90)), after, false, true));
         assert!(!should_suspend(Some(Duration::from_secs(90)), Duration::ZERO, false, false));
+    }
+
+    #[test]
+    fn a_hidden_page_rests_and_comes_back() {
+        let after = Duration::from_secs(30);
+        let t0 = Instant::now();
+        let at = |s: u64| t0 + Duration::from_secs(s);
+        let mut rest = Rest::default();
+        // Shown: nothing to undo.
+        assert_eq!(rest.show().collect::<Vec<_>>(), vec![]);
+        // Hidden: low at once, once, before any suspend.
+        assert_eq!(rest.hide(at(0), false), Some(Ask::MemoryLow));
+        assert_eq!(rest.hide(at(1), false), None, "asked once, not every frame");
+        assert!(rest.is_low() && rest.is_hidden() && !rest.is_suspended());
+        assert!(!rest.due(at(29), after, false));
+        // Suspended after the suspend time, hidden since the first frame.
+        assert!(rest.due(at(30), after, false));
+        rest.asked_suspend();
+        assert!(!rest.due(at(31), after, false), "asked once");
+        // Shown again: woken, then normal memory, in that order.
+        assert_eq!(rest.show().collect::<Vec<_>>(), vec![Ask::Resume, Ask::MemoryNormal]);
+        assert_eq!(rest, Rest::default());
+    }
+
+    #[test]
+    fn a_refused_suspend_is_tried_again_later() {
+        let after = Duration::from_secs(30);
+        let t0 = Instant::now();
+        let at = |s: u64| t0 + Duration::from_secs(s);
+        let mut rest = Rest::default();
+        rest.hide(at(0), false);
+        rest.asked_suspend();
+        // Refused (a page playing sound): stays low, waits, tries again.
+        assert_eq!(rest.refused(at(30), after), Some(Duration::from_secs(30)));
+        assert!(rest.is_low() && !rest.is_suspended());
+        assert_eq!(rest.refusals(), 1);
+        assert_eq!(rest.next_try_in(at(40)), Some(Duration::from_secs(20)));
+        assert!(!rest.due(at(59), after, false));
+        assert!(rest.due(at(60), after, false));
+        rest.asked_suspend();
+        // Each refusal in a row waits twice as long.
+        assert_eq!(rest.refused(at(60), after), Some(Duration::from_secs(60)));
+        assert!(!rest.due(at(119), after, false));
+        assert!(rest.due(at(120), after, false));
+        rest.asked_suspend();
+        // The time accepted this time: nothing more to try.
+        assert!(!rest.due(at(500), after, false));
+        // Shown: wake, normal, and the count starts over.
+        assert_eq!(rest.show().collect::<Vec<_>>(), vec![Ask::Resume, Ask::MemoryNormal]);
+        assert_eq!(rest.refusals(), 0);
+        // A refusal that arrives after the page is back changes nothing.
+        assert_eq!(rest.refused(at(501), after), None);
+        assert_eq!(rest, Rest::default());
+    }
+
+    #[test]
+    fn retries_wait_longer_up_to_a_limit() {
+        let s = Duration::from_secs;
+        assert_eq!(retry_after(s(30), 1), s(30));
+        assert_eq!(retry_after(s(30), 2), s(60));
+        assert_eq!(retry_after(s(30), 3), s(120));
+        assert_eq!(retry_after(s(30), 6), SUSPEND_RETRY_MAX);
+        assert_eq!(retry_after(s(30), u32::MAX), SUSPEND_RETRY_MAX);
+        // A Browser tab's five minutes: then ten, then ten again.
+        assert_eq!(retry_after(s(300), 1), s(300));
+        assert_eq!(retry_after(s(300), 2), s(600));
+        assert_eq!(retry_after(s(300), 3), s(600));
+        // A suspend time longer than the limit is never shortened.
+        assert_eq!(retry_after(s(3600), 4), s(3600));
+    }
+
+    #[test]
+    fn a_modal_snapshot_keeps_the_page_awake() {
+        let after = Duration::from_secs(30);
+        let t0 = Instant::now();
+        let at = |s: u64| t0 + Duration::from_secs(s);
+        let mut rest = Rest::default();
+        // Under a modal: hidden, but memory and suspend stay as they are.
+        assert_eq!(rest.hide(at(0), true), None);
+        assert!(rest.is_hidden() && !rest.is_low());
+        assert!(!rest.due(at(90), after, true));
+        // The modal closed and the page is still not drawn (another section):
+        // it rests now, its time counted from when it was hidden.
+        assert_eq!(rest.hide(at(91), false), Some(Ask::MemoryLow));
+        assert!(rest.due(at(91), after, false));
+        // The modal closed over the page itself: it was never low.
+        let mut rest = Rest::default();
+        rest.hide(at(0), true);
+        assert_eq!(rest.show().collect::<Vec<_>>(), vec![]);
     }
 
     #[test]

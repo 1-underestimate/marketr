@@ -445,6 +445,47 @@ fn param(query: &str, key: &str) -> String {
     String::from_utf8_lossy(&out).to_string()
 }
 
+/// The body of `/light`: a mark that a reload would change, a counter of
+/// animation frames, a text field, a 2 s video recorded from a canvas, and
+/// two looping tones made in the page: `a` at 440 Hz (played only in a
+/// muted view) and `q` at 30 Hz and -54 dBFS, far below hearing at that
+/// pitch but above the level Chromium counts as playing sound.
+const LIGHT_PAGE: &str = r#"<h1>Light test</h1><p><input id=t size=30></p>
+<p><video id=v muted playsinline width=320 height=180></video></p><audio id=a loop></audio><audio id=q loop></audio>
+<div style="height:4000px">Scroll space</div>
+<script>
+window.__mark = Math.random().toString(36).slice(2);
+window.__raf = 0; (function f() { window.__raf++; requestAnimationFrame(f); })();
+const tone = (freq, level) => {
+  const rate = 8000, n = rate, b = new ArrayBuffer(44 + n * 2), d = new DataView(b);
+  const s = (o, t) => { for (let i = 0; i < t.length; i++) d.setUint8(o + i, t.charCodeAt(i)); };
+  s(0, 'RIFF'); d.setUint32(4, 36 + n * 2, true); s(8, 'WAVEfmt '); d.setUint32(16, 16, true);
+  d.setUint16(20, 1, true); d.setUint16(22, 1, true); d.setUint32(24, rate, true); d.setUint32(28, rate * 2, true);
+  d.setUint16(32, 2, true); d.setUint16(34, 16, true); s(36, 'data'); d.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) d.setInt16(44 + i * 2, Math.round(Math.sin(i / rate * freq * 2 * Math.PI) * level * 32767), true);
+  return URL.createObjectURL(new Blob([b], { type: 'audio/wav' }));
+};
+document.getElementById('a').src = tone(440, 0.3);
+document.getElementById('q').src = tone(30, 0.002);
+(() => {
+  const c = document.createElement('canvas'); c.width = 320; c.height = 180;
+  const g = c.getContext('2d'), parts = [], t0 = performance.now();
+  const rec = new MediaRecorder(c.captureStream(30), { mimeType: 'video/webm' });
+  rec.ondataavailable = e => parts.push(e.data);
+  rec.onstop = () => {
+    document.getElementById('v').src = URL.createObjectURL(new Blob(parts, { type: 'video/webm' }));
+    window.__video = 'ready';
+  };
+  const draw = () => {
+    const f = Math.floor((performance.now() - t0) / 100);
+    g.fillStyle = 'hsl(' + (f * 25 % 360) + ',70%,45%)'; g.fillRect(0, 0, 320, 180);
+    g.fillStyle = '#fff'; g.font = '64px sans-serif'; g.fillText(String(f), 20, 120);
+    if (performance.now() - t0 < 2000) requestAnimationFrame(draw); else rec.stop();
+  };
+  rec.start(100); draw();
+})();
+</script>"#;
+
 fn serve(mut stream: TcpStream) {
     let mut reader = BufReader::new(match stream.try_clone() {
         Ok(s) => s,
@@ -626,6 +667,9 @@ fn serve(mut stream: TcpStream) {
              addEventListener('load',()=>{seen.push('load dpr='+devicePixelRatio);show();});\
              addEventListener('resize',()=>{seen.push('resize dpr='+devicePixelRatio);show();});</script>",
         ),
+        // Lane web-light: a page with state to keep (scroll, a field, a
+        // video it recorded itself) and a tone it made itself; no requests.
+        "/light" => html("light", LIGHT_PAGE),
         _ => {
             let _ = write!(stream, "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
             return;

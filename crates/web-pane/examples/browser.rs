@@ -653,6 +653,7 @@ mod app {
             "sitezoom" => checks::sitezoom(this, cx).await,
             "media" => checks::media(this, cx).await,
             "mediablock" => checks::mediablock(this, cx).await,
+            "light" => checks::light(this, cx).await,
             other => slog!("unknown scenario {other}"),
         }
     }
@@ -2168,6 +2169,210 @@ mod app {
             }
             log_windows(this, cx, "end of media");
             stall_report(this, cx, "the media scenario");
+        }
+
+        // ---------------------------------------------------------- light
+
+        /// What `/light` keeps: the mark a reload would change, scroll, the
+        /// field, the video and the tone.
+        const LIGHT_STATE: &str = "(() => { const v = document.getElementById('v'), a = document.getElementById('a'), \
+            t = document.getElementById('t'); return { mark: window.__mark, y: Math.round(scrollY), text: t.value, \
+            caret: t.selectionStart, video: { paused: v.paused, t: Math.round(v.currentTime * 100) / 100, ready: v.readyState, \
+            w: v.videoWidth }, audio: { paused: a.paused, t: Math.round(a.currentTime * 100) / 100, err: window.__aerr || null }, \
+            loads: performance.getEntriesByType('navigation').length, seen: document.visibilityState }; })()";
+
+        /// The state that must survive, without what moves by itself.
+        fn kept(state: &str) -> String {
+            let v: serde_json::Value = serde_json::from_str(state).unwrap_or_default();
+            format!(
+                "mark={} y={} text={} caret={} video_paused={} video_t={} video_ready={} loads={}",
+                v["mark"], v["y"], v["text"], v["caret"], v["video"]["paused"], v["video"]["t"], v["video"]["ready"], v["loads"]
+            )
+        }
+
+        fn suspend_answers(this: &This, cx: &mut Cx, pane: usize, from: usize) -> Vec<Result<bool, String>> {
+            this.read_with(cx, |d, _| {
+                d.events
+                    .borrow()
+                    .iter()
+                    .skip(from)
+                    .filter_map(|(p, e)| match e {
+                        BrowserEvent::Suspended(r) if *p == pane => Some(r.clone()),
+                        _ => None,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+        }
+
+        /// The rest of the view now: shown, suspended, memory target,
+        /// refusals, next try, sound.
+        fn rest_line(this: &This, cx: &mut Cx, pane: usize) -> String {
+            read_view(this, cx, pane, |v| {
+                format!(
+                    "shown={} suspended={} memory_low={:?} refusals={} next_try={:?} playing_audio={:?}",
+                    v.is_native_visible(),
+                    v.is_suspended(),
+                    v.is_memory_low(),
+                    v.suspend_refusals(),
+                    v.next_suspend_try(),
+                    v.is_playing_audio()
+                )
+            })
+            .unwrap_or_default()
+        }
+
+        /// Hide the page (another section) and wait until it is hidden.
+        async fn hide_page(this: &This, cx: &mut Cx, pane: usize) {
+            section(this, cx, 1);
+            wait_until(this, cx, 2_000, "hidden", move |d, cx| d.view(pane).is_some_and(|v| !v.read(cx).is_native_visible()))
+                .await;
+        }
+
+        /// Show the page again; how long until it is shown, and until the
+        /// page draws an animation frame again.
+        async fn show_page(this: &This, cx: &mut Cx, pane: usize) -> (u128, Option<u128>) {
+            let raf: i64 = script(this, cx, pane, "window.__raf").await.parse().unwrap_or(-1);
+            let t0 = Instant::now();
+            section(this, cx, 0);
+            wait_until(this, cx, 2_000, "shown", move |d, cx| d.view(pane).is_some_and(|v| v.read(cx).is_native_visible()))
+                .await;
+            let shown = t0.elapsed().as_millis();
+            while t0.elapsed() < Duration::from_secs(3) {
+                let now: i64 = script(this, cx, pane, "window.__raf").await.parse().unwrap_or(-1);
+                if now > raf {
+                    return (shown, Some(t0.elapsed().as_millis()));
+                }
+                sleep(cx, 5).await;
+            }
+            (shown, None)
+        }
+
+        /// Lane web-light: a page that is not on screen holds a low memory
+        /// target at once, is suspended after its time, is tried again when
+        /// it refuses, and comes back as it was. The view is muted: the tone
+        /// plays (WebView2 says so) but nothing is heard.
+        pub async fn light(this: &This, cx: &mut Cx) {
+            let c = cfg(this, cx);
+            let mut o = BrowserOptions::new(c.profile("Light"));
+            o.start_url = Some(c.local("/light"));
+            o.settings.suspend_after_secs = 2;
+            o.settings.muted = true;
+            let p = add(this, cx, "Light", o.clone(), 0);
+            let _ = this.update(cx, |d, _| d.sections.push(Vec::new()));
+            if !created(this, cx, p).await {
+                return;
+            }
+            loaded(this, cx, p, 0, 20_000).await;
+            let t0 = Instant::now();
+            while t0.elapsed() < Duration::from_secs(8) && script(this, cx, p, "window.__video || ''").await != "\"ready\"" {
+                sleep(cx, 100).await;
+            }
+            slog!("video recorded in the page after {} ms", t0.elapsed().as_millis());
+            // Scroll, half a word typed, the video played a little and paused.
+            let set = "(() => { scrollTo(0, 1234); const t = document.getElementById('t'); t.value = 'half-typ'; \
+                t.setSelectionRange(8, 8); document.getElementById('v').play().catch(e => window.__verr = e.name); return 'set'; })()";
+            slog!("set state: {}", script(this, cx, p, set).await);
+            sleep(cx, 900).await;
+            slog!("pause video: {}", script(this, cx, p, "(() => { const v = document.getElementById('v'); v.pause(); return [v.currentTime, window.__verr || null]; })()").await);
+            sleep(cx, 300).await;
+            let before = script(this, cx, p, LIGHT_STATE).await;
+            slog!("STATE before: {before}");
+            slog!("REST shown: {}", rest_line(this, cx, p));
+
+            // 1. A quiet page, three times: low at once, suspended after 2 s,
+            // back as it was.
+            for round in 1..=3 {
+                let m = mark(this, cx);
+                hide_page(this, cx, p).await;
+                sleep(cx, 100).await;
+                slog!("REST quiet {round}, 100 ms after hiding: {}", rest_line(this, cx, p));
+                wait_until(this, cx, 8_000, "a suspend answer", move |d, _| {
+                    d.events.borrow().iter().skip(m).any(|(q, e)| *q == p && matches!(e, BrowserEvent::Suspended(_)))
+                })
+                .await;
+                slog!("CASE quiet {round}: answers={:?}", suspend_answers(this, cx, p, m));
+                sleep(cx, 1500).await;
+                slog!("REST quiet {round}, suspended: {}", rest_line(this, cx, p));
+                let (shown, frame) = show_page(this, cx, p).await;
+                sleep(cx, 300).await;
+                let after = script(this, cx, p, LIGHT_STATE).await;
+                slog!("REST quiet {round}, shown again: {}", rest_line(this, cx, p));
+                slog!(
+                    "CASE quiet {round} back: shown after {shown} ms, first animation frame after {frame:?} ms, state kept={}",
+                    kept(&before) == kept(&after)
+                );
+                slog!("STATE after {round}: {after}");
+            }
+
+            // 2. Hidden without a suspend (suspend time 0): the low target
+            // alone, and how quickly the page comes back from it.
+            let mut never = o.settings.clone();
+            never.suspend_after_secs = 0;
+            on_view(this, cx, p, |v, _, cx| v.apply_settings(never.clone(), cx));
+            for round in 1..=3 {
+                hide_page(this, cx, p).await;
+                sleep(cx, 4000).await;
+                slog!("REST low only {round}, hidden 4 s: {}", rest_line(this, cx, p));
+                let (shown, frame) = show_page(this, cx, p).await;
+                slog!("CASE low only {round} back: shown after {shown} ms, first animation frame after {frame:?} ms");
+            }
+            on_view(this, cx, p, |v, _, cx| v.apply_settings(o.settings.clone(), cx));
+
+            // 3. A page playing sound, in a muted view (the 440 Hz tone) and
+            // in a view that is not muted (the 30 Hz tone nobody hears):
+            // what WebView2 answers, whether it is tried again, whether the
+            // sound goes on while hidden and after the page is back.
+            for (id, muted) in [("a", true), ("q", false)] {
+                let mut s = o.settings.clone();
+                s.muted = muted;
+                on_view(this, cx, p, |v, _, cx| v.apply_settings(s.clone(), cx));
+                let label = format!("sound {id} muted={muted}");
+                let time = format!("document.getElementById('{id}').currentTime");
+                let play = format!("(() => {{ document.getElementById('{id}').play().catch(e => window.__aerr = e.name); return 'asked'; }})()");
+                slog!("{label}: play: {}", script(this, cx, p, &play).await);
+                sleep(cx, 1200).await;
+                slog!("{label}: REST playing, shown: {}", rest_line(this, cx, p));
+                let m = mark(this, cx);
+                hide_page(this, cx, p).await;
+                let t1 = script(this, cx, p, &time).await;
+                sleep(cx, 1000).await;
+                let t2 = script(this, cx, p, &time).await;
+                slog!("{label}: tone time {t1} -> {t2} a second later (hidden, not suspended yet) | {}", rest_line(this, cx, p));
+                for n in 1..=3 {
+                    let got = wait_until(this, cx, 12_000, "a suspend answer", move |d, _| {
+                        d.events.borrow().iter().skip(m).filter(|(q, e)| *q == p && matches!(e, BrowserEvent::Suspended(_))).count()
+                            >= n
+                    })
+                    .await;
+                    let answers = suspend_answers(this, cx, p, m);
+                    slog!("{label}: answer {n}: {:?} | {}", answers.last(), rest_line(this, cx, p));
+                    let t1 = script(this, cx, p, &time).await;
+                    sleep(cx, 1000).await;
+                    let t2 = script(this, cx, p, &time).await;
+                    slog!("{label}: tone time {t1} -> {t2} a second later (hidden)");
+                    if !got || matches!(answers.last(), Some(Ok(true))) {
+                        break;
+                    }
+                }
+                let (shown, frame) = show_page(this, cx, p).await;
+                sleep(cx, 500).await;
+                let t1 = script(this, cx, p, &time).await;
+                sleep(cx, 1000).await;
+                let t2 = script(this, cx, p, &time).await;
+                let after = script(this, cx, p, LIGHT_STATE).await;
+                slog!(
+                    "{label}: back after {shown} ms (frame {frame:?} ms), tone time {t1} -> {t2}, {} | state kept={}",
+                    rest_line(this, cx, p),
+                    kept(&before) == kept(&after)
+                );
+                slog!("{label}: STATE back: {after}");
+                let stop = format!("(() => {{ const e = document.getElementById('{id}'); e.pause(); return e.paused; }})()");
+                slog!("{label}: stopped: {}", script(this, cx, p, &stop).await);
+            }
+            on_view(this, cx, p, |v, _, cx| v.apply_settings(o.settings.clone(), cx));
+            slog!("REST end: {}", rest_line(this, cx, p));
+            stall_report(this, cx, "the light scenario");
         }
     }
 }

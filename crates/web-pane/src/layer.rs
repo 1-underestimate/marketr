@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use gpui_kit::{App, Bounds, Image, IntoElement, Pixels, Size, Styled as _, Window, canvas};
 
-use crate::lifecycle::{DevRect, RegionPlan, VisibilityInput, region_plan, should_be_visible, should_suspend};
+use crate::lifecycle::{Ask, DevRect, RegionPlan, Rest, VisibilityInput, region_plan, should_be_visible};
 use crate::native::NativeWeb;
 use crate::overlay::{LogicalRect, OverlayKind, OverlaySet, OverlayToken};
 
@@ -48,8 +48,8 @@ pub(crate) struct Slot {
     pub wanted: Cell<bool>,
     pub covered: Cell<bool>,
     pub snapshot: RefCell<Option<Snapshot>>,
-    pub hidden_since: Cell<Option<Instant>>,
-    pub suspended: Cell<bool>,
+    /// Hidden since, memory target, suspend asked, refusals.
+    pub rest: Cell<Rest>,
     pub suspend_after: Cell<Duration>,
     pub create_requested: Cell<bool>,
     /// The view's own menu, a popup overlay. Ended by the layer when the view
@@ -67,8 +67,7 @@ impl Slot {
             wanted: Cell::new(true),
             covered: Cell::new(false),
             snapshot: RefCell::new(None),
-            hidden_since: Cell::new(None),
-            suspended: Cell::new(false),
+            rest: Cell::new(Rest::default()),
             suspend_after: Cell::new(suspend_after),
             create_requested: Cell::new(false),
             menu: Cell::new(None),
@@ -79,7 +78,8 @@ impl Slot {
         self.native.borrow().as_ref().is_some_and(|n| n.is_shown())
     }
 
-    /// Apply the visibility rule and the region. Returns (shown now, just hidden).
+    /// Apply the visibility rule and the region. Returns (shown now, starts
+    /// to rest: hidden just now, or its memory target just went low).
     pub fn sync(&self, painted: bool, holes: &[DevRect]) -> (bool, bool) {
         let native = self.native.borrow();
         let Some(n) = native.as_ref() else { return (false, false) };
@@ -96,30 +96,47 @@ impl Slot {
             n.set_bounds(geometry.document);
             n.apply_region(&plan);
             if !n.is_shown() {
-                if self.suspended.replace(false) {
-                    n.resume();
+                // Awake and at normal memory before it paints.
+                let mut rest = self.rest.get();
+                for ask in rest.show() {
+                    apply(n, ask);
                 }
+                self.rest.set(rest);
                 n.set_shown(true);
-                self.hidden_since.set(None);
             }
             (true, false)
-        } else if n.is_shown() {
-            n.set_shown(false);
-            self.hidden_since.set(Some(Instant::now()));
-            (false, true)
         } else {
-            (false, false)
+            let just_hidden = n.is_shown();
+            if just_hidden {
+                n.set_shown(false);
+            }
+            let mut rest = self.rest.get();
+            let low = rest.hide(Instant::now(), self.covered.get());
+            self.rest.set(rest);
+            if let Some(ask) = low {
+                apply(n, ask);
+            }
+            (false, just_hidden || low.is_some())
         }
     }
 
     fn maybe_suspend(&self) {
-        let hidden_for = self.hidden_since.get().map(|t| t.elapsed());
-        if should_suspend(hidden_for, self.suspend_after.get(), self.suspended.get(), self.covered.get())
+        let mut rest = self.rest.get();
+        if rest.due(Instant::now(), self.suspend_after.get(), self.covered.get())
             && let Some(n) = self.native.borrow().as_ref()
         {
             n.try_suspend();
-            self.suspended.set(true);
+            rest.asked_suspend();
+            self.rest.set(rest);
         }
+    }
+}
+
+fn apply(n: &NativeWeb, ask: Ask) {
+    match ask {
+        Ask::MemoryLow => n.set_memory_low(true),
+        Ask::MemoryNormal => n.set_memory_low(false),
+        Ask::Resume => n.resume(),
     }
 }
 
@@ -128,9 +145,24 @@ pub(crate) fn schedule_suspend(slot: &Rc<Slot>, cx: &mut App) {
     if after.is_zero() {
         return;
     }
+    wake_after(slot, after, cx);
+}
+
+/// WebView2 did not suspend the page: it stays hidden with its low target,
+/// and is tried again later (if it is still hidden then).
+pub(crate) fn suspend_refused(slot: &Rc<Slot>, cx: &mut App) {
+    let mut rest = slot.rest.get();
+    let wait = rest.refused(Instant::now(), slot.suspend_after.get());
+    slot.rest.set(rest);
+    if let Some(wait) = wait {
+        wake_after(slot, wait, cx);
+    }
+}
+
+fn wake_after(slot: &Rc<Slot>, wait: Duration, cx: &mut App) {
     let weak = Rc::downgrade(slot);
     cx.spawn(async move |cx| {
-        cx.background_executor().timer(after.saturating_add(Duration::from_millis(20))).await;
+        cx.background_executor().timer(wait.saturating_add(Duration::from_millis(20))).await;
         if let Some(slot) = weak.upgrade() {
             slot.maybe_suspend();
         }
