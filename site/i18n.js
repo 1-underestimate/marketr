@@ -5,6 +5,15 @@ window.I18N = {
     title: '{name} — SNS の仕事をするためのデスクトップアプリ',
     descriptor: 'SNS の仕事をするためのデスクトップアプリ。Windows 版のベータを準備しています。',
     cue: 'スクロール',
+    nav: { docs: 'ドキュメント', install: 'インストール', theme: 'テーマを切り替える' },
+    install: {
+      title: '{name} を入れる',
+      note: 'インストーラーはまだありません。ソースからビルドします（初回のビルドは数分かかります）。',
+      needs: ['Windows 10 / 11', 'Rust 1.85 以降', 'WebView2 ランタイム'],
+      more: '要るものと、最初の 5 分',
+      copy: 'コピー', copied: 'コピーした',
+      private: 'リポジトリは、いまは非公開です。'
+    },
     /* The landing: what each photograph of the app shows. */
     hero: {
       title: 'フィード、ブラウザ、メモ、絵コンテを、1 つのウィンドウに並べる。',
@@ -70,6 +79,15 @@ window.I18N = {
     title: '{name} — a desktop app for doing social media work',
     descriptor: 'A desktop app for doing social media work. The Windows beta is being prepared.',
     cue: 'Scroll',
+    nav: { docs: 'Docs', install: 'Install', theme: 'Switch theme' },
+    install: {
+      title: 'Install {name}',
+      note: 'There is no installer yet. You build it from source (the first build takes a few minutes).',
+      needs: ['Windows 10 / 11', 'Rust 1.85 or later', 'WebView2 Runtime'],
+      more: 'What you need, and the first five minutes',
+      copy: 'Copy', copied: 'Copied',
+      private: 'The repository is private for now.'
+    },
     hero: {
       title: 'Feeds, a browser, notes and a storyboard, side by side in one window.',
       note: 'What follows is not a mock-up. It is a photograph of the app, running.'

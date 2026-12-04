@@ -88,7 +88,7 @@
   var STAGGER = .075;     /* each layer starts to lift this much later than the one before */
   var HINGE = 15;         /* degrees a pane swings while it unfolds */
   var SLOT = { x: .05, y: .6 };   /* where the caption plate sits, as shares of the viewport */
-  var RIFT = .043;        /* the first share of the scroll: a photograph of the app, torn open on the working copy */
+  var ENTRY = .075;       /* the first share of the scroll: a photograph of the app turns into the working copy */
 
   var FLAT = { rx: 0, rz: 0, s: 1, px: 720, py: 450, tx: .5, ty: .478, lift: 0, rise: 0, persp: 4200 };
   function key(at, fig, o) { var k = { at: at, fig: fig }; for (var n in FLAT) k[n] = o && o[n] != null ? o[n] : FLAT[n]; return k; }
@@ -114,53 +114,73 @@
       stage.style.height = Math.ceil(H * fit + 24) + 'px';
       rig.style.transformOrigin = '0 0';
       rig.style.transform = 'translate(12px, 12px) scale(' + fit.toFixed(4) + ')';
-    } else cutRift();
+    } else placeEntry();
   }
 
-  /* ---------- the way in: a photograph of the app, torn down the middle ----------
-     The photograph lies exactly where the working copy lies behind it, in the
-     other theme. A crack runs down it, then the two sides swing apart. */
-  var rift = S.qs('#rift'), sides = S.qsa('.rift-side', rift), riftShown = -1;
-  function cutRift() {
-    if (!rift || !sides.length) return;
-    var n = 18, pts = [], seed = 9;
-    function r() { seed = (seed * 16807) % 2147483647; return seed / 2147483647 - .5; }
-    for (var i = 0; i <= n; i++) {
-      var t = i / n, amp = vw * (.008 + .026 * Math.sin(Math.PI * t));
-      pts.push([vw * (.54 - .08 * t) + r() * 2 * amp, i === 0 ? -60 : i === n ? vh + 60 : t * vh]);
+  /* ---------- the way in: a photograph of the app turns into the working copy ----------
+     The photograph lies exactly where the copy lies. A band of particles crosses it from the left:
+     ahead of the band the photograph is still there, behind it the copy already is, and can be pressed.
+     The particles take their colours from two small pictures: the photograph (shots.js) and the copy
+     as it first shows (copy-sample.js, made by tools/copy-sample.ps1). Without them, or without WebGL,
+     the copy is simply there.
+     Tune: ENTRY (the scroll it takes), FLY (a small one is a narrow band). */
+  var entry = S.qs('#entry'), entryPhoto = S.qs('#entryPhoto'), entryGround = S.qs('#entryGround'), entryFx = S.qs('#entryFx');
+  var KX = .84, KY = .06, WAIT = .74, FLY = .26, EDGE = .012, ECOLS = 240, EROWS = 150, BLEED = 1.44;
+  var entryPoints = still || !entry ? null : S.Points(entryFx), entryData = null, entryFor = '', entryState = -1, entryDrew = false;
+  function placeEntry() {       /* where the window lies while it is flat */
+    if (!entry) return;
+    var w = W * fit, h = H * fit, x = FLAT.tx * vw - FLAT.px * fit, y = FLAT.ty * vh - FLAT.py * fit;
+    [entryPhoto, entryGround].forEach(function (el) {
+      el.style.left = x.toFixed(1) + 'px'; el.style.top = y.toFixed(1) + 'px'; el.style.width = w.toFixed(1) + 'px'; el.style.height = h.toFixed(1) + 'px';
+    });
+    entryFx.style.left = (x - w * (BLEED - 1) / 2).toFixed(1) + 'px'; entryFx.style.top = (y - h * (BLEED - 1) / 2).toFixed(1) + 'px';
+    entryFx.style.width = (w * BLEED).toFixed(1) + 'px'; entryFx.style.height = (h * BLEED).toFixed(1) + 'px';
+    if (entryPoints) entryPoints.fit();
+    entryState = -1;
+  }
+  function loadEntry() {        /* the photograph of the page's own theme, and the two pictures the particles are coloured from */
+    if (!entry) return;
+    var theme = S.theme(), name = theme === 'dark' ? 'story-dark' : 'story', shots = window.SHOTS, copy = window.COPY_SAMPLE;
+    entryPhoto.src = 'assets/shots/' + name + '.png';
+    entryData = null; entryFor = theme; entryState = -1;
+    if (!entryPoints || !shots || !copy || !shots.samples[name] || !copy[theme]) return;
+    S.sample(shots.samples[name], ECOLS, EROWS, function (a) {
+      S.sample(copy[theme], ECOLS, EROWS, function (b) {
+        if (a && b && entryFor === theme) { entryData = S.morph(a, b, ECOLS, EROWS, KX, KY, 23); entryState = -1; }
+      });
+    });
+  }
+  S.onTheme(loadEntry);
+  loadEntry();
+  function drawEntry(raw) {
+    if (!entry) return;
+    var t = S.clamp(raw / ENTRY, 0, 1);
+    if (t >= 1 || !entryData || !entryPoints || !entryPoints.ok) {
+      if (entryState !== 0) {
+        entryState = 0;
+        entry.style.visibility = 'hidden'; win.style.clipPath = '';
+        if (entryDrew) { entryPoints.clear(); entryDrew = false; }
+      }
+      return;
     }
-    var edge = pts.map(function (q) { return q[0].toFixed(1) + 'px ' + q[1].toFixed(1) + 'px'; }).join(', ');
-    var line = pts.map(function (q) { return q[0].toFixed(1) + ',' + q[1].toFixed(1); }).join(' ');
-    var w = (W * fit).toFixed(1) + 'px ' + (H * fit).toFixed(1) + 'px', at = (FLAT.tx * vw - FLAT.px * fit).toFixed(1) + 'px ' + (FLAT.ty * vh - FLAT.py * fit).toFixed(1) + 'px';
-    sides.forEach(function (side, k) {
-      /* The left side reaches a pixel past the crack, so no line shows while it is shut. */
-      var cut = k ? edge : pts.map(function (q) { return (q[0] + 1).toFixed(1) + 'px ' + q[1].toFixed(1) + 'px'; }).join(', ');
-      S.qs('.rift-half', side).style.clipPath = 'polygon(' + (k ? '130% -60px, ' : '-30% -60px, ') + cut + (k ? ', 130% 130%' : ', -30% 130%') + ')';
-      var face = S.qs('i', side);
-      face.style.backgroundSize = w; face.style.backgroundPosition = at;
-      S.qsa('polyline', side).forEach(function (l) { l.setAttribute('points', line); });
-    });
-    riftShown = -1;
-  }
-  function faceRift() {
-    var dark = S.theme() !== 'dark';      /* the photograph is of the other theme than the page */
-    if (rift) rift.classList.toggle('dark', dark);
-    S.qsa('.rift-half i', rift).forEach(function (face) { face.style.backgroundImage = 'url("assets/shots/' + (dark ? 'story-dark' : 'story') + '.png")'; });
-  }
-  S.onTheme(faceRift);
-  faceRift();
-  function drawRift(raw) {
-    var o = S.clamp(raw / RIFT, 0, 1);
-    if (o === riftShown) return;
-    riftShown = o;
-    rift.style.visibility = o >= 1 ? 'hidden' : 'visible';
-    /* First the crack runs from the top to the bottom; then the sides part, the top first. */
-    var crack = S.smooth(0, .3, o), open = S.smooth(.22, 1, o), wide = open * open * vw * .64, turn = open * 9;
-    sides.forEach(function (side, k) {
-      var sign = k ? 1 : -1;
-      side.style.transform = 'translate3d(' + (sign * wide).toFixed(1) + 'px,' + (open * vh * .04).toFixed(1) + 'px,0) rotate(' + (sign * turn).toFixed(3) + 'deg)';
-      S.qsa('polyline', side).forEach(function (l) { l.style.strokeDashoffset = (1 - crack).toFixed(4); l.style.opacity = crack > 0 ? '' : '0'; });
-    });
+    entry.style.visibility = 'visible';
+    if (t <= 0) {               /* not begun: the photograph, untouched */
+      if (entryState !== 2) {
+        entryState = 2;
+        entryPhoto.style.clipPath = 'none'; entryGround.style.clipPath = 'polygon(0 0, 0 0, 0 0)'; win.style.clipPath = 'polygon(0 0, 0 0, 0 0)';
+        if (entryDrew) { entryPoints.clear(); entryDrew = false; }
+      }
+      return;
+    }
+    entryState = 1;
+    var ahead = t / WAIT + EDGE, behind = (t - FLY) / WAIT - .1 - EDGE;
+    var a0 = (ahead / KX * 100).toFixed(2), a1 = ((ahead - KY) / KX * 100).toFixed(2), b0 = (behind / KX * 100).toFixed(2), b1 = ((behind - KY) / KX * 100).toFixed(2);
+    entryPhoto.style.clipPath = 'polygon(' + a0 + '% 0, 101% 0, 101% 100%, ' + a1 + '% 100%)';
+    entryGround.style.clipPath = 'polygon(' + b0 + '% 0, 101% 0, 101% 100%, ' + b1 + '% 100%)';
+    win.style.clipPath = 'polygon(0 0, ' + b0 + '% 0, ' + b1 + '% 100%, 0 100%)';
+    entryPoints.set(entryData);
+    entryPoints.draw({ mode: 0, t: t, scatter: .085, seed: 1.3, sweep: [KX, KY, WAIT, FLY], time: clock, size: W * fit / ECOLS * 1.16, scale: [1 / BLEED, 1 / BLEED], ratio: W / H });
+    entryDrew = true;
   }
   function place(el) {          /* an element's place in the window's own plane, before any lean */
     var x = 0, y = 0, w = el.offsetWidth, h = el.offsetHeight;
@@ -411,8 +431,9 @@
      A square of the board under the pointer turns over to an orange back and
      takes its neighbours with it; a click sends a ring of them out; now and
      then one turns by itself. Squares under the window stay put.
+     Kept quiet: small squares, pale backs, a small ring.
      Tune: TILE (two cells of the grid), HOLD (how long a square stays turned). */
-  var flipsEl = S.qs('#flips'), TILE = 96, HOLD = 1100, MAXF = 200, flips = {}, flipPool = [], flipCount = 0;
+  var flipsEl = S.qs('#flips'), TILE = 48, HOLD = 900, MAXF = 200, flips = {}, flipPool = [], flipCount = 0;
   var hand = { x: 0, y: 0, moved: false, cell: null }, idle = 0, aliveShown = -1;
   var marks = [[0, 0], [W, 0], [W, H], [0, H]].map(function (m) {
     var el = document.createElement('i');
@@ -480,7 +501,7 @@
     }
     /* Now and then a square somewhere on screen turns by itself. */
     idle += dt;
-    if (idle > 1.5) {
+    if (idle > 2.6) {
       idle = 0;
       var s = onBoard(vw * (.08 + Math.random() * .84), vh * (.3 + Math.random() * .62));
       if (s) flipAt(Math.floor(s.x / TILE), Math.floor(s.y / TILE), { delay: 0, hold: 1500, axis: Math.random() < .5 ? 'x' : 'y', dir: 1 });
@@ -492,19 +513,17 @@
     var b = onBoard(e.clientX, e.clientY);
     if (!b) return;
     var c0 = Math.floor(b.x / TILE), r0 = Math.floor(b.y / TILE);
-    for (var dc = -6; dc <= 6; dc++) for (var dr = -6; dr <= 6; dr++) {
+    for (var dc = -5; dc <= 5; dc++) for (var dr = -5; dr <= 5; dr++) {
       var d = Math.sqrt(dc * dc + dr * dr);
-      if (d <= 6.2) flipAt(c0 + dc, r0 + dr, { delay: d * 60, hold: 480 + (6.2 - d) * 50, hot: d < .5, axis: Math.abs(dc) >= Math.abs(dr) ? 'y' : 'x', dir: dc + dr < 0 ? -1 : 1 });
+      if (d <= 5.2) flipAt(c0 + dc, r0 + dr, { delay: d * 60, hold: 420 + (5.2 - d) * 50, hot: d < .5, axis: Math.abs(dc) >= Math.abs(dr) ? 'y' : 'x', dir: dc + dr < 0 ? -1 : 1 });
     }
   });
 
   /* ---------- the camera ---------- */
   var cam = key(0, -1), pointer = { x: 0, y: 0 }, clock = 0, showing = -1;
-  /* The opening: 1 while the pieces are apart, 0 once they have come together. */
-  var apart = 1;
-  for (var c0 in FLAT) cam[c0] = APART[c0];
-  var opening = new S.Spring(1, { stiffness: 22, damping: 8.5, precision: .002, onUpdate: function (v) { apart = v; } });
-  var opened = false;     /* the pieces come together while the rift opens */
+  /* The window used to open from its pieces (APART). It now arrives through the band of particles,
+     already whole; `apart` stays, at 0, for whoever wants the old opening back. */
+  var apart = 0;
   function target(p) {
     var a = KEYS[0], b = KEYS[KEYS.length - 1];
     for (var i = 0; i < KEYS.length - 1; i++) if (p >= KEYS[i].at && p <= KEYS[i + 1].at) { a = KEYS[i]; b = KEYS[i + 1]; break; }
@@ -517,10 +536,9 @@
     var top = journey.getBoundingClientRect().top, span = journey.offsetHeight - vh;
     if (top > vh * 1.4) return;                 /* the landing is on screen, not this */
     var raw = span > 0 ? S.clamp(-top / span, 0, 1) : 0;
-    /* Everything below runs on what is left of the scroll once the rift has opened. */
-    var p = S.clamp((raw - RIFT) / (1 - RIFT), 0, 1), goal = target(p), k = 1 - Math.exp(-dt * LAG);
-    drawRift(raw);
-    if (!opened && raw > RIFT * .34) { opened = true; if (raw > RIFT * 2) opening.jump(0); else opening.set(0); }
+    /* Everything below runs on what is left of the scroll once the photograph has turned into the copy. */
+    var p = S.clamp((raw - ENTRY) / (1 - ENTRY), 0, 1), goal = target(p), k = 1 - Math.exp(-dt * LAG);
+    drawEntry(raw);
     if (apart > .002 && p < .02) { var a = S.clamp(apart, 0, 1.2); for (var m in FLAT) goal[m] = S.lerp(goal[m], APART[m], a); k = 1; }
     for (var n in FLAT) cam[n] += (goal[n] - cam[n]) * k;
     /* The zoom-through: into the chip, kept under the same point of the screen as it grows. */
