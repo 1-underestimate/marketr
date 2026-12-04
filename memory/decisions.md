@@ -540,3 +540,17 @@ SNS の列の上の 2 段（全部の列を並べたタブの帯と、列ごと�
 - 決めたこと（`docs/map/briefs/web-light.md`）: 隠れたページに WebView2 の「メモリを低く」の指定を付ける（いまは使っていない）。休止が断られる場合を調べて、やり直す。前と後の数字を測って表にする。見えているページは何も変えない。
 - 持ち主に出した選択肢で、まだ頼まれていないもの: 長く隠れていた列を完全に閉じる／列ごとの使用メモリを見せる。指示書には入れていない。
 - 持ち主の指示（同日）: 「差し替え勝手にしていいからね」。新しい版ができたら、聞かずに `app-live.exe` を差し替える（穏やかに閉じてから）。
+
+## 2026-12-04 夜遅く: `search` の取り込み（Search Everything、次の版へ）
+
+- 取り込んだこと: `lane/search`（指示書 `briefs/search.md`、報告 `docs/map/reports/search.md`）。`Ctrl+K` の 1 つの箱で、メモ、クリップ、投稿、板、ファイル名、コマンド、ガイド、開いているページを探して、そこへ行く。`Alt+Space` を 2 つ目のキーに足した。純ロジック `crates/app/src/search_all.rs`、画面 `crates/app/src/shell/search_box.rs`、`Vault::search_grouped`（索引を `Arc<Vault>` で裏の検索と共有）、`--run search.everything`。ぶつかった所は無し（新規ファイルと、共有ファイルは足すだけ）。版は上げていない（`lanes.md` は「次の版」のまま。リリースは取り込み役が行う）。
+- 直したこと（前の取り込み役の途中の分を `git diff` で確かめ、正しいものを残した）:
+  - 選んだ結果が、検索のあとで動かされた・名前を変えられた・消された場合を、`search_all::in_folder` と `gone_sentence` で判定し、`go_to` が何も開かずステータスバーに 1 文を出す（空のメモや新しい板を作らない）。板は `boards/<名前>.json` か `.md` のどちらかが残っていれば「まだある」。テスト `a_result_gone_since_the_search_is_said_to_be_gone`。
+  - 2 つ目のキー（`Alt+Space`）を先に、1 つ目のキー（`Ctrl+K`）を後に束ねる（`key_bindings`）。メニュー・パレット・ツールチップは最後に束ねたキーを出すので、`Ctrl+K` が出る。テスト `the_first_key_is_bound_last_so_menus_show_it`。
+  - 箱を開いた瞬間に前回の結果が残らないよう `found` を空にする。全角・半角、ひらがな・カタカナを Search in Notes と同じに扱うことを確かめるテスト `widths_and_scripts_match_as_the_notes_search_matches_them`。
+  - ビルドが通らなかった 1 か所を直した: `the_first_key_is_bound_last_so_menus_show_it` のクロージャの引数を `&'static str` に（`Keystroke::parse` が `&'static str` を要る。E0521）。
+- 文書（英語と日本語の両方）: `docs/guide/usage.md` と `usage.ja.md` に「Search Everything」の節（何を・どう探すか、チップと `>`、行き先、合わないとき、動かされたとき、探さないもの、Browser のページの中の `Ctrl+K` と `Alt+Space`）、`docs/guide/shortcuts.md` と `shortcuts.ja.md` に `Ctrl+K`・`Alt+Space`・`Tab` / `Shift+Tab` の行。README の「今の状態」に 1 段落。`docs/map/lanes.md` の `search` を「取り込み済み」に。報告を `docs/map/reports/search.md` に写した。
+- 誰も画面で確かめていないこと: `Ctrl+K` と `Alt+Space` のキーそのもの（修飾キーは送れない。この機械では Flow Launcher が `Alt+Space` を握っている）、`Esc`、`Shift+Tab`、チップと行のクリック、板・ガイド・セクション・Browser のページ・ファイル（Preview）へ行くこと、フォルダの無い画面、Web ページの上で箱を開くこと、行が多いときのスクロール。行き先はテストとコードを読んだだけ。ログインしたサイトのページでサイト自身の `Ctrl+K` が届かないことも未確認。
+- あとで（指示書どおり残した）: 板に描いた文字は探さない（板の名前と横のテキストは探す）。クリップは Clips のビューではなくクリップのメモとして開く。どの種類も「横に開く」（`Ctrl+Enter`）は無い。最近開いたもの（Recent）は保存せず、アプリを閉じると忘れる。
+- 取り込みの注意: `crates/app-core/tests/review_fixes.rs` の `parent_rules_without_a_repository` は、`TEMP`/`TMP` がリポジトリの中にあると落ちる（`tools/lane/run.ps1` は `.lane/tmp` を渡すので、作業役の環境では落ちる。`tempfile` がその中に作り、上に `.git` が見えるため）。確認は `TEMP`/`TMP` をリポジトリの外（例 `%LOCALAPPDATA%\Temp`）にして行う。コードとテストは正しく、環境のせい。
+- 結果: `pwsh tools/dev/check.ps1 -Lane integrate-search`（`TEMP`/`TMP` をリポジトリの外にして）: `cargo test -p app-core` 全 ok（`lib` 206、`review_fixes` 20 など）、`cargo test -p app` 529 passed・0 failed・4 ignored、`cargo check -p app` warnings 0。

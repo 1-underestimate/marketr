@@ -257,7 +257,7 @@ mod tests {
             let (Some(first), Some(second)) = (command.key(), command.second_key()) else {
                 continue;
             };
-            let at = |key: &str| {
+            let at = |key: &'static str| {
                 let stroke = Keystroke::parse(key).unwrap();
                 bindings
                     .iter()
