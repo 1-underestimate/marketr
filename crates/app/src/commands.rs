@@ -533,6 +533,7 @@ impl Command {
             Command::SaveNote => "icons/save.svg",
             Command::GoToNote => "icons/file-search.svg",
             Command::SearchNotes => "icons/search.svg",
+            Command::AddResults => crate::ui::ADD_RESULTS_ICON,
             Command::ToggleSectionFill => "icons/stretch-horizontal.svg",
             Command::ToggleTheme => "icons/sun-moon.svg",
             Command::ToggleDock(side) => side.icon_path(),
@@ -678,7 +679,7 @@ pub fn menus() -> Vec<MenuSpec> {
         menu("View", view),
         menu(
             "Post",
-            vec![c(Open(PaneKind::PostEditor)), c(Open(PaneKind::Calendar))],
+            vec![c(Open(PaneKind::PostEditor)), c(Open(PaneKind::Calendar)), Separator, c(AddResults)],
         ),
         menu("Board", vec![c(Open(PaneKind::Storyboard))]),
         menu("Browser", browser),

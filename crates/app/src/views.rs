@@ -35,7 +35,8 @@ pub fn render(kind: PaneKind, state: ViewState, cx: &App) -> AnyElement {
         // on the shell, so the shell draws them (`shell/new_tab.rs`,
         // `shell/storyboard.rs`, `shell/clips.rs`, `shell/asset_library.rs`,
         // `shell/post_draft.rs`, `shell/calendar.rs`, `shell/converter.rs`),
-        // and so does the guide (`shell/guide_view.rs`); this is never shown.
+        // and so do the guide and Analytics (`shell/guide_view.rs`,
+        // `shell/analytics.rs`); this is never shown.
         PaneKind::Welcome
         | PaneKind::Storyboard
         | PaneKind::Clips
@@ -43,13 +44,13 @@ pub fn render(kind: PaneKind, state: ViewState, cx: &App) -> AnyElement {
         | PaneKind::PostEditor
         | PaneKind::Calendar
         | PaneKind::Converter
-        | PaneKind::Guide => {
+        | PaneKind::Guide
+        | PaneKind::Analytics => {
             div().into_any_element()
         }
         PaneKind::Notes => notes(state, cx),
         PaneKind::Browser => browser(cx),
         PaneKind::Social => social(cx),
-        PaneKind::Analytics => analytics(cx),
         PaneKind::Preview => preview(state.preview, cx),
     }
 }
@@ -355,33 +356,6 @@ fn social(cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-fn analytics(cx: &App) -> AnyElement {
-    let card = |label: &'static str| slot(label, cx).flex_1().h(px(64.));
-    page()
-        .child(view_heading(
-            PaneKind::Analytics,
-            "All platforms combined, with audience and flow",
-            cx,
-        ))
-        .child(
-            h_flex()
-                .gap_3()
-                .child(card("Views"))
-                .child(card("Followers"))
-                .child(card("Engagement"))
-                .child(card("Posts")),
-        )
-        .child(
-            h_flex()
-                .flex_1()
-                .gap_3()
-                .overflow_hidden()
-                .child(slot("Time series", cx).flex_1().h_full())
-                .child(slot("Sankey diagram", cx).flex_1().h_full()),
-        )
-        .child(slot("Audience", cx).w_full().h(px(72.)))
-        .into_any_element()
-}
 
 /// Placeholder body of a dock panel: its title and hint over a sketch of
 /// what it will hold.

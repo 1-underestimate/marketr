@@ -75,6 +75,9 @@ pub(super) struct Posts {
     relist: Option<Task<()>>,
     pub(super) drafts: HashMap<(u32, u32), DraftPane>,
     pub(super) calendars: HashMap<(u32, u32), CalendarPane>,
+    /// What each Analytics pane shows (`analytics`); a pane without an
+    /// entry shows everything.
+    pub(super) analytics: HashMap<(u32, u32), super::analytics::AnalyticsPane>,
     /// The setting: a post goes out by hand only after a yes (asks first
     /// otherwise); saved.
     pub(super) need_approval: bool,
@@ -141,6 +144,8 @@ impl Shell {
         }
         let calendars = kind_panes(self, PaneKind::Calendar);
         self.posts.calendars.retain(|key, _| calendars.contains(key));
+        let analytics = kind_panes(self, PaneKind::Analytics);
+        self.posts.analytics.retain(|key, _| analytics.contains(key));
 
         let active = self.sections.active().id;
         for key in drafts.into_iter().filter(|key| key.0 == active) {
@@ -597,6 +602,10 @@ impl Shell {
         let (first, second) = (calendars.remove(&(section, a)), calendars.remove(&(section, b)));
         calendars.extend(first.map(|pane| ((section, b), pane)));
         calendars.extend(second.map(|pane| ((section, a), pane)));
+        let analytics = &mut self.posts.analytics;
+        let (first, second) = (analytics.remove(&(section, a)), analytics.remove(&(section, b)));
+        analytics.extend(first.map(|pane| ((section, b), pane)));
+        analytics.extend(second.map(|pane| ((section, a), pane)));
     }
 }
 

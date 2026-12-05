@@ -143,8 +143,8 @@ pub(super) struct PostDoc {
     /// A post's way out (`flow`): what the folder and the settings say, the
     /// campaign field, the replies, the files, the open helpers.
     way: flow::Way,
-    /// A posted post's numbers, and the row to add one (`results`).
-    pub(super) results: results::ResultsState,
+    /// The row to add a posted post's numbers (`results`).
+    results: results::ResultsState,
     _watch: Task<()>,
     _subscriptions: Vec<Subscription>,
 }
@@ -468,11 +468,6 @@ impl PostDoc {
     }
 
     fn save_later(&mut self, cx: &mut Context<Self>) {
-        // A result is being written: the post's own save would render a
-        // file without it, over the one the writer is making.
-        if self.results.saving {
-            return;
-        }
         self.save_timer = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(SAVE_DELAY).await;
             let _ = this.update(cx, |doc, cx| doc.save(false, cx));
@@ -491,11 +486,6 @@ impl PostDoc {
     pub(super) fn save(&mut self, force: bool, cx: &mut Context<Self>) {
         self.save_timer = None;
         if self.load != LoadState::Ready {
-            return;
-        }
-        // The writer is adding a result to this post: its save would render
-        // a file without the new row, over the one the writer is making.
-        if self.results.saving && !force {
             return;
         }
         let Some(path) = self.place() else {
@@ -531,8 +521,8 @@ impl PostDoc {
     ) {
         match saved {
             Saved::Written => {
-                // A row was added while this save was in flight: its text
-                // has no row, and the file now has one. Leave it be.
+                // A results row was added after this save was queued: its
+                // text has no row, and the save after it has. Leave it be.
                 if generation != self.results.generation {
                     return;
                 }
@@ -541,6 +531,7 @@ impl PostDoc {
                 self.trouble = None;
                 self.save_error = None;
                 cx.emit(PostEvent::Saved);
+                self.results_written(revision, cx);
             }
             Saved::Conflict => {
                 let gone = !self.root.join(self.rel.as_deref().unwrap_or_default()).is_file();

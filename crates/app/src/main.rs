@@ -1,6 +1,7 @@
 // Release builds are a GUI app: no console window on Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod analytics;
 mod applog;
 mod asset_library;
 mod assets;
