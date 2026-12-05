@@ -171,15 +171,19 @@ impl FileTree {
     }
 
     /// Selects `path` with the folders above it open, scrolls to it and
-    /// gives the tree the keyboard (Show in File Tree).
+    /// gives the tree the keyboard (Show in File Tree, and a file the app
+    /// just wrote, such as an export).
     pub fn reveal(&mut self, path: RelPath, window: &mut Window, cx: &mut Context<Self>) {
         if self.workspace.is_none() {
             return;
         }
         self.end_edit(window, cx);
         self.model.expand_ancestors(&path);
+        let parent = path.parent().unwrap_or_default();
         self.model.select_expected(path);
         self.reveal_pending = true;
+        // A file the app has just written (an export) may not be listed yet.
+        self.list(parent, window, cx);
         self.focus.focus(window, cx);
         self.sync(window, cx);
         cx.notify();
@@ -189,22 +193,6 @@ impl FileTree {
     /// folders above), and selects `select`. For start-up flags.
     pub fn reveal_when_open(&mut self, expand: Vec<RelPath>, select: Option<RelPath>) {
         self.reveal_at_open = Some((expand, select));
-    }
-
-    /// Shows `path` (a file the app just wrote, such as an export): the
-    /// folders above it open, and it is selected and scrolled to once it is
-    /// listed.
-    pub fn reveal(&mut self, path: RelPath, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.is_open() {
-            return;
-        }
-        let parent = path.parent().unwrap_or_default();
-        self.model.expand_ancestors(&path);
-        self.model.select_expected(path);
-        self.reveal_pending = true;
-        self.list(parent, window, cx);
-        self.sync(window, cx);
-        cx.notify();
     }
 
     // --- Opening a folder ---------------------------------------------
