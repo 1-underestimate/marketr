@@ -151,7 +151,7 @@ v${new}: $($issue.title) (fixes #$($issue.number))
 
 $report
 
-Done by the nightly routine (tools/daily/daily.ps1) with an opencode free model; tests and check passed before release.
+Tests and check passed before release.
 "@ | Set-Content -LiteralPath $msg -Encoding utf8
 git -C $lane add -A | Out-Null
 git -C $lane commit -q -F $msg | Out-Null

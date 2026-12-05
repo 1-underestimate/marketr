@@ -18,7 +18,7 @@ Read `docs/map/build.md` sections 3 to 7 and `docs/map/design.md` section 11 fir
 7. **Merge** in the main tree: `git merge --no-ff lane/<name>`. Conflicts in the shared files are resolved by keeping both sides' additions (`build.md` section 5); if a conflict is about structure, abort the merge and stop with a note.
 8. **Test and build the main tree**, and look once at the merged feature and at one older feature beside it.
 9. **Update the documents**: `README.md` ("今の状態": what works now, how to use it, what is unchecked by hand), `memory/decisions.md` (what was decided, dated, with the reason), `docs/map/lanes.md` (the lane is merged), `docs/map/features.md` if the design changed.
-10. **Release**: raise the version in the root `Cargo.toml` (last number), commit (`vX.Y.Z-beta: <what and why>`), tag the same number, push the branch and the tag. End commit messages with the attribution line the project uses.
+10. **Release**: raise the version in the root `Cargo.toml` (last number), commit (`vX.Y.Z-beta: <what and why>`), tag the same number, push the branch and the tag. Commit messages carry no Co-Authored-By or other attribution lines (the owner's decision, 2026-12-05).
 11. Do not touch `target/debug/app-live.exe` unless you are told the owner wants the new build now; then: close it gently (`CloseMainWindow`), copy, start.
 12. Remove the worktree (`git worktree remove .worktrees/<name>`); keep the branch.
 
