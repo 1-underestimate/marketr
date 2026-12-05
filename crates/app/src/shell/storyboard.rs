@@ -169,6 +169,34 @@ impl Shell {
     }
 
     /// The pane whose board view this is.
+    /// The board a Storyboard pane of the active section shows (the
+    /// focused pane's first), with its name.
+    pub(super) fn board_in_section(&self) -> Option<(String, Entity<BoardView>)> {
+        let active = self.sections.active();
+        let focused = active.panes.focused();
+        let mut panes: Vec<u32> = active.panes.leaf_ids();
+        panes.sort_by_key(|pane| *pane != focused);
+        panes
+            .into_iter()
+            .find_map(|pane| self.storyboards.panes.get(&(active.id, pane)))
+            .map(|board| (board.name.clone(), board.board.clone()))
+    }
+
+    /// Cards of the notes at `paths` on the board open in this section;
+    /// the status bar says what came of it.
+    pub(super) fn put_clips_on_board(&mut self, paths: Vec<String>, cx: &mut Context<Self>) {
+        let Some((name, board)) = self.board_in_section() else {
+            return self.show_status("Open a board in this section first (Storyboard).", cx);
+        };
+        let placed = board.update(cx, |board, cx| board.place_notes(&paths, cx));
+        let line = match placed {
+            0 => format!("Nothing was put on the board \u{201c}{name}\u{201d}: it can not be changed now."),
+            1 => format!("Put a clip on the board \u{201c}{name}\u{201d}."),
+            n => format!("Put {n} clips on the board \u{201c}{name}\u{201d}."),
+        };
+        self.show_status(line, cx);
+    }
+
     fn storyboard_of(&self, view: &Entity<BoardView>) -> Option<(u32, u32)> {
         let panes = self.storyboards.panes.iter();
         panes.filter(|(_, pane)| pane.board == *view).map(|(key, _)| *key).next()

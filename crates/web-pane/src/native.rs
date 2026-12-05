@@ -49,7 +49,7 @@ use crate::keys::{KeyInput, KeyPhase, KeyRoute, Shortcut, match_reserved};
 use crate::lifecycle::{DevRect, RegionPlan};
 use crate::local::{self, LocalFolder};
 use crate::policy::{self, DownloadDecision, DownloadPlan, DownloadRequest, PermissionKind, PermissionPolicy, Refusal};
-use crate::post_clip::{self, PressOutcome};
+use crate::post_clip::{self, PostPage, PressOutcome};
 use crate::profile::{Launch, dir_key};
 use crate::settings::{BrowserSettings, ColorScheme, TrackingPrevention};
 
@@ -90,6 +90,9 @@ pub(crate) enum NativeEvent {
     /// The page script's binding was called (a post's Clip button was
     /// pressed): the event's parameters as WebView2 gave them.
     PostPress(String),
+    /// The post script hid `count` promoted posts (more than none) on the
+    /// page at `url`, which the user has left.
+    AdsHidden { url: String, count: u32 },
     ProcessFailed(i32),
 }
 
@@ -144,13 +147,18 @@ pub(crate) struct Shared {
     /// The extension whose own pages this view may show (its popup);
     /// fixed for the life of the view. `None` refuses every extension page.
     pub extension_scope: Option<String>,
-    /// Whether the posts of a post site get their Clip buttons.
-    pub post_clip: Cell<bool>,
-    /// Whether the post script should be added to new documents now: on,
-    /// and the page being opened is on a post site.
-    pub post_want: Cell<bool>,
-    /// The post script's identifier while it is added.
-    pub post_script: RefCell<Option<String>>,
+    /// What the post script does on the pages of a post site: Clip
+    /// buttons, scores, hiding promoted posts (nothing when all are off).
+    pub post_page: Cell<PostPage>,
+    /// The options the post script should be added to new documents with
+    /// now: something on, and the page being opened is on a post site.
+    pub post_want: Cell<Option<PostPage>>,
+    /// The post script's identifier while it is added, and its options.
+    pub post_script: RefCell<Option<(String, PostPage)>>,
+    /// The post script's world in the document that shows (its context)
+    /// and the address of the page in it, once found; asked how many
+    /// promoted posts it hid when the user leaves that page.
+    pub post_world: RefCell<Option<(i64, String)>>,
     /// A call that adds or removes the post script has not answered yet.
     pub post_busy: Cell<bool>,
     /// The DevTools Page domain was enabled (on the first addition of the
@@ -178,9 +186,10 @@ impl Shared {
             lock,
             quiet_navigation: Cell::new(None),
             extension_scope,
-            post_clip: Cell::new(false),
-            post_want: Cell::new(false),
+            post_page: Cell::new(PostPage::default()),
+            post_want: Cell::new(None),
             post_script: RefCell::new(None),
+            post_world: RefCell::new(None),
             post_busy: Cell::new(false),
             page_domain: Cell::new(false),
         })
@@ -616,7 +625,7 @@ impl NativeWeb {
         // SAFETY: registrations on live COM objects on the UI thread. Every
         // handler only reads its arguments and queues an event.
         unsafe {
-            let tx = self.tx.clone();
+            let (tx, shared) = (self.tx.clone(), self.shared.clone());
             core.add_SourceChanged(
                 &SourceChangedEventHandler::create(Box::new(move |wv, args| {
                     if let Some(wv) = wv {
@@ -627,7 +636,13 @@ impl NativeWeb {
                             args.IsNewDocument(&mut new_document)?;
                         }
                         let new_document = new_document.as_bool();
-                        Self::send(&tx, NativeEvent::Source { url: take_pwstr(p), new_document });
+                        let url = take_pwstr(p);
+                        // A move inside the page (X opens a post so) leaves
+                        // the page before: how many ads did it hide?
+                        if !new_document {
+                            take_hidden(&wv, &shared, &tx, Some(url.clone()));
+                        }
+                        Self::send(&tx, NativeEvent::Source { url, new_document });
                     }
                     Ok(())
                 })),
@@ -664,10 +679,13 @@ impl NativeWeb {
                             let mut p = PWSTR::null();
                             args.Uri(&mut p)?;
                             let url = take_pwstr(p);
-                            // The post script goes into the new document
-                            // only on a post site.
+                            // The page that is left says how many ads it
+                            // hid; the post script goes into the new
+                            // document only on a post site.
                             if let Some(wv) = &wv {
-                                let want = shared.post_clip.get() && post_clip::is_post_site(&url);
+                                take_hidden(wv, &shared, &tx, None);
+                                let page = shared.post_page.get();
+                                let want = (page.any() && post_clip::is_post_site(&url)).then_some(page);
                                 sync_post_script(wv, &shared, want);
                             }
                             let (mut user, mut redirected) = (Default::default(), Default::default());
@@ -788,13 +806,14 @@ impl NativeWeb {
                         // Also when the script's addition has not answered
                         // yet: a world without the script holds nothing
                         // that calls the binding.
-                        if !shared.post_clip.get() {
+                        if !shared.post_page.get().any() {
                             return Ok(());
                         }
                         let mut p = PWSTR::null();
                         wv.Source(&mut p)?;
-                        if post_clip::is_post_site(&take_pwstr(p)) {
-                            bind_post_world(&wv);
+                        let url = take_pwstr(p);
+                        if post_clip::is_post_site(&url) {
+                            bind_post_world(&wv, &shared, url);
                         }
                         Ok(())
                     })),
@@ -1200,14 +1219,16 @@ impl NativeWeb {
         let _ = unsafe { self.core.ExecuteScript(&HSTRING::from(crate::extract::CANCEL_PICK_SCRIPT), &handler) };
     }
 
-    /// Turn the posts' Clip buttons on or off for the documents this view
-    /// opens from now on. The page that shows keeps what it has.
-    pub fn set_post_clip(&self, on: bool) {
-        self.shared.post_clip.set(on);
+    /// Set what the post script does (Clip buttons, scores, hiding ads)
+    /// for the documents this view opens from now on. The page that shows
+    /// keeps what it has.
+    pub fn set_post_page(&self, page: PostPage) {
+        self.shared.post_page.set(page);
         let mut p = PWSTR::null();
         // SAFETY: a plain COM getter; the string is freed by take_pwstr.
         let url = unsafe { self.core.Source(&mut p) }.map(|()| take_pwstr(p)).unwrap_or_default();
-        sync_post_script(&self.core, &self.shared, on && post_clip::is_post_site(&url));
+        let want = (page.any() && post_clip::is_post_site(&url)).then_some(page);
+        sync_post_script(&self.core, &self.shared, want);
     }
 
     /// Tell the post script what came of press `press`, in the isolated
@@ -1512,20 +1533,26 @@ fn quiet_end(wv: &ICoreWebView2, args: &ICoreWebView2NavigationCompletedEventArg
     }
 }
 
-/// Adds the post script to new documents (`want`) or takes it away, one
-/// call at a time; a change asked for while a call is out is made when it
-/// answers. A call that fails is not tried again until the next navigation.
-fn sync_post_script(core: &ICoreWebView2, shared: &Rc<Shared>, want: bool) {
+/// Adds the post script to new documents with the options `want` or takes
+/// it away, one call at a time: a script with other options is taken away
+/// first, then added again. A change asked for while a call is out is made
+/// when it answers. A call that fails is not tried again until the next
+/// navigation.
+fn sync_post_script(core: &ICoreWebView2, shared: &Rc<Shared>, want: Option<PostPage>) {
     shared.post_want.set(want);
     if shared.post_busy.get() {
         return;
     }
     let added = shared.post_script.borrow().clone();
-    let (method, params) = match (want, added) {
-        (true, None) => ("Page.addScriptToEvaluateOnNewDocument", post_clip::add_script_params()),
-        (false, Some(id)) => ("Page.removeScriptToEvaluateOnNewDocument", post_clip::remove_script_params(&id)),
+    let (adding, method, params) = match (want, added) {
+        (Some(page), None) => (Some(page), "Page.addScriptToEvaluateOnNewDocument", post_clip::add_script_params(page)),
+        (None, Some((id, _))) => (None, "Page.removeScriptToEvaluateOnNewDocument", post_clip::remove_script_params(&id)),
+        (Some(page), Some((id, added))) if page != added => {
+            (None, "Page.removeScriptToEvaluateOnNewDocument", post_clip::remove_script_params(&id))
+        }
         _ => return,
     };
+    let want = adding.is_some();
     // Adding a script to new documents needs the Page domain; it is
     // switched on here, the first time, and not before: a view that never
     // shows a post site with the buttons on never has it. Calls run in
@@ -1538,9 +1565,9 @@ fn sync_post_script(core: &ICoreWebView2, shared: &Rc<Shared>, want: bool) {
     let handler = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |result, json| {
         done.post_busy.set(false);
         match result {
-            Ok(()) if want => match post_clip::script_identifier(&json) {
-                Some(id) => *done.post_script.borrow_mut() = Some(id),
-                None => {
+            Ok(()) if want => match (post_clip::script_identifier(&json), adding) {
+                (Some(id), Some(page)) => *done.post_script.borrow_mut() = Some((id, page)),
+                _ => {
                     log::warn!("the Clip buttons on posts were added without an identifier: {json}");
                     return Ok(());
                 }
@@ -1565,9 +1592,11 @@ fn sync_post_script(core: &ICoreWebView2, shared: &Rc<Shared>, want: bool) {
 /// Exposes the post script's binding to its world of the document that
 /// shows, and to nothing else: the main frame, then that world's context
 /// (`Page.createIsolatedWorld` hands back the world of that name), then
-/// the binding for that one context.
-fn bind_post_world(core: &ICoreWebView2) {
+/// the binding for that one context. The context is kept with the page's
+/// address (`url`), to ask it how many ads it hid when the page is left.
+fn bind_post_world(core: &ICoreWebView2, shared: &Rc<Shared>, url: String) {
     let view = core.clone();
+    let shared = shared.clone();
     devtools_call(core, "Page.getFrameTree", "{}".to_string(), move |answer| {
         let Some(frame) = post_clip::main_frame_id(&answer) else {
             log::warn!("the Clip buttons on posts found no frame");
@@ -1576,11 +1605,41 @@ fn bind_post_world(core: &ICoreWebView2) {
         let world = view.clone();
         devtools_call(&view, "Page.createIsolatedWorld", post_clip::world_params(&frame), move |answer| {
             match post_clip::world_context(&answer) {
-                Some(context) => devtools_call(&world, "Runtime.addBinding", post_clip::binding_params(context), |_| {}),
+                Some(context) => {
+                    *shared.post_world.borrow_mut() = Some((context, url));
+                    devtools_call(&world, "Runtime.addBinding", post_clip::binding_params(context), |_| {})
+                }
                 None => log::warn!("the Clip buttons on posts found no world: {answer}"),
             }
         });
     });
+}
+
+/// Asks the post script of the page that is being left how many promoted
+/// posts it hid there; a number above none arrives as `AdsHidden` with
+/// that page's address. `next`: the page stays in the same document (a
+/// move inside it) and is now at this address; else the document goes.
+/// A page that has gone already answers nothing, and that is no error.
+fn take_hidden(core: &ICoreWebView2, shared: &Rc<Shared>, tx: &Tx, next: Option<String>) {
+    let Some((context, url)) = shared.post_world.borrow_mut().take() else {
+        return;
+    };
+    if let Some(next) = next {
+        *shared.post_world.borrow_mut() = Some((context, next));
+    }
+    let tx = tx.clone();
+    let handler = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |result, json| {
+        if result.is_ok()
+            && let Some(count) = post_clip::hidden_count(&json).filter(|count| *count > 0)
+        {
+            NativeWeb::send(&tx, NativeEvent::AdsHidden { url: url.clone(), count });
+        }
+        Ok(())
+    }));
+    let params = HSTRING::from(post_clip::hidden_params(context));
+    // SAFETY: a fixed method; the expression is fixed and holds a number;
+    // the handler is reference counted.
+    let _ = unsafe { core.CallDevToolsProtocolMethod(w!("Runtime.evaluate"), &params, &handler) };
 }
 
 /// Calls a DevTools protocol method and hands its answer to `then`; a call

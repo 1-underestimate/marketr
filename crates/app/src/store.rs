@@ -831,6 +831,8 @@ mod tests {
             developer_mode: layout.developer_mode,
             posts_need_approval: layout.posts_need_approval,
             post_clip_buttons: layout.post_clip_buttons,
+            post_hide_ads: layout.post_hide_ads,
+            post_scores: layout.post_scores,
             theme: layout.theme,
             guide_language: layout.guide_language,
             animations: layout.animations,

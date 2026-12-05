@@ -211,6 +211,17 @@ Good to know about clips:
 - **Clip button on posts** in Settings → Browser turns the buttons off (on by default). Pages opened after that have none; a page already open keeps its buttons until it loads again.
 - Only X has these buttons for now.
 
+**The engagement score** shows beside each post's Clip button on x.com: a small grey number such as `0.20`. It is worked out from the counts the post shows (replies, reposts, likes, views), the length of its text, its pictures or video and the author's verified mark, with the formula of the X Score extension. Point at it to see what it is. A post you clip keeps it: `score: 0.20` in the note's frontmatter, and after the counts line.
+
+- If the X Score extension is installed in the app (Settings → Extensions), its badge shows instead and the app adds no second number.
+- **Engagement score on posts** in Settings → Browser turns it off (on by default).
+
+**Hiding ads on X**: promoted posts (marked "Ad" or "プロモーション") are taken out of x.com timelines in the app. Only their place in the timeline is hidden; the app presses nothing on them and blocks nothing.
+
+- The Log panel says how many were hidden on a page when you leave it (`Hid 3 promoted posts on a page of x.com.`).
+- **Hide ads on X** in Settings → Browser turns it off (on by default). A page already open keeps its ads hidden until it loads again.
+- Ads on other sites are not hidden by the app. For them, add an ad blocker you trust (for example uBlock Origin Lite) under Settings → Extensions.
+
 **Extracting** keeps more of the page than a clip does: its article, its links, its tables, or one list on it.
 
 1. Open the page and let it finish loading.
@@ -254,10 +265,21 @@ The clips in `clips/`, newest first. Open it from a tile of a new tab, from the 
 
 ![Bottom right is Clips: title, site, day, the first two lines of the quotation](../../site/assets/shots/clips.png)
 
-- The field at the top narrows the list by title, site and quotation (rows that contain every word you typed).
-- Click a row and its note opens.
+- The field at the top narrows the list by title, site, quotation and label (rows that contain every word you typed).
+- **Newest** / **Score** beside the field switches the order: newest first, or the highest engagement score first (clips without a score come last). A post's row shows its score after the day (`score 0.20`).
+- Click a row and its note opens. <kbd>Ctrl</kbd>+click adds a row to the selection or takes it out; <kbd>Shift</kbd>+click selects every row from the last one chosen. <kbd>↑</kbd> / <kbd>↓</kbd> move the selection.
 - The buttons at the right of a row open the original page in Browser, or copy the link as Markdown.
+- **Right-click** a row for its menu. It acts on every selected clip (the one you right-clicked, if it was not selected):
+  - **Open Note** (<kbd>Enter</kbd>), **Open Page in Browser**, **Edit** (the note's Markdown in Notes, the cursor where its frontmatter ends). These three wait for one clip.
+  - **Copy Link as Markdown**, **Copy Address**, **Copy Text** (the post's text, or what you had selected on the page). Several clips are copied one under the other.
+  - **Put on Board**: a card of each clip on the board open in this section (a Storyboard pane). Greyed when no board is open.
+  - **Labels...**: the labels used in the folder's clips, each with a box (a dash means only some of the selected clips have it). Click boxes, type a new label in the field, then <kbd>Enter</kbd> or Apply.
+  - **Show in File Tree**, **Rename...** (<kbd>F2</kbd>; the title turns into a field, <kbd>Enter</kbd> renames, <kbd>Esc</kbd> keeps the name).
+  - **Delete** (<kbd>Delete</kbd>): asks first, with how many clips, then moves their notes to the Recycle Bin.
+- The same actions are in the command palette as **Clips: ...**, acting on the selected clips. The <kbd>Menu</kbd> key and <kbd>Shift</kbd>+<kbd>F10</kbd> in the list open the palette.
+- **Labels** are written into the note's frontmatter as Obsidian reads them (`tags: [idea, competitor]`, or the form the note already had); nothing else in the file changes. A note whose frontmatter cannot be read is left as it is, and the status bar says so. Labels show as small chips on the rows. When clips have labels, a row of them sits above the list: click one to show only the clips that have it, several to need all of them, again to clear. Search Everything finds clips by their labels too.
 - An extract is listed like a clip. Where a clip shows its quotation, an extract shows what it holds: Extracted text, Extracted links, Extracted tables or Extracted items.
+- There is no dragging a clip onto a board yet: use Put on Board.
 
 ## Storyboard
 

@@ -170,6 +170,21 @@ impl FileTree {
         self.workspace.is_some()
     }
 
+    /// Selects `path` with the folders above it open, scrolls to it and
+    /// gives the tree the keyboard (Show in File Tree).
+    pub fn reveal(&mut self, path: RelPath, window: &mut Window, cx: &mut Context<Self>) {
+        if self.workspace.is_none() {
+            return;
+        }
+        self.end_edit(window, cx);
+        self.model.expand_ancestors(&path);
+        self.model.select_expected(path);
+        self.reveal_pending = true;
+        self.focus.focus(window, cx);
+        self.sync(window, cx);
+        cx.notify();
+    }
+
     /// Once the folder being opened is shown: opens `expand` (and the
     /// folders above), and selects `select`. For start-up flags.
     pub fn reveal_when_open(&mut self, expand: Vec<RelPath>, select: Option<RelPath>) {

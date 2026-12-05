@@ -1,0 +1,94 @@
+<!doctype html>
+<!-- Promoted posts and the X Score extension's badge on X's older web
+     client, cut down to what the post script reads. ad1 is wrapped in
+     data-testid="placementTracking" (how the older client marks a
+     promoted post), ad2 only has the "Ad" label in its corner, ad3 is
+     added after load with the Japanese label. n1 merely says "Ad" in its
+     text and has a video player wrapped in placementTracking inside it;
+     n2 says プロモーション in its text and gets the X Score extension's
+     badge (class x-score-badge) after load, n3 has it from the start.
+     Served as https://x.com/home by site-shot.mjs, without the network. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Home / X</title>
+<style>
+  body { margin: 0; font: 15px/1.3 system-ui, sans-serif; background: #fff; color: #0f1419; }
+  main { width: 600px; margin: 0 auto; border-left: 1px solid #eff3f4; border-right: 1px solid #eff3f4; }
+  article { display: block; padding: 10px 16px; border-bottom: 1px solid #eff3f4; cursor: pointer; }
+  .head { display: flex; gap: 4px; font-weight: 700; }
+  .head .handle, time, .corner { color: rgb(83, 100, 113); font-weight: 400; }
+  .corner { margin-left: auto; font-size: 13px; }
+  a { color: inherit; text-decoration: none; }
+  [data-testid="tweetText"] { white-space: pre-wrap; margin: 4px 0; }
+  video { width: 120px; height: 60px; background: #e1e8ed; }
+  [role="group"] { display: flex; justify-content: space-between; align-items: center; max-width: 520px;
+    margin-top: 6px; color: rgb(83, 100, 113); }
+  [role="group"] > div { display: flex; }
+  [role="group"] button, [role="group"] a { display: flex; align-items: center; gap: 4px; padding: 0;
+    border: 0; background: none; color: inherit; font: inherit; font-size: 13px; }
+  svg { width: 18.75px; height: 18.75px; fill: currentColor; }
+  .x-score-badge { display: inline-flex; gap: 4px; margin-left: 12px; padding: 2px 8px; border-radius: 12px;
+    background: #e8f5fd; color: #1d9bf0; font-size: 13px; }
+</style>
+<script>
+  window.__opened = 0;
+  document.addEventListener('click', (event) => {
+    if (event.target.closest && event.target.closest('article')) window.__opened += 1;
+  });
+  // One post of the older client: id, author, status, text, what goes in
+  // the corner, more inside it, and its counts.
+  window.__post = (id, handle, status, text, corner, inside, likes, views) => `
+    <article data-testid="tweet" role="article" tabindex="0" id="${id}">
+      <div class="head"><a href="/${handle}" role="link"><span>${handle}</span></a>
+        <a href="/${handle}" role="link" tabindex="-1"><span class="handle">@${handle}</span></a>
+        ${status ? `· <a href="/${handle}/status/${status}" role="link"><time datetime="2026-12-04T01:00:00.000Z">Dec 4</time></a>` : ''}
+        ${corner ? `<div class="corner"><span>${corner}</span></div>` : ''}</div>
+      <div data-testid="tweetText" lang="en" dir="auto">${text}</div>
+      ${inside}
+      <div role="group">
+        <div><button data-testid="reply" aria-label="3 Replies. Reply" type="button"><svg viewBox="0 0 24 24"><path d="M2 4h20v14H8l-6 4z"/></svg><span data-testid="app-text-transition-container"><span>3</span></span></button></div>
+        <div><button data-testid="retweet" aria-label="2 reposts. Repost" type="button"><svg viewBox="0 0 24 24"><path d="M4 4h16v4H4zM4 16h16v4H4z"/></svg><span data-testid="app-text-transition-container"><span>2</span></span></button></div>
+        <div><button data-testid="like" aria-label="${likes} Likes. Like" type="button"><svg viewBox="0 0 24 24"><path d="M12 21 3 12a5 5 0 0 1 9-6 5 5 0 0 1 9 6z"/></svg><span data-testid="app-text-transition-container"><span>${likes}</span></span></button></div>
+        <div><a href="/${handle}/status/${status}/analytics" aria-label="${views} views. View post analytics" role="link"><svg viewBox="0 0 24 24"><path d="M4 20V10h3v10zM10 20V4h3v16zM16 20v-7h3v7z"/></svg><span data-testid="app-text-transition-container"><span>${views}</span></span></a></div>
+        <div><button data-testid="bookmark" aria-label="Bookmark" type="button"><svg viewBox="0 0 24 24"><path d="M6 3h12v18l-6-4-6 4z"/></svg></button></div>
+      </div>
+    </article>`;
+  window.__cell = (html) => {
+    const cell = document.createElement('div');
+    cell.setAttribute('data-testid', 'cellInnerDiv');
+    cell.innerHTML = html;
+    return cell;
+  };
+</script>
+</head>
+<body>
+<main id="timeline"></main>
+<script>
+  const timeline = document.getElementById('timeline');
+  const P = window.__post;
+  timeline.append(
+    __cell(`<div data-testid="placementTracking">${P('ad1', 'brand', '2000000000000000011', 'Buy our thing today.', 'Ad', '', 120, 90000)}</div>`),
+    __cell(P('n1', 'alice', '2000000000000000012', 'Ad blockers are a topic. Ad', '',
+      '<div data-testid="placementTracking"><div data-testid="videoPlayer"><video></video></div></div>', 45, 3000)),
+    __cell(P('ad2', 'shop', '', 'Limited offer, no link in the corner.', 'Ad', '', 10, 5000)),
+    __cell(P('n2', 'bob', '2000000000000000013', 'プロモーション の話をします。', '', '', 7, 1200)),
+    __cell(P('n3', 'carol', '2000000000000000014', 'A post the extension scored.', '', '', 30, 2500)),
+  );
+  // The X Score extension's badge, in n3's row from the start.
+  const badge = () => {
+    const b = document.createElement('div');
+    b.className = 'x-score-badge score-low';
+    b.setAttribute('data-navigation-stop', '');
+    b.innerHTML = '<span class="x-score-badge-icon">X</span><span class="x-score-badge-value">0.12</span>';
+    return b;
+  };
+  document.querySelector('#n3 [role="group"]').appendChild(badge());
+  // Later: an ad with the Japanese label, and the badge in n2's row.
+  setTimeout(() => {
+    timeline.append(__cell(P('ad3', 'tenpo', '2000000000000000015', '本日限定のセールです。', 'プロモーション', '', 5, 800)));
+  }, 300);
+  setTimeout(() => document.querySelector('#n2 [role="group"]').appendChild(badge()), 500);
+</script>
+</body>
+</html>

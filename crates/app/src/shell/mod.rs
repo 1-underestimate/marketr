@@ -139,6 +139,10 @@ pub struct Shell {
     web: browser::Web,
     /// Whether every post on X gets a Clip button inside the page; saved.
     post_clip_buttons: bool,
+    /// Whether promoted posts on X are hidden; saved.
+    post_hide_ads: bool,
+    /// Whether every post on X shows its engagement score; saved.
+    post_scores: bool,
     /// The SNS columns: which sites, in what order; saved.
     social: Columns,
     /// The column the SNS Columns panes show first; `None` is the first.
@@ -227,6 +231,8 @@ impl Shell {
             developer_mode,
             posts_need_approval,
             post_clip_buttons,
+            post_hide_ads,
+            post_scores,
             theme,
             guide_language,
             animations,
@@ -334,6 +340,8 @@ impl Shell {
             converter: converter::Converter::default(),
             web,
             post_clip_buttons,
+            post_hide_ads,
+            post_scores,
             social,
             social_selected: None,
             social_room: HashMap::new(),

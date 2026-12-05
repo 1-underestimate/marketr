@@ -50,6 +50,8 @@ struct Values {
     posts_need_approval: bool,
     post_clip_buttons: bool,
     animations: Animations,
+    post_hide_ads: bool,
+    post_scores: bool,
 }
 
 impl Render for SettingsView {
@@ -72,6 +74,8 @@ impl Render for SettingsView {
                 posts_need_approval: shell.posts.need_approval,
                 post_clip_buttons: shell.post_clip_buttons,
                 animations: shell.motion.setting,
+                post_hide_ads: shell.post_hide_ads,
+                post_scores: shell.post_scores,
             }
         };
         let weak = self.shell.clone();
@@ -190,14 +194,32 @@ impl Render for SettingsView {
             ))
             .child(group(
                 "Browser",
-                vec![row(
-                    "Clip button on posts",
-                    "Adds a Clip button to each post on x.com pages shown in the app; one press saves that post in clips/. Pages opened after a change follow it.",
-                    switch("settings-post-clip", "Clip button on posts", values.post_clip_buttons)
-                        .on_click(on_shell(|shell, on, _, cx| shell.set_post_clip_buttons(on, cx)))
-                        .into_any_element(),
-                    cx,
-                )],
+                vec![
+                    row(
+                        "Clip button on posts",
+                        "Adds a Clip button to each post on x.com pages shown in the app; one press saves that post in clips/. Pages opened after a change follow it.",
+                        switch("settings-post-clip", "Clip button on posts", values.post_clip_buttons)
+                            .on_click(on_shell(|shell, on, _, cx| shell.set_post_clip_buttons(on, cx)))
+                            .into_any_element(),
+                        cx,
+                    ),
+                    row(
+                        "Engagement score on posts",
+                        "Shows a score beside each post's Clip button on x.com, worked out from the counts the post shows (the X Score formula), and keeps it with the posts you clip. Not shown where the X Score extension shows its own.",
+                        switch("settings-post-score", "Engagement score on posts", values.post_scores)
+                            .on_click(on_shell(|shell, on, _, cx| shell.set_post_scores(on, cx)))
+                            .into_any_element(),
+                        cx,
+                    ),
+                    row(
+                        "Hide ads on X",
+                        "Hides promoted posts in x.com timelines shown in the app; the Log panel says how many per page. Off: a reload shows them again. For ads on other sites, add an ad blocker you trust under Extensions.",
+                        switch("settings-post-ads", "Hide ads on X", values.post_hide_ads)
+                            .on_click(on_shell(|shell, on, _, cx| shell.set_post_hide_ads(on, cx)))
+                            .into_any_element(),
+                        cx,
+                    ),
+                ],
                 cx,
             ))
             .child(group("Posting", vec![postiz_guide_link(self.shell.clone()), posting.into_any_element()], cx))
@@ -316,6 +338,26 @@ impl Shell {
     pub fn set_post_clip_buttons(&mut self, on: bool, cx: &mut Context<Self>) {
         if self.post_clip_buttons != on {
             self.post_clip_buttons = on;
+            self.apply_post_clip_buttons(cx);
+            cx.notify();
+        }
+    }
+
+    /// Turns hiding promoted posts on X on or off; saved. The open pages
+    /// follow from their next page on.
+    pub fn set_post_hide_ads(&mut self, on: bool, cx: &mut Context<Self>) {
+        if self.post_hide_ads != on {
+            self.post_hide_ads = on;
+            self.apply_post_clip_buttons(cx);
+            cx.notify();
+        }
+    }
+
+    /// Turns the engagement score on every post on X on or off; saved. The
+    /// open pages follow from their next page on.
+    pub fn set_post_scores(&mut self, on: bool, cx: &mut Context<Self>) {
+        if self.post_scores != on {
+            self.post_scores = on;
             self.apply_post_clip_buttons(cx);
             cx.notify();
         }

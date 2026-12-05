@@ -896,8 +896,9 @@ mod on_windows {
             options.card_radius = ui::CARD_RADIUS;
             options.card_border = ui::CARD_BORDER;
             options.page_background = page_background(cx);
-            // A Clip button on every post on X, in a tab and a column alike.
-            options.post_clip = self.post_clip_buttons;
+            // A Clip button, the engagement score and promoted posts
+            // hidden on X, in a tab and a column alike.
+            options.post_page = self.post_page();
             let layer = self.web.layer.clone();
             let view = cx.new(|cx| BrowserView::new(&layer, options, window, cx));
             let events = cx.subscribe_in(
@@ -1091,6 +1092,11 @@ mod on_windows {
                     self.show_status("Picking was cancelled. Nothing was saved.", cx);
                 }
                 BrowserEvent::PostPressed(press) => self.on_post_pressed(view, press, window, cx),
+                // One line in the log per page left; not news for the
+                // status bar.
+                BrowserEvent::AdsHidden { site, count } => {
+                    self.log_info(crate::post_insight::ads_hidden_line(site, *count), cx);
+                }
                 // Said where it is seen, without a notification that would
                 // freeze the pages.
                 BrowserEvent::PostPressRefused(reason) => {
@@ -1297,11 +1303,20 @@ mod on_windows {
             }
         }
 
-        /// The open pages follow the setting from their next page on.
+        /// The open pages follow the settings from their next page on.
         pub(in super::super) fn apply_post_clip_buttons(&mut self, cx: &mut Context<Self>) {
-            let on = self.post_clip_buttons;
+            let page = self.post_page();
             for pane in self.web.panes.values() {
-                pane.view.update(cx, |view, _| view.set_post_clip(on));
+                pane.view.update(cx, |view, _| view.set_post_page(page));
+            }
+        }
+
+        /// What the pages of X get, as the settings say.
+        fn post_page(&self) -> web_pane::PostPage {
+            web_pane::PostPage {
+                clip: self.post_clip_buttons,
+                hide_ads: self.post_hide_ads,
+                score: self.post_scores,
             }
         }
 

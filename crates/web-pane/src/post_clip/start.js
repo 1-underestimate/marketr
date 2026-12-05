@@ -1,16 +1,60 @@
-// Starts the buttons on a page of a site that has an adapter, in the top
-// page only. Posts are found once when the document is ready, then only
-// where the page changes: a post that is added, or one whose insides
-// change (the site drew its row of actions again). No work is done for the
-// whole page on a change, and a post that has left the page costs nothing.
+// Starts the buttons, the scores and the hiding of promoted posts on a
+// page of a site that has an adapter, in the top page only. Posts are
+// found once when the document is ready, then only where the page
+// changes: a post that is added, or one whose insides change (the site
+// drew its row of actions again, or a count changed). No work is done for
+// the whole page on a change, and a post that has left the page costs
+// nothing.
 
 const SITE = SITES.find((site) => site.hosts.includes(location.hostname));
 
 if (SITE && window.top === window) {
   Object.defineProperty(globalThis, ANSWER, { value: answer, configurable: false, writable: false });
+  Object.defineProperty(globalThis, HIDDEN, { value: takeHidden, configurable: false, writable: false });
 
   // The button of each post element; gone with the element.
   const buttons = new WeakMap();
+  // The cells hidden as promoted, and the promoted posts counted (by
+  // status, else by element), so a post the site draws again is counted
+  // once.
+  const hiddenCells = new WeakSet();
+  const countedAds = new Set();
+  const countedPosts = new WeakSet();
+
+  // The post this page is about (`/handle/status/id`): never hidden.
+  const focal = (status) => {
+    if (!status) return false;
+    const [handle, id] = status.split('/');
+    return location.pathname.toLowerCase().replace(/\/$/, '') === `/${handle}/status/${id}`;
+  };
+
+  // Collapses the timeline cell of a promoted post, by style and nothing
+  // else, and counts the post once.
+  const hideAd = (post, status) => {
+    const cell = SITE.cell(post);
+    if (!hiddenCells.has(cell)) {
+      cell.style.setProperty('display', 'none', 'important');
+      hiddenCells.add(cell);
+    }
+    if (status ? countedAds.has(status) : countedPosts.has(post)) return;
+    if (status) {
+      if (countedAds.size >= MAX_REMEMBERED) countedAds.clear();
+      countedAds.add(status);
+    } else {
+      countedPosts.add(post);
+    }
+    hiddenAds += 1;
+  };
+
+  // A cell hidden as promoted that the site filled with another post shows
+  // again.
+  const unhide = (post) => {
+    const cell = SITE.cell(post);
+    if (hiddenCells.has(cell)) {
+      cell.style.removeProperty('display');
+      hiddenCells.delete(cell);
+    }
+  };
 
   // The colour of the row's own icons, for the button.
   const rowColour = (bar) => {
@@ -24,6 +68,15 @@ if (SITE && window.top === window) {
   };
 
   const attach = (post) => {
+    const status = SITE.status(post);
+    if (OPTIONS.ads) {
+      if (SITE.ad(post) && !focal(status)) {
+        hideAd(post, status);
+        return;
+      }
+      unhide(post);
+    }
+    if (!OPTIONS.clip && !OPTIONS.score) return;
     const bar = SITE.bar(post);
     if (!bar) return;
     let item = buttons.get(post);
@@ -33,9 +86,13 @@ if (SITE && window.top === window) {
       item.post = post;
       buttons.set(post, item);
     }
+    // The score of what the post shows now; none where the X Score
+    // extension shows its own.
+    if (OPTIONS.score) {
+      showScore(item, SITE.scored(bar) ? null : engagementScore(SITE.scoreInput(post)));
+    }
     // The site may put another post into the same element: the button
     // follows the post it shows now.
-    const status = SITE.status(post);
     if (status !== item.status) {
       item.status = status;
       if (item.state !== 'pending') {

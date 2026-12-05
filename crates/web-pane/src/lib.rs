@@ -18,8 +18,9 @@
 //!
 //! On X, every post gets a Clip button inside the page ([`post_clip`]); a
 //! press arrives as [`BrowserEvent::PostPressed`] and is answered with
-//! [`BrowserView::answer_post`]. The host turns it on per view
-//! ([`BrowserOptions::post_clip`]).
+//! [`BrowserView::answer_post`]. The host turns it on per view, with the
+//! posts' engagement score and the hiding of promoted posts
+//! ([`BrowserOptions::post_page`]).
 //!
 //! A view can also be locked to one local folder ([`BrowserOptions::local`])
 //! to preview the user's video, audio, images and PDFs; see [`local`].
@@ -66,7 +67,7 @@ pub use policy::{
     DownloadDecision, DownloadRequest, NewWindowAction, PermissionKind, PermissionPolicy, PermissionRequest, Refusal,
     Security,
 };
-pub use post_clip::{PostPress, PressOutcome};
+pub use post_clip::{PostPage, PostPress, PressOutcome};
 pub use profile::{Profile, ProfileError, Proxy, ProxyKind};
 pub use settings::{BrowserSettings, ColorScheme, DownloadBehavior, TrackingPrevention};
 

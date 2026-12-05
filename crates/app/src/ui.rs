@@ -1543,6 +1543,30 @@ fn tab_feet(color: Hsla, radius: f32) -> impl IntoElement {
     .h(px(radius))
 }
 
+// --- Post insight: labels, the row menu and the sort in Clips -----------
+
+/// Gap between a Clips row's label chips, and between the chips of the
+/// filter row above the list.
+pub const CLIPS_CHIP_GAP: f32 = 4.;
+/// A label chip: the padding at its sides, and its corners.
+pub const CLIPS_CHIP_PADDING_X: f32 = 6.;
+pub const CLIPS_CHIP_RADIUS: f32 = 4.;
+/// Most chips a row shows; the others are counted (`+2`).
+pub const CLIPS_ROW_MAX_CHIPS: usize = 3;
+/// The Labels dialog: its width, the height of its list before it
+/// scrolls, the height of a label's row, and the size of its box.
+pub const CLIPS_LABELS_WIDTH: f32 = 340.;
+pub const CLIPS_LABELS_LIST_HEIGHT: f32 = 240.;
+pub const CLIPS_LABELS_ROW_HEIGHT: f32 = 28.;
+pub const CLIPS_LABELS_CHECK_SIZE: f32 = 16.;
+/// The box of a label in the Labels dialog: on every selected clip, on
+/// some, on none.
+pub const CLIPS_CHECK_ALL: &str = "icons/square-check.svg";
+pub const CLIPS_CHECK_SOME: &str = "icons/square-minus.svg";
+pub const CLIPS_CHECK_NONE: &str = "icons/square.svg";
+/// Room between the cards Put on Board places side by side.
+pub const BOARD_PLACED_CARD_GAP: f32 = 16.;
+
 #[cfg(test)]
 mod tests {
     #[test]

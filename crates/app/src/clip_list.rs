@@ -1,12 +1,13 @@
 //! The Clips view's list as data: one row per clip note in the open
-//! folder's `clips/`, newest first, and the search that filters it. Pure,
-//! tested without a window; `clip_io::scan_clips` reads the notes off the
-//! UI thread and `shell/clips` draws the rows.
+//! folder's `clips/`, newest first (or by engagement score), and the search
+//! and the labels that filter it. Pure, tested without a window;
+//! `clip_io::scan_clips` reads the notes off the UI thread and
+//! `shell/clips` draws the rows.
 
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use app_core::Clip;
+use app_core::{Clip, EngagementScore};
 use chrono::{Datelike as _, NaiveDate};
 
 /// Most characters of the quote a row keeps to show (two lines at most
@@ -35,6 +36,15 @@ pub struct ClipRow {
     pub excerpt: String,
     /// The link to the page as Markdown, written as the note writes it.
     pub link: String,
+    /// The quote as the note holds it (Copy Text).
+    pub text: String,
+    /// A post's engagement score, as its note keeps it (`score:`).
+    pub score: Option<EngagementScore>,
+    /// The note's labels (`tags:`), as written.
+    pub tags: Vec<String>,
+    /// The line (from 0) of the note where its frontmatter closes, where
+    /// Edit puts the cursor.
+    pub edit_line: usize,
     /// Title, host and the whole quote in lower case, for the search.
     haystack: String,
 }
@@ -55,10 +65,29 @@ impl ClipRow {
             date: clip.local_date(),
             clipped: clip.clipped,
             url: clip.url.clone(),
+            text: clip.selection.clone(),
+            score: None,
+            tags: Vec::new(),
+            edit_line: 0,
             title,
             host,
             haystack,
         }
+    }
+
+    /// The row with the note's labels, which the search finds too.
+    pub fn with_tags(mut self, tags: Vec<String>) -> Self {
+        for tag in &tags {
+            self.haystack.push('\n');
+            self.haystack.push_str(&tag.to_lowercase());
+        }
+        self.tags = tags;
+        self
+    }
+
+    /// Whether the row has every label of `labels`.
+    pub fn has_labels(&self, labels: &[String]) -> bool {
+        labels.iter().all(|label| self.tags.iter().any(|tag| tag.eq_ignore_ascii_case(label)))
     }
 
     /// Whether every word of the search is in the title, the host or the
@@ -91,15 +120,76 @@ pub fn sort_newest_first(rows: &mut [Arc<ClipRow>]) {
     rows.sort_by(|a, b| b.clipped.cmp(&a.clipped).then_with(|| a.path.cmp(&b.path)));
 }
 
+/// How the list is ordered.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ClipOrder {
+    #[default]
+    Newest,
+    /// Highest engagement score first; clips without one after, newest
+    /// first.
+    Score,
+}
+
+impl ClipOrder {
+    /// The other order (the header's button switches).
+    pub fn other(self) -> ClipOrder {
+        match self {
+            ClipOrder::Newest => ClipOrder::Score,
+            ClipOrder::Score => ClipOrder::Newest,
+        }
+    }
+
+    /// What the header's button says.
+    pub fn label(self) -> &'static str {
+        match self {
+            ClipOrder::Newest => "Newest",
+            ClipOrder::Score => "Score",
+        }
+    }
+}
+
+/// `rows` (newest first) in `order`; the same order among equals.
+pub fn ordered(rows: Vec<Arc<ClipRow>>, order: ClipOrder) -> Vec<Arc<ClipRow>> {
+    let mut rows = rows;
+    if order == ClipOrder::Score {
+        // Stable: equal scores stay newest first.
+        rows.sort_by(|a, b| b.score.cmp(&a.score));
+    }
+    rows
+}
+
+/// The labels the rows use, each once, by name (ignoring case), with how
+/// many rows have it.
+pub fn labels_in_use(rows: &[Arc<ClipRow>]) -> Vec<(String, usize)> {
+    let mut out: Vec<(String, usize)> = Vec::new();
+    for row in rows {
+        for tag in &row.tags {
+            match out.iter_mut().find(|(known, _)| known.eq_ignore_ascii_case(tag)) {
+                Some((_, count)) => *count += 1,
+                None => out.push((tag.clone(), 1)),
+            }
+        }
+    }
+    out.sort_by(|a, b| a.0.to_lowercase().cmp(&b.0.to_lowercase()).then_with(|| a.0.cmp(&b.0)));
+    out
+}
+
 /// The words of a search, in lower case.
 pub fn search_words(query: &str) -> Vec<String> {
     query.split_whitespace().map(str::to_lowercase).collect()
 }
 
 /// The rows a search keeps, in their order.
+#[cfg(test)]
 pub fn filter(rows: &[Arc<ClipRow>], query: &str) -> Vec<Arc<ClipRow>> {
+    filter_by(rows, query, &[])
+}
+
+/// The rows a search and the chosen labels (all of them) keep, in their
+/// order.
+pub fn filter_by(rows: &[Arc<ClipRow>], query: &str, labels: &[String]) -> Vec<Arc<ClipRow>> {
     let words = search_words(query);
-    rows.iter().filter(|row| row.matches(&words)).cloned().collect()
+    rows.iter().filter(|row| row.matches(&words) && row.has_labels(labels)).cloned().collect()
 }
 
 /// How a row names its day, seen on `today`: `Today`, `Yesterday`, `Nov 29`
@@ -204,6 +294,52 @@ mod tests {
         assert_eq!(found("www"), Vec::<String>::new());
         assert_eq!(found("マーケ"), ["clips/3.md"]);
         assert_eq!(found("nothing-like-it"), Vec::<String>::new());
+    }
+
+    fn scored(path: &str, secs: u64, score: Option<u32>, tags: &[&str]) -> Arc<ClipRow> {
+        let mut r = ClipRow::new(path, &Clip::new("https://x.com/a/status/1", "T", "", at(secs), 0))
+            .with_tags(tags.iter().map(|t| t.to_string()).collect());
+        r.score = score.and_then(EngagementScore::from_hundredths);
+        Arc::new(r)
+    }
+
+    #[test]
+    fn the_list_sorts_by_score_with_unscored_clips_last() {
+        let mut rows = vec![
+            scored("clips/page.md", 50, None, &[]),
+            scored("clips/low.md", 40, Some(12), &[]),
+            scored("clips/high.md", 30, Some(361), &[]),
+            scored("clips/old-page.md", 20, None, &[]),
+            scored("clips/low-older.md", 10, Some(12), &[]),
+        ];
+        sort_newest_first(&mut rows);
+        let paths = |rows: &[Arc<ClipRow>]| rows.iter().map(|r| r.path.clone()).collect::<Vec<_>>();
+        assert_eq!(
+            paths(&ordered(rows.clone(), ClipOrder::Score)),
+            ["clips/high.md", "clips/low.md", "clips/low-older.md", "clips/page.md", "clips/old-page.md"]
+        );
+        assert_eq!(paths(&ordered(rows.clone(), ClipOrder::Newest)), paths(&rows));
+        assert_eq!(ClipOrder::Newest.other(), ClipOrder::Score);
+        assert_eq!(ClipOrder::Score.other().label(), "Newest");
+    }
+
+    #[test]
+    fn labels_filter_the_list_and_are_found_by_the_search() {
+        let rows = vec![
+            scored("clips/a.md", 3, None, &["idea", "competitor"]),
+            scored("clips/b.md", 2, None, &["Idea"]),
+            scored("clips/c.md", 1, None, &[]),
+        ];
+        let found = |query: &str, labels: &[&str]| -> Vec<String> {
+            let labels: Vec<String> = labels.iter().map(|l| l.to_string()).collect();
+            filter_by(&rows, query, &labels).iter().map(|r| r.path.clone()).collect()
+        };
+        assert_eq!(found("", &[]), ["clips/a.md", "clips/b.md", "clips/c.md"]);
+        assert_eq!(found("", &["idea"]), ["clips/a.md", "clips/b.md"]);
+        // Several labels: all of them.
+        assert_eq!(found("", &["idea", "competitor"]), ["clips/a.md"]);
+        assert_eq!(found("competitor", &[]), ["clips/a.md"]);
+        assert_eq!(labels_in_use(&rows), vec![("competitor".to_string(), 1), ("idea".to_string(), 2)]);
     }
 
     #[test]

@@ -55,6 +55,10 @@ pub use clips::{
     MAX_POST_PAGE_BYTES, MAX_POST_TEXT_CHARS, PostAuthor, PostClip, PostClipError, PostCounts,
     QuotedPost, SavedPost, x_post,
 };
+// Labels on clips: the `tags` of their frontmatter.
+pub use clips::{MAX_LABELS, MAX_LABEL_CHARS, TagsError, clean_label, frontmatter_close_line, is_label, read_tags, set_tags};
+// The engagement score of a post (X Score's formula).
+pub use clips::{EngagementScore, ScoreInput, engagement_score, js_length};
 pub use error::{FsError, NameError, Result};
 pub use extract::{
     Extract, ExtractError, ExtractKind, MAX_EXTRACT_BYTES, MAX_EXTRACT_RESULT_BYTES,

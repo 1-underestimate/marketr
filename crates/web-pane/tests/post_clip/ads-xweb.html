@@ -1,0 +1,50 @@
+<!doctype html>
+<!-- Promoted posts on X's newer web client (x-web), cut down to what the
+     post script reads: x1 is promoted (the label プロモーション in its
+     corner, no status link), x2 merely says "Ad" and プロモーション in its
+     text, x3 is promoted with the English label "Ad". Served as
+     https://x.com/home by site-shot.mjs, without the network. -->
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>ホーム / X</title>
+<style>
+  body { margin: 0; font: 15px/1.4 system-ui, sans-serif; background: #000; color: #e7e9ea; }
+  ul { list-style: none; margin: 0 auto; padding: 0; width: 600px; }
+  article { display: block; padding: 10px 16px; border-bottom: 1px solid #2f3336; }
+  a { color: inherit; text-decoration: none; }
+  .head { display: flex; gap: 4px; }
+  .head .muted, .corner { color: rgb(113, 118, 123); }
+  .corner { margin-left: auto; font-size: 13px; }
+  div[dir="auto"][lang] { white-space: pre-wrap; margin: 4px 0; }
+  [role="group"] { display: flex; justify-content: space-between; align-items: center; max-width: 520px;
+    margin-top: 6px; color: rgb(113, 118, 123); }
+  [role="group"] button { display: flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none;
+    color: inherit; font: inherit; font-size: 13px; }
+  svg { width: 18.75px; height: 18.75px; fill: currentColor; }
+</style>
+<script>
+  window.__post = (id, handle, status, text, corner) => `
+    <li><div role="link" ${status ? `data-href="/${handle}/status/${status}"` : ''}><article id="${id}">
+      <div class="head"><a href="/${handle}"><span>${handle}</span></a> <a href="/${handle}"><span class="muted">@${handle}</span></a>
+        ${corner ? `<div class="corner"><span>${corner}</span></div>` : ''}</div>
+      <div dir="auto" lang="ja">${text}</div>
+      <div role="group">
+        <div data-engagement-action="reply" aria-label="4 件の返信。返信する"><button type="button"><svg viewBox="0 0 24 24"><path d="M2 4h20v14H8l-6 4z"/></svg><span dir="ltr">4</span></button></div>
+        <div data-engagement-action="retweet"><button type="button" aria-label="リポスト"><svg viewBox="0 0 24 24"><path d="M4 4h16v4H4zM4 16h16v4H4z"/></svg><span dir="ltr">1</span></button></div>
+        <div data-engagement-action="like" aria-label="88 件のいいね。いいねする"><button type="button"><svg viewBox="0 0 24 24"><path d="M12 21 3 12a5 5 0 0 1 9-6 5 5 0 0 1 9 6z"/></svg><span dir="ltr">88</span></button></div>
+        <div data-engagement-action="generic"><button type="button" aria-label="表示"><svg viewBox="0 0 24 24"><path d="M4 20V10h3v10zM10 20V4h3v16zM16 20v-7h3v7z"/></svg><span dir="ltr">1.2万</span></button></div>
+      </div>
+    </article></div></li>`;
+</script>
+</head>
+<body>
+<ul id="timeline"></ul>
+<script>
+  document.getElementById('timeline').innerHTML =
+    __post('x1', 'kaisha', '', 'この商品をおすすめします。', 'プロモーション') +
+    __post('x2', 'dave', '2000000000000000021', 'Ad という単語と プロモーション という単語だけの投稿。', '') +
+    __post('x3', 'brand', '2000000000000000022', 'An English ad.', 'Ad');
+</script>
+</body>
+</html>

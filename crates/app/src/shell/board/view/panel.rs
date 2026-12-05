@@ -273,6 +273,35 @@ impl BoardView {
         }
     }
 
+    /// Puts a card of each note at `paths` in the middle of the board in
+    /// view, side by side, as one step, and selects them (Put on Board
+    /// from the Clips view). Returns how many were placed; none on a board
+    /// that can not be changed.
+    pub(in crate::shell) fn place_notes(&mut self, paths: &[String], cx: &mut Context<Self>) -> usize {
+        if !self.doc.read(cx).is_editable() {
+            return 0;
+        }
+        let center = self.center();
+        let step = CARD_SIZE.0 + ui::BOARD_PLACED_CARD_GAP;
+        let width = step * paths.len() as f32 - ui::BOARD_PLACED_CARD_GAP;
+        let cards: Vec<Shape> = paths
+            .iter()
+            .enumerate()
+            .filter_map(|(i, path)| {
+                let at = center.moved(-width / 2. + step * i as f32, -CARD_SIZE.1 / 2.);
+                Card::new(path, at).map(Shape::Card)
+            })
+            .collect();
+        let mut placed = Vec::new();
+        self.change(cx, |board| placed = cards.into_iter().map(|card| board.add(card)).collect());
+        if !placed.is_empty() {
+            self.hand.take(Tool::Select);
+            self.hand.selection = placed.iter().copied().collect();
+        }
+        self.redraw(cx);
+        placed.len()
+    }
+
     /// The middle of the board in view.
     fn center(&self) -> Pos {
         let (width, height) = self.size();

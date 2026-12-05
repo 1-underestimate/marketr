@@ -1,9 +1,12 @@
 //! A Clip button on every post of a social site, inside the page (X for
 //! now). One press of it hands what the post shows to the host, which saves
-//! it as a clip.
+//! it as a clip. Beside it, the post's engagement score (X Score's formula,
+//! from the counts the post shows); and promoted posts can be hidden.
+//! Which of the three a document gets is fixed when it starts
+//! ([`PostPage`], written into the script by [`page_script`]).
 //!
 //! The page is not trusted, so the button does not live in it. The script
-//! ([`PAGE_SCRIPT`]: `post_clip/core.js`, one adapter per site, then
+//! ([`page_script`]: `post_clip/core.js`, one adapter per site, then
 //! `post_clip/start.js`) is added to every new document of a post site
 //! through the DevTools protocol, in an isolated world of its own
 //! (`Page.addScriptToEvaluateOnNewDocument` with [`WORLD`]; the Page
@@ -37,6 +40,13 @@
 //! of the binding, at most [`MAX_PRESS_BYTES`]; [`FloodGate`] cuts off more
 //! presses than a person makes; the host reads the post itself (app-core's
 //! `PostClip`), refusing anything that is not a post's address.
+//!
+//! Hiding a promoted post sets its timeline cell's style and nothing else:
+//! the script never presses "Not interested", reports, blocks a request or
+//! touches the page's own data. The host asks how many were hidden when
+//! the user leaves a page ([`hidden_params`], [`hidden_count`]), in the
+//! script's world, and gets a number back; the script itself never calls
+//! the binding for it.
 
 use std::collections::VecDeque;
 
@@ -49,22 +59,52 @@ pub const WORLD: &str = "web-pane-post-clip";
 pub const BINDING: &str = "webPanePostClip";
 /// The function of the page script the host answers a press with.
 pub const ANSWER: &str = "__webPanePostClipAnswer";
+/// The function of the page script that says how many promoted posts it
+/// hid since it was last asked (and starts counting again).
+pub const HIDDEN: &str = "__webPanePostClipHidden";
 /// Longest press taken, in bytes: the script cuts a text at 25,000
 /// characters, which JSON writes in at most six bytes each, and a post can
 /// quote another.
 pub const MAX_PRESS_BYTES: usize = 400_000;
 
-/// The script added to every new document of a post site: the files joined
-/// in one function. The sites without an adapter in it see nothing happen.
-pub const PAGE_SCRIPT: &str = concat!(
-    "(() => {\n'use strict';\n",
+/// The files of the script, joined; [`page_script`] puts them in one
+/// function after the line that sets its options.
+pub const PAGE_BODY: &str = concat!(
     include_str!("post_clip/core.js"),
     "\n",
     include_str!("post_clip/x.js"),
     "\n",
     include_str!("post_clip/start.js"),
-    "\n})();"
 );
+
+/// What the script does on the pages of a post site, as the settings say
+/// when a document starts (a page that shows keeps what it started with).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PostPage {
+    /// A Clip button on every post.
+    pub clip: bool,
+    /// Promoted posts (ads) are hidden.
+    pub hide_ads: bool,
+    /// The post's engagement score beside its button.
+    pub score: bool,
+}
+
+impl PostPage {
+    /// Whether the script has anything to do.
+    pub fn any(self) -> bool {
+        self.clip || self.hide_ads || self.score
+    }
+}
+
+/// The script added to every new document of a post site: its options,
+/// then the files, in one function. The sites without an adapter in it see
+/// nothing happen. Only `true` and `false` go into the options line.
+pub fn page_script(page: PostPage) -> String {
+    format!(
+        "(() => {{\n'use strict';\nconst OPTIONS = Object.freeze({{ clip: {}, ads: {}, score: {} }});\n{PAGE_BODY}\n}})();",
+        page.clip, page.hide_ads, page.score
+    )
+}
 
 /// The hosts whose pages get the script.
 const POST_HOSTS: [&str; 6] = [
@@ -85,9 +125,10 @@ pub fn is_post_site(url: &str) -> bool {
     }
 }
 
-/// `Page.addScriptToEvaluateOnNewDocument`: the script, in its own world.
-pub fn add_script_params() -> String {
-    serde_json::json!({ "source": PAGE_SCRIPT, "worldName": WORLD }).to_string()
+/// `Page.addScriptToEvaluateOnNewDocument`: the script with `page`'s
+/// options, in its own world.
+pub fn add_script_params(page: PostPage) -> String {
+    serde_json::json!({ "source": page_script(page), "worldName": WORLD }).to_string()
 }
 
 /// `Page.removeScriptToEvaluateOnNewDocument` for the script added as `id`.
@@ -168,6 +209,36 @@ pub fn answer_params(context: i64, press: u32, outcome: PressOutcome) -> String 
         "silent": true,
     })
     .to_string()
+}
+
+/// `Runtime.evaluate` that asks the script in the world `context` how many
+/// promoted posts it hid since it was last asked. Only a fixed expression.
+pub fn hidden_params(context: i64) -> String {
+    let expression =
+        format!("(() => {{ const take = globalThis.{HIDDEN}; return typeof take === 'function' ? take() : 0; }})()");
+    serde_json::json!({
+        "expression": expression,
+        "contextId": context,
+        "returnByValue": true,
+        "silent": true,
+    })
+    .to_string()
+}
+
+/// Most promoted posts one page is said to have hidden; a larger answer is
+/// not one the script gives.
+pub const MAX_HIDDEN: u32 = 100_000;
+
+/// The number in the answer to [`hidden_params`]: a whole number from 0 to
+/// [`MAX_HIDDEN`], else `None`.
+pub fn hidden_count(answer: &str) -> Option<u32> {
+    let value: serde_json::Value = serde_json::from_str(answer).ok()?;
+    let result = value.get("result")?;
+    if result.get("type")?.as_str()? != "number" {
+        return None;
+    }
+    let n = result.get("value")?.as_u64()?;
+    u32::try_from(n).ok().filter(|n| *n <= MAX_HIDDEN)
 }
 
 /// A press of a post's Clip button.
@@ -259,18 +330,57 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_script_is_the_files_in_one_function() {
+    fn the_script_is_its_options_and_the_files_in_one_function() {
+        let page = PostPage { clip: true, hide_ads: false, score: true };
         let expected = format!(
-            "(() => {{\n'use strict';\n{}\n{}\n{}\n}})();",
+            "(() => {{\n'use strict';\nconst OPTIONS = Object.freeze({{ clip: true, ads: false, score: true }});\n{}\n{}\n{}\n}})();",
             include_str!("post_clip/core.js"),
             include_str!("post_clip/x.js"),
             include_str!("post_clip/start.js")
         );
-        assert_eq!(PAGE_SCRIPT, expected);
+        assert_eq!(page_script(page), expected);
+        let off = page_script(PostPage::default());
+        assert!(off.contains("const OPTIONS = Object.freeze({ clip: false, ads: false, score: false });"));
+        assert!(!PostPage::default().any());
+        for page in [
+            PostPage { clip: true, ..PostPage::default() },
+            PostPage { hide_ads: true, ..PostPage::default() },
+            PostPage { score: true, ..PostPage::default() },
+        ] {
+            assert!(page.any(), "{page:?}");
+        }
         // The names the script uses are the ones the host uses.
-        assert!(PAGE_SCRIPT.contains(&format!("const BINDING = '{BINDING}';")));
-        assert!(PAGE_SCRIPT.contains(&format!("const ANSWER = '{ANSWER}';")));
-        assert!(PAGE_SCRIPT.contains("const MAX_TEXT = 25000;"));
+        assert!(PAGE_BODY.contains(&format!("const BINDING = '{BINDING}';")));
+        assert!(PAGE_BODY.contains(&format!("const ANSWER = '{ANSWER}';")));
+        assert!(PAGE_BODY.contains(&format!("const HIDDEN = '{HIDDEN}';")));
+        assert!(PAGE_BODY.contains("const MAX_TEXT = 25000;"));
+        // Each option is read where it acts.
+        for option in ["OPTIONS.clip", "OPTIONS.ads", "OPTIONS.score"] {
+            assert!(PAGE_BODY.contains(option), "{option}");
+        }
+    }
+
+    #[test]
+    fn the_hidden_count_is_asked_in_the_world_and_read_as_a_number() {
+        let params: serde_json::Value = serde_json::from_str(&hidden_params(7)).unwrap();
+        assert_eq!(params["contextId"], 7);
+        assert_eq!(
+            params["expression"],
+            "(() => { const take = globalThis.__webPanePostClipHidden; return typeof take === 'function' ? take() : 0; })()"
+        );
+        assert_eq!(hidden_count(r#"{"result":{"type":"number","value":3,"description":"3"}}"#), Some(3));
+        assert_eq!(hidden_count(r#"{"result":{"type":"number","value":0}}"#), Some(0));
+        for bad in [
+            "",
+            "{}",
+            r#"{"result":{"type":"string","value":"3"}}"#,
+            r#"{"result":{"type":"number","value":-1}}"#,
+            r#"{"result":{"type":"number","value":1.5}}"#,
+            r#"{"result":{"type":"number","value":100001}}"#,
+            r#"{"exceptionDetails":{"text":"x"}}"#,
+        ] {
+            assert_eq!(hidden_count(bad), None, "{bad}");
+        }
     }
 
     #[test]
@@ -287,23 +397,29 @@ mod tests {
             "chrome.", "mode: 'open'",
         ];
         for word in forbidden {
-            assert!(!PAGE_SCRIPT.contains(word), "the post script uses {word}");
+            assert!(!PAGE_BODY.contains(word), "the post script uses {word}");
         }
+        // A promoted post is hidden by its style, and only so.
+        assert_eq!(PAGE_BODY.matches(".style.setProperty('display', 'none', 'important')").count(), 1);
+        assert_eq!(PAGE_BODY.matches(".style.removeProperty('display')").count(), 1);
         // Its one element lives in a closed shadow root, and only a real
         // press sends anything.
-        assert!(PAGE_SCRIPT.contains("attachShadow({ mode: 'closed' })"));
-        assert!(PAGE_SCRIPT.contains("if (!event.isTrusted) return;"));
-        assert_eq!(PAGE_SCRIPT.matches("send(JSON.stringify(data))").count(), 1);
+        assert!(PAGE_BODY.contains("attachShadow({ mode: 'closed' })"));
+        assert!(PAGE_BODY.contains("if (!event.isTrusted) return;"));
+        assert_eq!(PAGE_BODY.matches("send(JSON.stringify(data))").count(), 1);
         // One box in every state: no word in the row that would widen it
         // and push the site's counts together.
-        assert!(PAGE_SCRIPT.contains("width:34px;height:34px;padding:0;"));
-        assert!(!PAGE_SCRIPT.contains("textContent = 'Clipped'"));
+        assert!(PAGE_BODY.contains("width:34px;height:34px;padding:0;"));
+        assert!(!PAGE_BODY.contains("textContent = 'Clipped'"));
+        // The score has one width whatever its value.
+        assert!(PAGE_BODY.contains("width:46px;height:34px;"));
     }
 
     #[test]
     fn the_calls_name_the_world_and_the_binding() {
-        let added: serde_json::Value = serde_json::from_str(&add_script_params()).unwrap();
-        assert_eq!(added["source"], PAGE_SCRIPT);
+        let page = PostPage { clip: true, hide_ads: true, score: false };
+        let added: serde_json::Value = serde_json::from_str(&add_script_params(page)).unwrap();
+        assert_eq!(added["source"], page_script(page));
         assert_eq!(added["worldName"], WORLD);
         // The binding goes to the one context of the script's world, never
         // to every world of the page.
@@ -338,7 +454,7 @@ mod tests {
             "(() => { const answer = globalThis.__webPanePostClipAnswer; if (typeof answer === 'function') answer(3, 'already'); })()"
         );
         for outcome in [PressOutcome::Saved, PressOutcome::Already, PressOutcome::Failed, PressOutcome::Off] {
-            assert!(PAGE_SCRIPT.contains(&format!("'{}'", outcome.id())), "{outcome:?}");
+            assert!(PAGE_BODY.contains(&format!("'{}'", outcome.id())), "{outcome:?}");
         }
     }
 

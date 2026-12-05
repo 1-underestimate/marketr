@@ -199,7 +199,11 @@ fn read_row(folder: &Workspace, path: &RelPath, size: Option<u64>) -> Option<Arc
     }
     let text = folder.read_text(path).ok()?;
     let clip = Clip::from_markdown(&text.text)?;
-    let mut row = ClipRow::new(path.as_str(), &clip);
+    // Labels that can not be read are none here; changing them is refused.
+    let tags = app_core::read_tags(&text.text).unwrap_or_default();
+    let mut row = ClipRow::new(path.as_str(), &clip).with_tags(tags);
+    row.score = PostClip::note_score(&text.text);
+    row.edit_line = app_core::frontmatter_close_line(&text.text).unwrap_or(0);
     // A page extract has no quote: its row names what was extracted.
     if row.excerpt.is_empty()
         && let Some(kind) = app_core::ExtractKind::of_note(&text.text)

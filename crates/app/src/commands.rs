@@ -104,6 +104,9 @@ pub enum Command {
     RevealInFileManager,
     RefreshFileTree,
     CollapseAllFolders,
+    /// One of the Clips view's actions, on its selected clips (the right
+    /// clicked one, from its row menu).
+    Clip(crate::clip_actions::ClipAction),
     CommandPalette,
     /// The Settings dialog: theme, layout and Developer mode in one place.
     Settings,
@@ -200,6 +203,7 @@ impl Command {
         all.extend(social::SITES.iter().map(|site| Command::AddColumn(site.id)));
         all.extend(COLUMN_COMMANDS);
         all.extend(FILE_COMMANDS);
+        all.extend(crate::clip_actions::ClipAction::ALL.map(Command::Clip));
         all.extend([
             Command::CommandPalette,
             Command::Settings,
@@ -277,6 +281,7 @@ impl Command {
             Command::RevealInFileManager => "file.reveal".into(),
             Command::RefreshFileTree => "file.refresh".into(),
             Command::CollapseAllFolders => "file.collapse-all".into(),
+            Command::Clip(action) => action.id().into(),
             Command::CommandPalette => "palette.open".into(),
             Command::Settings => "app.settings".into(),
             Command::ToggleDeveloperMode => "app.toggle-developer-mode".into(),
@@ -334,6 +339,7 @@ impl Command {
             | Command::Quit => "App",
             Command::Guide => "Help",
             Command::SearchEverything => "App",
+            Command::Clip(_) => "Clips",
         }
     }
 
@@ -402,6 +408,7 @@ impl Command {
             Command::RevealInFileManager => reveal_title().into(),
             Command::RefreshFileTree => "Refresh File Tree".into(),
             Command::CollapseAllFolders => "Collapse All Folders".into(),
+            Command::Clip(action) => action.title().into(),
             Command::CommandPalette => "Command Palette".into(),
             Command::Settings => "Settings...".into(),
             Command::ToggleDeveloperMode => "Toggle Developer Mode".into(),
@@ -487,6 +494,9 @@ impl Command {
             | Command::ToggleDeveloperMode
             | Command::About
             | Command::Quit => None,
+            // The Clips list takes its own keys (Enter, F2, Delete) while
+            // it has the keyboard: F2 and Delete are the file tree's here.
+            Command::Clip(_) => None,
         }
     }
 
@@ -566,6 +576,7 @@ impl Command {
             Command::RevealInFileManager => "icons/folder-search.svg",
             Command::RefreshFileTree => "icons/refresh-cw.svg",
             Command::CollapseAllFolders => "icons/list-collapse.svg",
+            Command::Clip(action) => action.icon(),
             Command::CommandPalette => "icons/command.svg",
             Command::Settings => "icons/settings.svg",
             Command::ToggleDeveloperMode => "icons/flask-conical.svg",

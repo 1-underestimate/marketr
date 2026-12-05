@@ -205,6 +205,7 @@ impl Shell {
             | Command::RevealInFileManager
             | Command::RefreshFileTree
             | Command::CollapseAllFolders => self.run_file_command(command, window, cx),
+            Command::Clip(action) => self.run_clip_action(action, window, cx),
         }
     }
 }
