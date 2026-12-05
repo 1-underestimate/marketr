@@ -75,7 +75,13 @@ By default Social comes first, so the app opens on the social columns.
 
 ## Opening a view
 
-There are three ways in, and they all do the same thing.
+There are three ways in.
+
+A plain click on a rail button, a <kbd>Ctrl</kbd>+digit key and the palette's Open commands **go to the view if it is already open**: in this section it gets the focus (the most recently used one if there are several); if only another section has it, that section comes to the front and the status bar says where. Only when it is open nowhere does a new one open. A small dot under a rail button means that view is open in this section (orange: it has the focus).
+
+To choose **where** a view goes: hold <kbd>Alt</kbd> and click, or right-click, a rail button for *Go to Open One*, *Open Here*, *Open to the Right*, *Open Below* and *Open in New Tab*; or drag the button onto a pane and drop it on one of five areas (left, right, top, bottom: a new pane on that side; middle: replace that pane's view). Dragging a pane's tab shows the same areas.
+
+Content Calendar, Analytics, Clips, Asset Library, Guide and Convert / Compress open once per section: asking for a second one goes to (or moves) the one there is. A section holds at most six panes (Settings → Layout → *Panes per section*, 4 to 8); past that the app opens nothing and says why. Nothing is ever closed for you.
 
 1. **A new tab** (<kbd>Ctrl</kbd>+<kbd>T</kbd>, or the `+` in the navigation rail). An empty tab appears with a tile for each view you can open.
 2. The buttons of the **navigation rail**, or the menus.
