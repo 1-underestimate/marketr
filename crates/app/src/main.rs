@@ -30,6 +30,7 @@ mod motion;
 mod nav;
 mod note_io;
 mod note_view;
+mod open_where;
 mod pane_state;
 mod page_rest;
 mod panes;

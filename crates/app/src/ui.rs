@@ -1616,6 +1616,37 @@ pub const CLIPS_CHECK_NONE: &str = "icons/square.svg";
 /// Room between the cards Put on Board places side by side.
 pub const BOARD_PLACED_CARD_GAP: f32 = 16.;
 
+// --- Open where: the rail goes to what is open, says where a view goes ---
+// (the menu on Alt+click or a right click, a drag onto a pane's side or
+// middle) and marks the views open in the section (`shell/open_where.rs`).
+
+/// Share of a pane's body, from each side, where a dragged view or tab
+/// lands on that side (a new pane there); the rest is the middle.
+pub const DROP_EDGE_SHARE: f32 = 0.25;
+/// The outline of where a drop lands, inside the card: its inset from the
+/// card's edge, its corners and its border.
+pub const DROP_AREA_INSET: f32 = 6.;
+pub const DROP_AREA_RADIUS: f32 = 10.;
+pub const DROP_AREA_BORDER: f32 = 2.;
+/// The words on a drop area that is closed (why), in a chip: its padding.
+pub const DROP_AREA_NOTE_PADDING_X: f32 = 8.;
+pub const DROP_AREA_NOTE_PADDING_Y: f32 = 4.;
+/// The dot under a rail button's icon while its view is open in the
+/// section: its size and its distance from the button's bottom edge.
+pub const RAIL_OPEN_DOT: f32 = 4.;
+pub const RAIL_OPEN_DOT_BOTTOM: f32 = 3.;
+/// The narrowest the rail's menu (Open Here, to the Right, ...) gets, and
+/// the room it keeps from the window's edges.
+pub const RAIL_MENU_MIN_WIDTH: f32 = 220.;
+pub const RAIL_MENU_MARGIN: f32 = 8.;
+/// Room left of a Browser pane's page count in its strip.
+pub const TAB_COUNT_GAP: f32 = 6.;
+
+/// Room left of the open dot in a rail button: under the icon's middle.
+pub fn rail_open_dot_left() -> Pixels {
+    nav_icon_inset() + px((NAV_ICON_SIZE - RAIL_OPEN_DOT) / 2.)
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

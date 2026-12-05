@@ -52,6 +52,7 @@ struct Values {
     animations: Animations,
     post_hide_ads: bool,
     post_scores: bool,
+    pane_limit: usize,
 }
 
 impl Render for SettingsView {
@@ -76,6 +77,7 @@ impl Render for SettingsView {
                 animations: shell.motion.setting,
                 post_hide_ads: shell.post_hide_ads,
                 post_scores: shell.post_scores,
+                pane_limit: shell.open_where.limit,
             }
         };
         let weak = self.shell.clone();
@@ -121,6 +123,25 @@ impl Render for SettingsView {
                         return;
                     };
                     let _ = shell.update(cx, |shell, cx| shell.set_animations(*choice, cx));
+                })
+        };
+        // Four to eight: past it, a new view is refused with the reason.
+        let pane_limit = {
+            let shell = self.shell.clone();
+            crate::open_where::PANE_LIMITS
+                .into_iter()
+                .fold(ButtonGroup::new("settings-pane-limit").outline().small(), |group, count| {
+                    group.child(
+                        Button::new(("settings-pane-limit", count))
+                            .label(count.to_string())
+                            .selected(values.pane_limit == count),
+                    )
+                })
+                .on_click(move |clicked: &Vec<usize>, _, cx| {
+                    let Some(count) = clicked.first().and_then(|n| crate::open_where::PANE_LIMITS.get(*n)) else {
+                        return;
+                    };
+                    let _ = shell.update(cx, |shell, cx| shell.set_pane_limit(*count, cx));
                 })
         };
         let switch = |id: &'static str, name: &'static str, on: bool| {
@@ -187,6 +208,12 @@ impl Render for SettingsView {
                         switch("settings-rail-views", "View buttons in the navigation rail", values.rail_views)
                             .on_click(on_shell(|shell, on, _, cx| shell.set_rail_views(on, cx)))
                             .into_any_element(),
+                        cx,
+                    ),
+                    row(
+                        "Panes per section",
+                        "The most a section shows at once. At the limit a new view asks you to close one or open it in place of another.",
+                        pane_limit.into_any_element(),
                         cx,
                     ),
                 ],

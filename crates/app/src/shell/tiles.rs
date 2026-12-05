@@ -16,6 +16,7 @@ use std::time::Duration;
 use super::Shell;
 use super::actions;
 use super::browser::PageTab;
+use super::open_where::DraggedView;
 use crate::commands::Command;
 use crate::panes::{Node, PaneKind, SplitAxis};
 use crate::ui;
@@ -97,6 +98,17 @@ impl DraggedTab {
         }
     }
 
+    /// A pane carried whole, as by its one tab: the rail's menu and a view
+    /// dragged from the rail move a pane there is this way (`open_where`).
+    pub(super) fn pane(section: u32, pane: u32, kind: PaneKind) -> Self {
+        Self {
+            section,
+            pane,
+            kind,
+            tab: None,
+        }
+    }
+
     /// The column it carries, when it comes from the row of `pane` of
     /// `section`.
     pub(super) fn column_from(&self, section: u32, pane: u32) -> Option<usize> {
@@ -107,9 +119,10 @@ impl DraggedTab {
     }
 }
 
-/// The chip under the cursor while a tab is dragged.
-struct TabPreview {
-    kind: PaneKind,
+/// The chip under the cursor while a tab is dragged (or a view from the
+/// rail, `open_where`).
+pub(super) struct TabPreview {
+    pub(super) kind: PaneKind,
 }
 
 impl Render for TabPreview {
@@ -348,20 +361,28 @@ impl Shell {
                     style
                 }
             })
-            .on_drop(cx.listener(move |this, drag: &DraggedTab, _, cx| {
-                this.drop_on_pane(drag, section, id, cx)
+            // A view from the rail lights it the same way.
+            .drag_over::<DraggedView>(move |style, _, _, cx| {
+                if leaving { style } else { style.border_color(cx.theme().drag_border) }
+            })
+            // Where on the card a drag is: a side or the middle (`open_where`).
+            .on_drag_move::<DraggedTab>(cx.listener(move |this, event: &DragMoveEvent<DraggedTab>, window, cx| {
+                this.hover_tab(event, section, id, window, cx)
+            }))
+            .on_drag_move::<DraggedView>(cx.listener(move |this, event: &DragMoveEvent<DraggedView>, window, cx| {
+                this.hover_view(event, section, id, window, cx)
+            }))
+            .on_drop(cx.listener(move |this, drag: &DraggedTab, window, cx| {
+                this.drop_tab(drag, section, id, window, cx)
+            }))
+            .on_drop(cx.listener(move |this, drag: &DraggedView, window, cx| {
+                this.drop_view(drag, section, id, window, cx)
             }))
             .when(!own_row, |card| card.child(self.render_tab_strip(section, id, kind, focused, scale, cx)))
             .child(body)
-            // Lights the card from the top where a drop would land; the
-            // content below stays clear.
-            .child(
-                drop_veil(
-                    move |drag| !leaving && drag.is_other_pane(section, id),
-                    ui::pane_drop_glow,
-                )
-                .rounded(ui::card_inner_radius()),
-            );
+            // Where a dragged tab or view would land: a side of the card or
+            // its middle, or grey with the reason (`open_where`).
+            .children(self.render_drop_area(section, id, cx));
 
         // A new pane fades in, growing into its place, and a closing one
         // fades out; the split around it moves the room (see
@@ -448,7 +469,9 @@ impl Shell {
             }
         }
         match kind {
-            PaneKind::Browser if several => strip.child(self.render_new_tab_button(section, id, cx)),
+            PaneKind::Browser if several => strip
+                .child(self.render_new_tab_button(section, id, cx))
+                .children(self.render_tab_count(section, id, cx)),
             PaneKind::Notes => strip
                 .when(several, |strip| strip.child(self.render_new_note_tab_button(section, id, cx)))
                 .child(div().flex_1())

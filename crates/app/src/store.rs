@@ -836,6 +836,7 @@ mod tests {
             theme: layout.theme,
             guide_language: layout.guide_language,
             animations: layout.animations,
+            panes_per_section: layout.panes_per_section,
             file_tree_visible: layout.file_tree_visible,
             file_tree_width: layout.file_tree_width,
             docks: &layout.docks,

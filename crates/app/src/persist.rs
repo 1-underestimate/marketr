@@ -19,6 +19,7 @@ use crate::docks::{DockSide, Docks};
 use crate::extensions::SavedExtension;
 use crate::guide::Lang;
 use crate::motion::Animations;
+use crate::open_where;
 use crate::panes::{MAX_PANES, Node, PaneKind, PaneTree, SplitAxis};
 use crate::sections::{MAX_SECTIONS, Section, Sections};
 use crate::social::Columns;
@@ -85,6 +86,8 @@ pub struct SavedState {
     pub guide_language: Option<Lang>,
     /// Whether things move: `"system"` (as Windows says), `"on"` or `"off"`.
     pub animations: Animations,
+    /// Most panes a section holds before a new view is refused (4 to 8).
+    pub panes_per_section: usize,
     pub file_tree: SavedFileTree,
     pub docks: SavedDocks,
     pub window: Option<SavedWindow>,
@@ -251,6 +254,9 @@ pub struct Layout {
     pub guide_language: Option<Lang>,
     /// Whether things move; as the system says until the file says else.
     pub animations: Animations,
+    /// Most panes a section holds; `open_where::DEFAULT_PANE_LIMIT` until
+    /// the file says else.
+    pub panes_per_section: usize,
     pub file_tree_visible: bool,
     pub file_tree_width: f32,
     pub docks: Docks,
@@ -288,6 +294,7 @@ impl Default for Layout {
             theme: ThemeMode::Dark,
             guide_language: None,
             animations: Animations::FollowSystem,
+            panes_per_section: open_where::DEFAULT_PANE_LIMIT,
             file_tree_visible: true,
             file_tree_width: ui::SIDEBAR_WIDTH,
             docks: Docks::new(),
@@ -322,6 +329,7 @@ impl Layout {
             theme: self.theme,
             guide_language: self.guide_language,
             animations: self.animations,
+            panes_per_section: self.panes_per_section,
             file_tree_visible: self.file_tree_visible,
             file_tree_width: self.file_tree_width,
             docks: &self.docks,
@@ -361,6 +369,8 @@ pub struct LayoutView<'a> {
     /// The guide's language as the reader chose it.
     pub guide_language: Option<Lang>,
     pub animations: Animations,
+    /// Most panes a section holds.
+    pub panes_per_section: usize,
     pub file_tree_visible: bool,
     pub file_tree_width: f32,
     pub docks: &'a Docks,
@@ -409,6 +419,7 @@ pub fn capture(view: &LayoutView) -> SavedState {
         theme: view.theme,
         guide_language: view.guide_language,
         animations: view.animations,
+        panes_per_section: open_where::clamp_limit(view.panes_per_section),
         file_tree: SavedFileTree {
             visible: view.file_tree_visible,
             width: round_size(view.file_tree_width),
@@ -548,6 +559,13 @@ pub fn parse(text: &str) -> Restored {
         match value.as_str().and_then(Animations::from_id) {
             Some(choice) => layout.animations = choice,
             None => issues.push(Issue::BadPart("animations")),
+        }
+    }
+    // Missing: the default; a number out of range comes into it.
+    if let Some(value) = root.get("panes_per_section") {
+        match value.as_u64().and_then(|count| usize::try_from(count).ok()) {
+            Some(count) => layout.panes_per_section = open_where::clamp_limit(count),
+            None => issues.push(Issue::BadPart("panes_per_section")),
         }
     }
     if let Some(tree) = object_at(root, "file_tree", &mut issues) {
@@ -1127,6 +1145,7 @@ mod tests {
         layout.theme = ThemeMode::Light;
         layout.guide_language = Some(Lang::Ja);
         layout.animations = Animations::Off;
+        layout.panes_per_section = 4;
         layout.file_tree_visible = false;
         layout.file_tree_width = 300.;
         layout.docks.show_panel("collab");
@@ -1343,6 +1362,7 @@ mod tests {
         assert_eq!(back.theme, ThemeMode::Light);
         assert_eq!(back.guide_language, Some(Lang::Ja));
         assert_eq!(back.animations, Animations::Off);
+        assert_eq!(back.panes_per_section, 4);
         assert_eq!(back.file_tree_width, 300.);
         assert_eq!(back.docks, layout.docks);
         assert_eq!(back.window, layout.window);
@@ -1409,6 +1429,35 @@ mod tests {
         layout.animations = Animations::On;
         let value: Value = serde_json::from_str(&to_json(&layout.capture())).unwrap();
         assert_eq!(value["animations"], "on");
+    }
+
+    #[test]
+    fn the_panes_per_section_load_back_in_range() {
+        // Missing: the default, quietly.
+        let missing = parse("{\"version\":1}");
+        assert_eq!(missing.layout.panes_per_section, open_where::DEFAULT_PANE_LIMIT);
+        assert_eq!(missing.issues, vec![]);
+        for count in open_where::PANE_LIMITS {
+            let restored = parse(&format!("{{\"version\":1,\"panes_per_section\":{count}}}"));
+            assert_eq!(restored.layout.panes_per_section, count);
+            assert_eq!(restored.issues, vec![]);
+        }
+        // Out of range: the nearest in range, quietly.
+        assert_eq!(parse("{\"version\":1,\"panes_per_section\":2}").layout.panes_per_section, 4);
+        assert_eq!(parse("{\"version\":1,\"panes_per_section\":30}").layout.panes_per_section, 8);
+        // Not a count: the default, and reported.
+        for bad in ["\"6\"", "-1", "5.5", "null", "true", "[]"] {
+            let restored = parse(&format!("{{\"version\":1,\"panes_per_section\":{bad}}}"));
+            assert_eq!(restored.layout.panes_per_section, open_where::DEFAULT_PANE_LIMIT, "{bad}");
+            assert_eq!(restored.issues, vec![Issue::BadPart("panes_per_section")], "{bad}");
+        }
+        // Written as the number.
+        let mut layout = Layout::default();
+        let value: Value = serde_json::from_str(&to_json(&layout.capture())).unwrap();
+        assert_eq!(value["panes_per_section"], 6);
+        layout.panes_per_section = 7;
+        let value: Value = serde_json::from_str(&to_json(&layout.capture())).unwrap();
+        assert_eq!(value["panes_per_section"], 7);
     }
 
     #[test]

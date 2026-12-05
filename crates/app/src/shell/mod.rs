@@ -40,6 +40,7 @@ mod log_view;
 mod nav_rail;
 mod new_tab;
 mod notes;
+mod open_where;
 mod overlays;
 mod post_doc;
 mod post_draft;
@@ -209,6 +210,9 @@ pub struct Shell {
     /// The guide's language as the reader chose it; `None` follows the
     /// system's. Saved.
     guide_language: Option<crate::guide::Lang>,
+    /// Where views go (`open_where`): the panes used lately, the limit of
+    /// panes per section (saved), a drag over a pane, the rail's menu.
+    open_where: open_where::OpenWhere,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -237,6 +241,7 @@ impl Shell {
             theme,
             guide_language,
             animations,
+            panes_per_section,
             file_tree_visible,
             file_tree_width,
             docks,
@@ -384,6 +389,7 @@ impl Shell {
             clips,
             guides: guide_view::Guides::default(),
             guide_language,
+            open_where: open_where::OpenWhere::new(panes_per_section),
             _subscriptions: subscriptions,
         };
         // A restored SNS run keeps its place: its first column is selected.
@@ -419,10 +425,11 @@ impl Shell {
         space
     }
 
+    /// Opens `kind` in a pane of its own in the active section, within its
+    /// limit and never in place of another view; one of a kind the section
+    /// has is focused instead (`Shell::open_view`).
     pub fn open(&mut self, kind: PaneKind, cx: &mut Context<Self>) {
-        let space = self.space(self.sections.active_index(), cx);
-        self.sections.active_mut().panes.open_in(kind, &space);
-        cx.notify();
+        self.open_view(kind, cx);
     }
 
     /// Ctrl+T: an empty tab in the active section, focused, to pick a view
@@ -430,7 +437,12 @@ impl Shell {
     /// so instead.
     pub fn new_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let space = self.space(self.sections.active_index(), cx);
-        if self.sections.active_mut().panes.new_tab(&space).is_some() {
+        let limit = self.open_where.limit;
+        let made = self.sections.active_mut().panes.new_tab_within(&space, limit);
+        if let Err(crate::panes::Blocked::Full(limit)) = made {
+            // At the section's limit of panes (`open_where`).
+            self.refuse_new_tab(limit, cx);
+        } else if made.is_ok() {
             cx.notify();
         } else {
             overlays::notify_info(
@@ -444,6 +456,10 @@ impl Shell {
     /// Turns the empty tab `pane` of `section` into `kind`, as a tile of its
     /// chooser does.
     fn show_in(&mut self, section: u32, pane: u32, kind: PaneKind, cx: &mut Context<Self>) {
+        // One of a kind this section has: that one, not a second.
+        if self.go_to_single_here(kind, cx) {
+            return;
+        }
         let active = self.sections.active_mut();
         if active.id == section && active.panes.show_in(pane, kind) {
             cx.notify();
@@ -783,6 +799,10 @@ impl Shell {
         if self.closing.contains(&(drag.section, drag.pane)) {
             return;
         }
+        // One of a kind that section has already: refused, said why.
+        if drag.section != target && self.refuse_second_single(drag.kind, target, cx) {
+            return;
+        }
         let (Some(from), Some(to)) = (
             self.sections.index_of(drag.section),
             self.sections.index_of(target),
@@ -895,6 +915,7 @@ impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.settle_pair(cx);
         self.note_new_panes(cx);
+        self.sync_open_where(window, cx);
         self.sync_split_states(cx);
         self.sync_notes(window, cx);
         self.sync_storyboards(window, cx);

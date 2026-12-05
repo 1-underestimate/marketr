@@ -12,7 +12,8 @@ pub enum NavEntry {
     Files,
     /// An empty tab to pick a view in (Ctrl+T).
     NewTab,
-    /// Opens a view, splitting the focused pane.
+    /// Goes to the view where it is open, else opens one; Alt+click or a
+    /// right click says where it goes (`open_where`).
     View(PaneKind),
     /// The guide, kept at the bottom of the rail apart from the list (and
     /// there also when the views leave it).
