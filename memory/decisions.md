@@ -596,3 +596,10 @@ SNS の列の上の 2 段（全部の列を並べたタブの帯と、列ごと�
 
 - ファイルツリー、右と下のドック、左バーの名前が滑って出入りし、並べ替えたペインが新しい場所へ滑る。Settings → Appearance → Animations（システムに従う／オン／オフ）。数字と割り切り（ページのあるペインは動きの間は大きさを固定し最後に 1 回だけ合わせる、ページのあるセクションの並べ替えは 1 フレーム）は `docs/map/reports/motion.md`。
 - 取り込み: 司令塔（Opus 5.5）が手で。ぶつかりは `shell/settings.rs` の 2 か所（`post_clip_buttons` と `animations` の欄）だけで、両方残した。テストと check は通過。動きは目でしか判断できず、持ち主以外は見ていない。
+
+## 2026-12-05: 毎晩の作業（`tools/daily/daily.ps1`）と GitHub の Issues（v0.3.65-beta）
+
+- 持ち主: 「ルーティン化して GitHub でよく見えるように毎日 contribute して欲しい」「issues とかも作って本物の dev っぽく」。選んだ形: 毎晩この PC で、`daily` ラベルの Issue を 1 つ、opencode の無料モデルが作業し、テストと check が通って変更が小さいときだけ main に入れて push する（コミットに `fixes #N`、Issue は自動で閉じる）。空のコミットで草を付けることはしない（司令塔が勧めず、持ち主も選ばなかった）。
+- 通らなかった夜は、枝だけ push し、Issue に理由をコメントして `daily-failed` を付ける。main の作業フォルダが汚れている・origin とずれている夜は何もしない。`app-live.exe` には触らない。記録は `target/daily/<日付>.log`。
+- Issue は #1〜#15 を作った。小さく安全なもの 12 件に `daily`。大きいもの（並べ替え後のスクロール、板の文字の検索、Clips で 1 件を開く）はラベルなし。
+- `tools/dev/watch-worker.ps1`: 作業役が 10 分進まなければ知らせる見張り（opencode の無料モデルが黙って止まるため）。
