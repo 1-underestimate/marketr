@@ -22,6 +22,10 @@ use crate::text_file::TextFile;
 use crate::workspace::{MAX_COPY_ATTEMPTS, Workspace};
 
 mod post;
+mod score;
+mod tags;
+pub use tags::{MAX_LABELS, MAX_LABEL_CHARS, TagsError, clean_label, frontmatter_close_line, is_label, read_tags, set_tags};
+pub use score::{EngagementScore, ScoreInput, engagement_score, js_length};
 pub use post::{
     MAX_POST_PAGE_BYTES, MAX_POST_TEXT_CHARS, PostAuthor, PostClip, PostClipError, PostCounts, QuotedPost,
     SavedPost, x_post,

@@ -13,8 +13,10 @@
 //!
 //! The note is a clip like any other (`type: clip`, the clip's file name,
 //! listed by the Clips view): the address is the post's, the title names
-//! the author, the text is the quote, and two more frontmatter keys say
-//! who wrote it and when (`author`, `posted`). Pure;
+//! the author, the text is the quote, and more frontmatter keys say who
+//! wrote it and when (`author`, `posted`) and the post's engagement score
+//! from the counts it showed (`score`, X Score's formula, see
+//! [`super::score`]). Pure;
 //! [`Workspace::save_post_clip`] writes one, unless the folder already
 //! holds a clip of that post.
 
@@ -23,6 +25,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Map, Value};
 
+use super::score::{EngagementScore, ScoreInput, engagement_score, js_length};
 use super::{
     CLIPS_DIR, Clip, QUOTE_ESCAPES, TITLE_ESCAPES, clean_text, clean_url, escape, format_rfc3339,
     is_web_url, markdown_link, one_line, parse_rfc3339, quote_markdown, split_url, yaml_quote,
@@ -47,6 +50,9 @@ const MAX_PICTURES: usize = 8;
 const MAX_URL_CHARS: usize = 2048;
 /// A count above this is not one a page shows.
 const MAX_COUNT: u64 = 10_000_000_000_000;
+/// The longest text length a page may say its post has (the score reads
+/// it); a larger one is not taken.
+const MAX_TEXT_UNITS: u64 = 1_000_000;
 /// Most characters of the text in the note's title.
 const TITLE_TEXT_CHARS: usize = 60;
 /// Longest handle on X, and longest status number.
@@ -160,6 +166,10 @@ pub struct PostClip {
     /// Who reposted it into the timeline, when the timeline said so.
     pub reposted_by: Option<PostAuthor>,
     pub counts: PostCounts,
+    /// The engagement score of the counts the page showed (X Score's
+    /// formula); `None` when it showed no count, or the post holds no
+    /// text, picture or video.
+    pub score: Option<EngagementScore>,
 }
 
 /// Why what the page sent made no note.
@@ -272,6 +282,8 @@ impl PostClip {
                 bookmarks: count_field(counts, "bookmarks"),
             })
             .unwrap_or_default();
+        let video = bool_field(object, "video");
+        let score = post_score(object, &text, &counts, !pictures.is_empty(), video);
         let title = post_title(&author, &text);
         let page = Clip::new(url, title, text, clipped, offset_minutes).with_truncated(cut);
         Ok(PostClip {
@@ -280,10 +292,11 @@ impl PostClip {
             status,
             posted,
             pictures,
-            video: bool_field(object, "video"),
+            video,
             quote,
             reposted_by,
             counts,
+            score,
         })
     }
 
@@ -292,7 +305,7 @@ impl PostClip {
         format!("@{}", self.author.handle)
     }
 
-    /// The note: the clip's frontmatter with `author` and `posted`, the
+    /// The note: the clip's frontmatter with `author`, `posted` and `score`, the
     /// `# title` heading, the text as a quote (ending with a line that
     /// says so when the timeline cut it), who reposted it, the quoted post
     /// as a nested quote with its link, the pictures as a list of links,
@@ -303,6 +316,9 @@ impl PostClip {
         let mut keys = vec![("author", yaml_quote(&self.author.label()))];
         if let Some(posted) = self.posted {
             keys.push(("posted", format_rfc3339(posted, page.offset_minutes)));
+        }
+        if let Some(score) = self.score {
+            keys.push(("score", score.to_string()));
         }
         let mut out = page.head_with(&keys);
         if !page.selection.is_empty() {
@@ -356,6 +372,9 @@ impl PostClip {
         }
         if let Some(line) = self.counts.line() {
             out.push_str(&line);
+            if let Some(score) = self.score {
+                out.push_str(&format!(" Engagement score: {score}."));
+            }
             out.push_str("\n\n");
         }
         out.push_str(&markdown_link(&page.title, &page.url));
@@ -377,6 +396,15 @@ impl PostClip {
         let author = field("author")?.to_owned();
         let posted = field("posted").and_then(|time| parse_rfc3339(time.trim()));
         Some((author, posted))
+    }
+
+    /// The `score` of a post's note, as written; `None` for a note without
+    /// one (an older clip, a clip of a page) or one that does not read as a
+    /// score.
+    pub fn note_score(text: &str) -> Option<EngagementScore> {
+        let fields = clip_fields(text)?;
+        let (_, value) = fields.iter().find(|(key, _)| key == "score")?;
+        EngagementScore::parse(value.trim().trim_matches(|c| c == '"' || c == '\''))
     }
 
     /// The status number of the post a note clips, when it is a post's note
@@ -551,6 +579,38 @@ fn clean_addresses(text: &str) -> String {
     }
     out.push_str(&text[pos..]);
     out
+}
+
+/// The post's engagement score: from the counts the page showed (none
+/// without any), the length of its text as the page measured it for the
+/// score (`chars`; else the text's), its pictures (`media`, else the
+/// pictures taken), its video and the verified mark (`verified`).
+fn post_score(
+    object: &Map<String, Value>,
+    text: &str,
+    counts: &PostCounts,
+    pictures: bool,
+    video: bool,
+) -> Option<EngagementScore> {
+    let shown = [counts.replies, counts.reposts, counts.likes, counts.views, counts.bookmarks];
+    if shown.iter().all(Option::is_none) {
+        return None;
+    }
+    let text_units = object
+        .get("chars")
+        .and_then(Value::as_u64)
+        .filter(|units| *units <= MAX_TEXT_UNITS)
+        .unwrap_or_else(|| js_length(text));
+    engagement_score(&ScoreInput {
+        text_units,
+        likes: counts.likes.unwrap_or(0),
+        replies: counts.replies.unwrap_or(0),
+        reposts: counts.reposts.unwrap_or(0),
+        views: counts.views.unwrap_or(0),
+        has_media: pictures || bool_field(object, "media"),
+        has_video: video,
+        verified: bool_field(object, "verified"),
+    })
 }
 
 fn bool_field(object: &Map<String, Value>, key: &str) -> bool {

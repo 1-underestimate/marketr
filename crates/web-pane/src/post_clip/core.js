@@ -1,19 +1,27 @@
 // A Clip button on every post of a social site (see post_clip.rs, which
-// joins this file, the sites' files and start.js into one function).
+// joins this file, the sites' files and start.js into one function, after
+// the line that sets OPTIONS: {clip, ads, score}, the settings when the
+// document started).
 //
 // This runs in an isolated world of its own, not in the page: the page's
 // scripts can not see or call anything defined here, and this script sees
 // the page's document but none of the page's variables. It reads the page
-// and adds one element per post, the button, in a closed shadow root. It
-// never clicks, types, scrolls, opens anything, follows a link, plays a
-// video, makes a request or touches cookies and storage. Only a real press
-// by the user (`isTrusted`) hands what the post shows to the app, through a
-// binding that exists in this world only; the app answers by calling
-// ANSWER in this world, and nowhere else.
+// and adds one element per post, in a closed shadow root: the button
+// (OPTIONS.clip) and the post's engagement score (OPTIONS.score). With
+// OPTIONS.ads it hides the timeline cell of a promoted post by its style,
+// and does nothing else to it. It never clicks, types, scrolls, opens
+// anything, follows a link, plays a video, makes a request or touches
+// cookies and storage. Only a real press by the user (`isTrusted`) hands
+// what the post shows to the app, through a binding that exists in this
+// world only; the app answers by calling ANSWER in this world, and nowhere
+// else, and asks how many promoted posts were hidden by calling HIDDEN.
 
 // The binding the app adds to this world, and the function it answers with.
 const BINDING = 'webPanePostClip';
 const ANSWER = '__webPanePostClipAnswer';
+// The function the app asks with how many promoted posts were hidden since
+// it last asked.
+const HIDDEN = '__webPanePostClipHidden';
 // The element that holds a button.
 const TAG = 'web-pane-post-clip';
 // The app's accent.
@@ -107,6 +115,51 @@ function labelNumber(label) {
   return found ? shownNumber(found[0]) : null;
 }
 
+// The engagement score of a post as the X Score extension shows it: its
+// formula (calculateScore in its score.js, the owner's own work, MIT; see
+// THIRD_PARTY_NOTICES.md), the weights and steps as they are there and in
+// app-core's clips/score.rs. `d` is what the page shows of the post: chars
+// (its text's length), likes, replies, reposts, views (0 for none),
+// hasMedia, hasVideo, isVerified. null for a post without text, pictures
+// or a video, which X Score does not score.
+const SCORE_WEIGHTS = [
+  ['replyWithEngagement', 75.0], ['reply', 13.5], ['profileClickEngagement', 12.0],
+  ['conversationEngagement', 11.0], ['dwell', 10.0], ['repost', 1.0], ['favorite', 0.5], ['videoView', 0.005],
+];
+const SCORE_VERIFIED_BOOST = 2.0;
+function engagementScore(d) {
+  if (!(d.chars > 0 || d.hasMedia || d.hasVideo)) return null;
+  const rate = d.views > 0 ? (d.likes + d.replies + d.reposts) / d.views : 0;
+  const baseline = Math.max(d.views, 1000);
+  const p = {
+    favorite: Math.min(d.likes / baseline, 1),
+    reply: Math.min(d.replies / baseline, 1),
+    repost: Math.min(d.reposts / baseline, 1),
+    replyWithEngagement: Math.min((d.replies * 0.1) / baseline, 1),
+    conversationEngagement: Math.min((d.replies * 0.05) / baseline, 1),
+    dwell: Math.min((d.chars / 280) * (rate * 10), 1),
+    videoView: d.hasVideo ? Math.min(d.views * 0.3 / baseline, 1) : 0,
+    profileClickEngagement: Math.min((d.likes * 0.02) / baseline, 1),
+  };
+  let score = 0;
+  for (const [key, weight] of SCORE_WEIGHTS) score += p[key] * weight;
+  const boost = d.isVerified ? SCORE_VERIFIED_BOOST : 1.0;
+  return Math.round(score * boost * 100) / 100;
+}
+
+// A score as X Score's badge writes it.
+function scoreLabel(score) {
+  return score.toFixed(2);
+}
+
+// Promoted posts hidden since the app last asked (HIDDEN).
+let hiddenAds = 0;
+function takeHidden() {
+  const n = hiddenAds;
+  hiddenAds = 0;
+  return n;
+}
+
 // Posts pressed and what came of it, by site and status: 'clipped'.
 const remembered = new Map();
 function remember(key) {
@@ -157,7 +210,17 @@ const STYLE =
   `button[data-state="clipped"]{color:rgb(${ACCENT})}` +
   'button[data-state="clipped"] .clip{display:none}' +
   'button[data-state="clipped"] .done{display:inline}' +
-  'button[data-state="pending"]{opacity:.5;cursor:progress}';
+  'button[data-state="pending"]{opacity:.5;cursor:progress}' +
+  // The score: quiet, the row's colour, one width for every value (up to
+  // 246.01, the largest the formula gives), so the row never moves.
+  '.score{all:initial;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:flex-end;' +
+  'width:46px;height:34px;padding:0 2px 0 0;cursor:default;user-select:none;white-space:nowrap;' +
+  'font:12px/1 system-ui,-apple-system,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums;' +
+  'color:var(--row,rgb(113,118,123))}' +
+  '.score[hidden]{display:none}';
+
+// What the score's tooltip says.
+const SCORE_TITLE = 'Engagement score, from the counts shown on this post (X Score formula)';
 
 // Sets styles on our own element so the page's style sheets can not
 // change them.
@@ -165,7 +228,8 @@ function pin(el, styles) {
   for (const name in styles) el.style.setProperty(name, styles[name], 'important');
 }
 
-// The button of one post: {host, button, site, status, state}.
+// The element of one post: {host, button, score, site, status, state}. The
+// button is in it with OPTIONS.clip, the score with OPTIONS.score.
 function makeButton(site, colour) {
   const host = document.createElement(TAG);
   // The newer X client does not open a post for a click on an element
@@ -191,15 +255,26 @@ function makeButton(site, colour) {
   const done = icon(CHECK_PATHS);
   done.setAttribute('class', 'done');
   button.append(clip, done);
-  root.append(style, button);
-  const item = { host: host, button: button, site: site, status: '', state: 'idle', last: 0, timer: 0 };
+  const score = document.createElement('span');
+  score.className = 'score';
+  score.title = SCORE_TITLE;
+  score.hidden = true;
+  root.append(style);
+  if (OPTIONS.score) root.append(score);
+  if (OPTIONS.clip) root.append(button);
+  const item = { host: host, button: button, score: score, shown: '', site: site, status: '', state: 'idle', last: 0, timer: 0 };
   show(item, 'idle');
-  // The page sees none of the clicks on the button, so it does not open
-  // the post or start anything of its own.
+  // The page sees none of the clicks on the button or the score, so it
+  // does not open the post or start anything of its own.
   const stop = (event) => event.stopPropagation();
   for (const type of ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'dblclick', 'auxclick']) {
     button.addEventListener(type, stop);
+    score.addEventListener(type, stop);
   }
+  score.addEventListener('click', (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+  });
   button.addEventListener('click', (event) => {
     event.preventDefault();
     event.stopPropagation();
@@ -208,6 +283,16 @@ function makeButton(site, colour) {
     press(item);
   });
   return item;
+}
+
+// Shows `score` (a number, or null for none) beside the button; writes
+// only when it changes.
+function showScore(item, score) {
+  const text = score === null ? '' : scoreLabel(score);
+  if (text === item.shown) return;
+  item.shown = text;
+  item.score.textContent = text;
+  item.score.hidden = text === '';
 }
 
 function show(item, state, why) {

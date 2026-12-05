@@ -34,7 +34,7 @@ use crate::overlay::OverlayKind;
 use crate::policy::{
     self, DownloadDecision, DownloadRequest, NewWindowAction, PageSecurity, PermissionRequest, Refusal, Security,
 };
-use crate::post_clip::{self, FloodGate, PostPress, PressOutcome};
+use crate::post_clip::{self, FloodGate, PostPage, PostPress, PressOutcome};
 use crate::profile::Profile;
 use crate::registry::{self, ProfileHold};
 use crate::settings::{BrowserSettings, DownloadBehavior};
@@ -134,11 +134,13 @@ pub struct BrowserOptions {
     /// view, and every other extension's page, stays refused. Ignored for a
     /// locked view.
     pub extension_page: Option<String>,
-    /// Put a Clip button on every post of a post site (X) the view shows
-    /// ([`crate::post_clip`]); a press arrives as
-    /// [`BrowserEvent::PostPressed`]. Off by default; never in a locked
+    /// On the posts of a post site (X) the view shows
+    /// ([`crate::post_clip`]): a Clip button on every post (a press arrives
+    /// as [`BrowserEvent::PostPressed`]), its engagement score, and
+    /// promoted posts hidden (how many arrives as
+    /// [`BrowserEvent::AdsHidden`]). All off by default; never in a locked
     /// view.
-    pub post_clip: bool,
+    pub post_page: PostPage,
 }
 
 impl BrowserOptions {
@@ -157,7 +159,7 @@ impl BrowserOptions {
             show_toolbar: true,
             local: None,
             extension_page: None,
-            post_clip: false,
+            post_page: PostPage::default(),
         }
     }
 }
@@ -210,6 +212,9 @@ pub enum BrowserEvent {
     ExtractFailed { kind: ExtractKind, reason: String },
     /// Picking similar items ended without a pick (Escape, or Cancel pick).
     PickCancelled,
+    /// The post script hid `count` promoted posts on a page of `site` (a
+    /// host name, nothing more of the address) that the user has left.
+    AdsHidden { site: String, count: u32 },
     /// The user pressed the Clip button of a post on the page. The host
     /// reads the post (untrusted data), saves it, and answers with
     /// [`BrowserView::answer_post`].
@@ -676,16 +681,22 @@ impl BrowserView {
 
     /// Whether the posts of a post site get their Clip buttons.
     pub fn post_clip(&self) -> bool {
-        self.options.post_clip
+        self.options.post_page.clip
     }
 
-    /// Turn the posts' Clip buttons on or off. Pages opened (or reloaded)
-    /// from now on follow; the page that shows keeps its buttons, and a
-    /// press of one while off is answered as off.
-    pub fn set_post_clip(&mut self, on: bool) {
-        let on = on && self.options.local.is_none();
-        self.options.post_clip = on;
-        self.with_native(|n| n.set_post_clip(on));
+    /// What the posts of a post site get: Clip buttons, scores, ads
+    /// hidden.
+    pub fn post_page(&self) -> PostPage {
+        self.options.post_page
+    }
+
+    /// Set what the posts of a post site get. Pages opened (or reloaded)
+    /// from now on follow; the page that shows keeps what it has, and a
+    /// press of a button while the buttons are off is answered as off.
+    pub fn set_post_page(&mut self, page: PostPage) {
+        let page = if self.options.local.is_none() { page } else { PostPage::default() };
+        self.options.post_page = page;
+        self.with_native(|n| n.set_post_page(page));
     }
 
     /// Tell the button of `press` what came of it: `Clipped`, or back to
@@ -954,7 +965,7 @@ impl BrowserView {
         self.zoom = zoom;
         self.data_folder = native.user_data_folder();
         // Before the first page, so it gets its buttons.
-        native.set_post_clip(self.options.post_clip && self.options.local.is_none());
+        native.set_post_page(if self.options.local.is_none() { self.options.post_page } else { PostPage::default() });
         if let Some(url) = &start
             && let Err(e) = native.load(url)
         {
@@ -1233,6 +1244,12 @@ impl BrowserView {
                 }
             }
             NativeEvent::PostPress(params) => self.on_post_press(&params, cx),
+            NativeEvent::AdsHidden { url, count } => {
+                let site = url::Url::parse(&url).ok().and_then(|u| u.host_str().map(str::to_string));
+                if let Some(site) = site {
+                    cx.emit(BrowserEvent::AdsHidden { site, count });
+                }
+            }
             NativeEvent::ProcessFailed(kind) => {
                 self.loading = false;
                 self.show_notice("The page stopped working. Reload to try again.".into(), cx);
@@ -1270,7 +1287,7 @@ impl BrowserView {
                 return;
             }
         };
-        if !self.options.post_clip {
+        if !self.options.post_page.clip {
             self.with_native(|n| n.answer_post(context, press, PressOutcome::Off));
             return;
         }

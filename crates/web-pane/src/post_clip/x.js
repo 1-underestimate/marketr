@@ -154,6 +154,62 @@ function xRepost(post) {
   return { name: name === text ? '' : name, handle: handle };
 }
 
+// What the post's own row of actions counts; null where the page shows
+// none.
+function xCounts(post) {
+  return {
+    replies: xCount(post, '[data-testid="reply"], [data-engagement-action="reply"]'),
+    reposts: xCount(post, '[data-testid="retweet"], [data-testid="unretweet"], [data-engagement-action="retweet"]'),
+    likes: xCount(post, '[data-testid="like"], [data-testid="unlike"], [data-engagement-action="like"]'),
+    bookmarks: xCount(post, '[data-testid="bookmark"], [data-testid="removeBookmark"], [data-engagement-action="bookmark"]'),
+    views: xCount(post, 'a[href*="/analytics"], [data-engagement-action="generic"]'),
+  };
+}
+
+// The post's own text element.
+function xTextElement(post) {
+  return xOwnAll(post, '[data-testid="tweetText"], div[dir="auto"][lang]')[0] || null;
+}
+
+// The author's verified mark, as X Score looks for it on both clients.
+const X_VERIFIED = '[data-testid="icon-verified"], [aria-label*="Verified"], [aria-label*="認証済み"], svg[aria-label*="認証"]';
+
+function xVerified(post) {
+  return xOwnAll(post, X_VERIFIED).length > 0;
+}
+
+function xMedia(post) {
+  return xOwnAll(post, '[data-testid="tweetPhoto"], img[src*="/media/"]').length > 0;
+}
+
+function xVideo(post) {
+  return xOwnAll(post, '[data-testid="videoPlayer"], [data-testid="videoComponent"], video').length > 0;
+}
+
+// The words of the label X puts in the corner of a promoted post, in
+// English and Japanese, as the whole text of one element.
+const X_AD_LABEL = /^(Ad|Promoted|プロモーション|広告)$/;
+
+// Whether `post` is promoted. The older client wraps a promoted post in an
+// element marked data-testid="placementTracking" (a video inside an
+// ordinary post carries one too, but inside the post: only one around the
+// post counts). Else the label: an element of the post itself (not of a
+// post it quotes) with no element inside, outside the post's text and
+// outside any link (a name is a link), whose whole text is the word. A
+// post that only says "Ad" in its text is not one.
+function xAd(post) {
+  const around = post.parentElement;
+  if (around && around.closest('[data-testid="placementTracking"]')) return true;
+  for (const el of xOwnAll(post, 'span, div')) {
+    if (el.firstElementChild) continue;
+    const inside = el.closest('a, [data-testid="tweetText"], div[lang], button, [role="button"]');
+    if (inside && post.contains(inside)) continue;
+    const text = el.textContent;
+    if (text && text.length <= 12 && X_AD_LABEL.test(text.trim())) return true;
+  }
+  return false;
+}
+
 SITES.push({
   id: 'x',
   hosts: ['x.com', 'www.x.com', 'mobile.x.com', 'twitter.com', 'www.twitter.com', 'mobile.twitter.com'],
@@ -180,7 +236,7 @@ SITES.push({
     if (!link) return null;
     const [handle, status] = link.found;
     const time = link.time || xOwnAll(post, 'time[datetime]')[0] || null;
-    const [textEl] = xOwnAll(post, '[data-testid="tweetText"], div[dir="auto"][lang]');
+    const textEl = xTextElement(post);
     const read = textEl ? textOf(textEl, xLinkText) : { text: '', cut: false };
     const more = xOwnAll(post, '[data-testid="tweet-text-show-more-link"], [role="button"], button');
     const images = [];
@@ -189,7 +245,7 @@ SITES.push({
       if (src && /^https:\/\/pbs\.twimg\.com\/media\//.test(src) && !images.includes(src)) images.push(src);
       if (images.length >= MAX_IMAGES) break;
     }
-    const video = xOwnAll(post, '[data-testid="videoPlayer"], [data-testid="videoComponent"], video').length > 0;
+    const video = xVideo(post);
     return {
       url: `${location.origin}/${handle}/status/${status}`,
       name: xName(post, true, handle),
@@ -201,13 +257,47 @@ SITES.push({
       video: video,
       quote: xQuote(post),
       repost: xRepost(post),
-      counts: {
-        replies: xCount(post, '[data-testid="reply"], [data-engagement-action="reply"]'),
-        reposts: xCount(post, '[data-testid="retweet"], [data-testid="unretweet"], [data-engagement-action="retweet"]'),
-        likes: xCount(post, '[data-testid="like"], [data-testid="unlike"], [data-engagement-action="like"]'),
-        bookmarks: xCount(post, '[data-testid="bookmark"], [data-testid="removeBookmark"], [data-engagement-action="bookmark"]'),
-        views: xCount(post, 'a[href*="/analytics"], [data-engagement-action="generic"]'),
-      },
+      counts: xCounts(post),
+      // What the engagement score reads besides the counts: the text's
+      // length as X Score measures it (its text element's textContent),
+      // pictures and the verified mark.
+      chars: textEl ? (textEl.textContent || '').length : 0,
+      media: xMedia(post),
+      verified: xVerified(post),
     };
+  },
+
+  // Whether the post is promoted (an ad).
+  ad: xAd,
+
+  // The element of the timeline that holds the post: its cell (older
+  // client), else the row around it (newer client), else the post.
+  cell(post) {
+    const cell = post.closest('[data-testid="cellInnerDiv"]');
+    if (cell) return cell;
+    const row = post.parentElement;
+    return row && row.hasAttribute('data-href') ? row : post;
+  },
+
+  // What the engagement score reads of the post (see engagementScore).
+  scoreInput(post) {
+    const textEl = xTextElement(post);
+    const counts = xCounts(post);
+    return {
+      chars: textEl ? (textEl.textContent || '').length : 0,
+      likes: counts.likes || 0,
+      replies: counts.replies || 0,
+      reposts: counts.reposts || 0,
+      views: counts.views || 0,
+      hasMedia: xMedia(post),
+      hasVideo: xVideo(post),
+      isVerified: xVerified(post),
+    };
+  },
+
+  // The X Score extension already shows its score in the row (its badge),
+  // so the app does not add a second number.
+  scored(bar) {
+    return !!bar.querySelector('.x-score-badge');
   },
 });

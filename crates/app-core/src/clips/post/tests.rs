@@ -50,6 +50,7 @@ title: \"Alice Example (@alice_ex): First line of the post\"
 clipped: 2026-11-29T16:12:00+09:00
 author: \"Alice Example (@alice_ex)\"
 posted: 2026-11-29T15:00:30+09:00
+score: 0.08
 ---
 
 # Alice Example (@alice_ex): First line of the post
@@ -76,7 +77,7 @@ Pictures:
 
 The post has a video. The video itself was not saved.
 
-Counts when clipped: 12 replies, 1 repost, 3,456 likes, 0 bookmarks, 1,234,567 views.
+Counts when clipped: 12 replies, 1 repost, 3,456 likes, 0 bookmarks, 1,234,567 views. Engagement score: 0.08.
 
 [Alice Example (@alice_ex): First line of the post](https://x.com/alice_ex/status/1795936320123456789)
 ";
@@ -142,6 +143,7 @@ fn an_older_clip_reads_as_before_and_is_not_a_post() {
     // A page clip of a post's address is not a clip of the post.
     assert_eq!(PostClip::note_keys(old), None);
     assert_eq!(PostClip::status_of_note(old), None);
+    assert_eq!(PostClip::note_score(old), None);
     // Keys this version does not know are read past.
     let unknown = old.replace("clipped:", "mood: \"calm\"\nclipped:");
     assert_eq!(Clip::from_markdown(&unknown), Some(clip));
@@ -404,4 +406,66 @@ fn the_title_names_the_author_and_starts_the_text() {
     let note = post(&with(minimal(), "text", serde_json::json!("\n \nsecond")));
     assert_eq!(note.page.title, "@alice_ex: second");
     assert_eq!(PostAuthor { name: "N".into(), handle: String::new() }.label(), "N");
+}
+
+#[test]
+fn a_post_keeps_its_engagement_score() {
+    // FULL says no length for the score: its text's is taken.
+    let note = post(FULL);
+    let md = note.to_markdown();
+    assert_eq!(note.score.map(|s| s.to_string()).as_deref(), Some("0.08"));
+    assert_eq!(PostClip::note_score(&md), note.score);
+    assert_eq!(
+        note.score,
+        engagement_score(&ScoreInput {
+            text_units: js_length(&note.page.selection),
+            likes: 3456,
+            replies: 12,
+            reposts: 1,
+            views: 1_234_567,
+            has_media: true,
+            has_video: true,
+            verified: false,
+        })
+    );
+    // The length the page measured, the pictures it saw and the verified
+    // mark are what the score reads.
+    let page = |chars: serde_json::Value, verified: bool| {
+        let mut base = minimal();
+        base["text"] = serde_json::json!("short");
+        base["chars"] = chars;
+        base["verified"] = serde_json::json!(verified);
+        base["counts"] = serde_json::json!({"likes": 120, "replies": 30, "reposts": 15, "views": 9000});
+        post(&base.to_string())
+    };
+    let measured = page(serde_json::json!(539), false);
+    assert_eq!(measured.score.map(|s| s.to_string()).as_deref(), Some("3.61"));
+    assert_eq!(page(serde_json::json!(539), true).score.map(|s| s.to_string()).as_deref(), Some("7.23"));
+    // A length that is not one is not taken: the text's is.
+    for bad in [serde_json::json!(-1), serde_json::json!("539"), serde_json::json!(1.5), serde_json::json!(MAX_TEXT_UNITS + 1)] {
+        let fallback = page(bad.clone(), false);
+        let own = engagement_score(&ScoreInput {
+            text_units: 5,
+            likes: 120,
+            replies: 30,
+            reposts: 15,
+            views: 9000,
+            ..Default::default()
+        });
+        assert_eq!(fallback.score, own, "{bad}");
+    }
+    let md = measured.to_markdown();
+    assert!(md.contains("\nscore: 3.61\n---\n"), "{md}");
+    assert!(md.contains("\nCounts when clipped: 30 replies, 15 reposts, 120 likes, 9,000 views. Engagement score: 3.61.\n"), "{md}");
+    // No count shown: no score, and no line.
+    let bare = post(&with(minimal(), "text", serde_json::json!("words")));
+    assert_eq!(bare.score, None);
+    assert!(!bare.to_markdown().contains("score"));
+    // A score key that does not read as one is none.
+    for value in ["abc", "1.234", "-3", "\"\""] {
+        let written = md.replace("score: 3.61", &format!("score: {value}"));
+        assert_eq!(PostClip::note_score(&written), None, "{value}");
+    }
+    let quoted = md.replace("score: 3.61", "score: \"3.61\"");
+    assert_eq!(PostClip::note_score(&quoted).map(|s| s.to_string()).as_deref(), Some("3.61"));
 }

@@ -73,6 +73,10 @@ pub struct SavedState {
     pub posts_need_approval: bool,
     /// Whether every post on X gets a Clip button inside the page.
     pub post_clip_buttons: bool,
+    /// Whether promoted posts on X are hidden.
+    pub post_hide_ads: bool,
+    /// Whether every post on X shows its engagement score.
+    pub post_scores: bool,
     /// The orange theme that shows: `"dark"` or `"light"`.
     pub theme: ThemeMode,
     /// The language the reader chose for the guide: `"en"`, `"ja"`, or
@@ -231,6 +235,12 @@ pub struct Layout {
     /// Whether every post on X gets a Clip button inside the page; on
     /// unless the file says off.
     pub post_clip_buttons: bool,
+    /// Whether promoted posts on X are hidden; on unless the file says
+    /// off.
+    pub post_hide_ads: bool,
+    /// Whether every post on X shows its engagement score; on unless the
+    /// file says off.
+    pub post_scores: bool,
     /// The orange theme that shows; dark unless the file says light.
     pub theme: ThemeMode,
     /// The guide's language as the reader chose it; `None` (the system's)
@@ -268,6 +278,8 @@ impl Default for Layout {
             developer_mode: false,
             posts_need_approval: false,
             post_clip_buttons: true,
+            post_hide_ads: true,
+            post_scores: true,
             theme: ThemeMode::Dark,
             guide_language: None,
             file_tree_visible: true,
@@ -299,6 +311,8 @@ impl Layout {
             developer_mode: self.developer_mode,
             posts_need_approval: self.posts_need_approval,
             post_clip_buttons: self.post_clip_buttons,
+            post_hide_ads: self.post_hide_ads,
+            post_scores: self.post_scores,
             theme: self.theme,
             guide_language: self.guide_language,
             file_tree_visible: self.file_tree_visible,
@@ -332,6 +346,10 @@ pub struct LayoutView<'a> {
     pub posts_need_approval: bool,
     /// Whether every post on X gets a Clip button inside the page.
     pub post_clip_buttons: bool,
+    /// Whether promoted posts on X are hidden.
+    pub post_hide_ads: bool,
+    /// Whether every post on X shows its engagement score.
+    pub post_scores: bool,
     pub theme: ThemeMode,
     /// The guide's language as the reader chose it.
     pub guide_language: Option<Lang>,
@@ -378,6 +396,8 @@ pub fn capture(view: &LayoutView) -> SavedState {
         developer_mode: view.developer_mode,
         posts_need_approval: view.posts_need_approval,
         post_clip_buttons: view.post_clip_buttons,
+        post_hide_ads: view.post_hide_ads,
+        post_scores: view.post_scores,
         theme: view.theme,
         guide_language: view.guide_language,
         file_tree: SavedFileTree {
@@ -497,6 +517,8 @@ pub fn parse(text: &str) -> Restored {
     layout.developer_mode = bool_at(root, "developer_mode", false, &mut issues);
     layout.posts_need_approval = bool_at(root, "posts_need_approval", false, &mut issues);
     layout.post_clip_buttons = bool_at(root, "post_clip_buttons", true, &mut issues);
+    layout.post_hide_ads = bool_at(root, "post_hide_ads", true, &mut issues);
+    layout.post_scores = bool_at(root, "post_scores", true, &mut issues);
     // Missing is dark; a name this version does not know is dark too.
     if let Some(value) = root.get("theme") {
         match value.as_str().and_then(ui::theme_mode_named) {
@@ -1487,6 +1509,28 @@ mod tests {
         let restored = parse(&value.to_string());
         assert_eq!(restored.issues, vec![]);
         assert_eq!(restored.layout.capture(), changed_layout().capture());
+    }
+
+    #[test]
+    fn hiding_ads_and_scores_on_posts_load_back_on_by_default() {
+        let missing = parse("{\"version\":1}");
+        assert!(missing.layout.post_hide_ads && missing.layout.post_scores);
+        assert_eq!(missing.issues, vec![]);
+        assert!(Layout::default().post_hide_ads && Layout::default().post_scores);
+        let mut layout = Layout::default();
+        layout.post_hide_ads = false;
+        layout.post_scores = false;
+        let text = to_json(&layout.capture());
+        let value: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!((value["post_hide_ads"].as_bool(), value["post_scores"].as_bool()), (Some(false), Some(false)));
+        let restored = parse(&text);
+        assert!(!restored.layout.post_hide_ads && !restored.layout.post_scores);
+        assert!(restored.layout.post_clip_buttons);
+        for key in ["post_hide_ads", "post_scores"] {
+            let restored = parse(&format!("{{\"version\":1,\"{key}\":\"no\"}}"));
+            assert!(restored.layout.post_hide_ads && restored.layout.post_scores, "{key}");
+            assert_eq!(restored.issues, vec![Issue::BadPart(key)], "{key}");
+        }
     }
 
     #[test]

@@ -1,0 +1,613 @@
+{
+  "about": "Written by parity.mjs from the X Score extension's score.js (calculateScore(...).total; null where hasContent is false). Do not edit by hand.",
+  "rows": [
+    {
+      "name": "empty, nothing",
+      "input": {
+        "text": "",
+        "likes": 0,
+        "replies": 0,
+        "reposts": 0,
+        "views": 0,
+        "bookmarks": 0,
+        "hasMedia": false,
+        "hasVideo": false,
+        "isVerified": false
+      },
+      "shown": {},
+      "length": 0,
+      "total": null
+    },
+    {
+      "name": "empty with a picture",
+      "input": {
+        "text": "",
+        "likes": 10,
+        "replies": 0,
+        "reposts": 0,
+        "views": 500,
+        "bookmarks": 0,
+        "hasMedia": true,
+        "hasVideo": false,
+        "isVerified": false
+      },
+      "shown": {},
+      "length": 0,
+      "total": 0.01
+    },
+    {
+      "name": "empty with a video",
+      "input": {
+        "text": "",
+        "likes": 10,
+        "replies": 0,
+        "reposts": 0,
+        "views": 5000,
+        "bookmarks": 0,
+        "hasMedia": false,
+        "hasVideo": true,
+        "isVerified": false
+      },
+      "shown": {},
+      "length": 0,
+      "total": 0
+    },
+    {
+      "name": "short, no counts",
+      "input": {
+        "text": "hi",
+        "likes": 0,
+        "replies": 0,
+        "reposts": 0,
+        "views": 0,
+        "bookmarks": 0,
+        "hasMedia": false,
+        "hasVideo": false,
+        "isVerified": false
+      },
+      "shown": {},
+      "length": 2,
+      "total": 0
+    },
+    {
+      "name": "short, likes only",
+      "input": {
+        "text": "hello world",
+        "likes": 3,
+        "replies": 0,
+        "reposts": 0,
+        "views": 0,
+        "bookmarks": 0,
+        "hasMedia": false,
+        "hasVideo": false,
+        "isVerified": false
+      },
+      "shown": {},
+      "length": 11,
+      "total": 0
+    },
+    {
+      "name": "short, no views",
+      "input": {
+        "text": "hello world",
+        "likes": 25,
+        "replies": 4,
+        "reposts": 2,
+        "views": 0,
+        "bookmarks": 0,
+        "hasMedia": false,
+        "hasVideo": false,
+        "isVerified": false
+      },
+      "shown": {},
+      "length": 11,
+      "total": 0.11
+    },
+    {
+      "name": "short, under the baseline",
+      "input": {
+        "text": "hello",
+        "likes": 5,
+        "replies": 1,
+        "reposts": 1,
+        "views": 400,
+        "bookmarks": 0,
+        "hasMedia": false,
+        "hasVideo": false,
+        "isVerified": false
+      },
+      "shown": {},
+      "length": 5,
+      "total": 0.06
+    },
+    {
+      "name": "short, many views",
+      "input": {
+        "text": "hello",
+        "likes": 50,
+        "replies": 10,
+        "reposts": 5,
+        "views": 20000,
+        "bookmarks": 0,
+        "hasMedia": false,
+        "hasVideo": false,
+        "isVerified": false
+      },
+      "shown": {},
+      "length": 5,
+      "total": 0.02
+    },
+    {
+      "name": "long text",
+      "input": {
+        "text": "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog.",
+        "likes": 120,
+        "replies": 30,
+        "reposts": 15,
+        "views": 9000,
+        "bookmarks": 0,
+        "hasMedia": false,
+        "hasVideo": false,
+        "isVerified": false
+      },
+      "shown": {},
+      "length": 539,
+      "total": 3.61
+    },
+    {
+      "name": "long text, verified",
+      "input": {
+        "text": "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog.",
+        "likes": 120,
+        "replies": 30,
+        "reposts": 15,
+        "views": 9000,
+        "bookmarks": 0,
+        "hasMedia": false,
+        "hasVideo": false,
+        "isVerified": true
+      },
+      "shown": {},
+      "length": 539,
+      "total": 7.23
+    },
+    {
+      "name": "Japanese",
+      "input": {
+        "text": "今日はマーケティングの話をします。広告を減らして、自分の手で作ることが大事です。",
+        "likes": 44643,
+        "replies": 120,
+        "reposts": 3000,
+        "views": 1200000,
+        "bookmarks": 0,
+        "hasMedia": false,
+        "hasVideo": false,
+        "isVerified": false
+      },
+      "shown": {},
+      "length": 40,
+      "total": 0.6
+    },
+    {
+      "name": "Japanese, verified, video",
+      "input": {
+        "text": "今日はマーケティングの話をします。広告を減らして、自分の手で作ることが大事です。",
+        "likes": 800,
+        "replies": 40,
+        "reposts": 90,
+        "views": 60000,
+        "bookmarks": 0,
+        "hasMedia": false,
+        "hasVideo": true,
+        "isVerified": true
+      },
+      "shown": {},
+      "length": 40,
+      "total": 0.5
+    },
+    {
+      "name": "emoji outside the basic plane",
+      "input": {
+        "text": "🌸🎉 party 🚀",
+        "likes": 12,
+        "replies": 2,
+        "reposts": 1,
+        "views": 900,
+        "bookmarks": 0,
+        "hasMedia": false,
+        "hasVideo": false,
+        "isVerified": false
+      },
+      "shown": {},
+      "length": 13,
+      "total": 0.13
+    },
+    {
+      "name": "line breaks",
+      "input": {
+        "text": "first\nsecond\n\nthird",
+        "likes": 7,
+        "replies": 1,
+        "reposts": 0,
+        "views": 1500,
+        "bookmarks": 0,
+        "hasMedia": false,
+        "hasVideo": false,
+        "isVerified": false
+      },
+      "shown": {},
+      "length": 19,
+      "total": 0.05
+    },
+    {
+      "name": "k counts",
+      "input": {
+        "text": "counts in k",
+        "likes": 1200,
+        "replies": 34,
+        "reposts": 5600,
+        "views": 120000,
+        "bookmarks": 0,
+        "hasMedia": false,
+        "hasVideo": false,
+        "isVerified": false
+      },
+      "shown": {
+        "likes": "1.2K",
+        "replies": "34",
+        "reposts": "5.6K",
+        "views": "120K"
+      },
+      "length": 11,
+      "total": 0.28
+    },
+    {
+      "name": "M counts",
+      "input": {
+        "text": "counts in M",
+        "likes": 1500000,
+        "replies": 12000,
+        "reposts": 300000,
+        "views": 45000000,
+        "bookmarks": 0,
+        "hasMedia": false,
+        "hasVideo": false,
+        "isVerified": false
+      },
+      "shown": {
+        "likes": "1.5M",
+        "replies": "12K",
+        "reposts": "300K",
+        "views": "45M"
+      },
+      "length": 11,
+      "total": 0.2
+    },
+    {
+      "name": "lower-case k and m",
+      "input": {
+        "text": "lower case",
+        "likes": 2500,
+        "replies": 1000,
+        "reposts": 3,
+        "views": 1100000,
+        "bookmarks": 0,
+        "hasMedia": false,
+        "hasVideo": false,
+        "isVerified": false
+      },
+      "shown": {
+        "likes": "2.5k",
+        "replies": "1k",
+        "reposts": "3",
+        "views": "1.1m"
+      },
+      "length": 10,
+      "total": 0.03
+    },
+    {
+      "name": "万 counts",
+      "input": {
+        "text": "万の単位",
+        "likes": 44000,
+        "replies": 1200,
+        "reposts": 32000,
+        "views": 1200000,
+        "bookmarks": 0,
+        "hasMedia": false,
+        "hasVideo": false,
+        "isVerified": false
+      },
+      "shown": {
+        "likes": "4.4万",
+        "replies": "1200",
+        "reposts": "3.2万",
+        "views": "120万"
+      },
+      "length": 4,
+      "total": 0.17
+    },
+    {
+      "name": "億 views",
+      "input": {
+        "text": "億",
+        "likes": 500000,
+        "replies": 20000,
+        "reposts": 100000,
+        "views": 120000000,
+        "bookmarks": 0,
+        "hasMedia": false,
+        "hasVideo": false,
+        "isVerified": false
+      },
+      "shown": {
+        "likes": "50万",
+        "replies": "2万",
+        "reposts": "10万",
+        "views": "1.2億"
+      },
+      "length": 1,
+      "total": 0.01
+    },
+    {
+      "name": "counts with commas",
+      "input": {
+        "text": "commas",
+        "likes": 1234,
+        "replies": 56,
+        "reposts": 789,
+        "views": 12345,
+        "bookmarks": 0,
+        "hasMedia": false,
+        "hasVideo": false,
+        "isVerified": false
+      },
+      "shown": {
+        "likes": "1,234",
+        "replies": "56",
+        "reposts": "789",
+        "views": "12,345"
+      },
+      "length": 6,
+      "total": 0.6
+    },
+    {
+      "name": "replies cap",
+      "input": {
+        "text": "a question?",
+        "likes": 0,
+        "replies": 5000,
+        "reposts": 0,
+        "views": 1000,
+        "bookmarks": 0,
+        "hasMedia": false,
+        "hasVideo": false,
+        "isVerified": false
+      },
+      "shown": {},
+      "length": 11,
+      "total": 63.75
+    },
+    {
+      "name": "everything at its cap",
+      "input": {
+        "text": "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog.",
+        "likes": 100000,
+        "replies": 100000,
+        "reposts": 100000,
+        "views": 100000,
+        "bookmarks": 0,
+        "hasMedia": false,
+        "hasVideo": true,
+        "isVerified": false
+      },
+      "shown": {},
+      "length": 539,
+      "total": 33.29
+    },
+    {
+      "name": "everything at its cap, verified",
+      "input": {
+        "text": "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog.",
+        "likes": 100000,
+        "replies": 100000,
+        "reposts": 100000,
+        "views": 100000,
+        "bookmarks": 0,
+        "hasMedia": false,
+        "hasVideo": true,
+        "isVerified": true
+      },
+      "shown": {},
+      "length": 539,
+      "total": 66.58
+    },
+    {
+      "name": "dwell at its cap",
+      "input": {
+        "text": "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog.",
+        "likes": 500,
+        "replies": 100,
+        "reposts": 100,
+        "views": 2000,
+        "bookmarks": 0,
+        "hasMedia": false,
+        "hasVideo": false,
+        "isVerified": false
+      },
+      "shown": {},
+      "length": 539,
+      "total": 11.31
+    },
+    {
+      "name": "video, no views",
+      "input": {
+        "text": "watch this",
+        "likes": 40,
+        "replies": 0,
+        "reposts": 0,
+        "views": 0,
+        "bookmarks": 0,
+        "hasMedia": false,
+        "hasVideo": true,
+        "isVerified": false
+      },
+      "shown": {},
+      "length": 10,
+      "total": 0.03
+    },
+    {
+      "name": "video, many views",
+      "input": {
+        "text": "watch this",
+        "likes": 40,
+        "replies": 0,
+        "reposts": 0,
+        "views": 3000000,
+        "bookmarks": 0,
+        "hasMedia": false,
+        "hasVideo": true,
+        "isVerified": false
+      },
+      "shown": {},
+      "length": 10,
+      "total": 0
+    },
+    {
+      "name": "picture and text",
+      "input": {
+        "text": "look",
+        "likes": 9,
+        "replies": 0,
+        "reposts": 1,
+        "views": 2500,
+        "bookmarks": 0,
+        "hasMedia": true,
+        "hasVideo": false,
+        "isVerified": false
+      },
+      "shown": {},
+      "length": 4,
+      "total": 0.01
+    },
+    {
+      "name": "verified, no counts",
+      "input": {
+        "text": "verified",
+        "likes": 0,
+        "replies": 0,
+        "reposts": 0,
+        "views": 0,
+        "bookmarks": 0,
+        "hasMedia": false,
+        "hasVideo": false,
+        "isVerified": true
+      },
+      "shown": {},
+      "length": 8,
+      "total": 0
+    },
+    {
+      "name": "one view",
+      "input": {
+        "text": "x",
+        "likes": 1,
+        "replies": 0,
+        "reposts": 0,
+        "views": 1,
+        "bookmarks": 0,
+        "hasMedia": false,
+        "hasVideo": false,
+        "isVerified": false
+      },
+      "shown": {},
+      "length": 1,
+      "total": 0.36
+    },
+    {
+      "name": "zero likes, many views",
+      "input": {
+        "text": "quiet post",
+        "likes": 0,
+        "replies": 0,
+        "reposts": 0,
+        "views": 50000,
+        "bookmarks": 0,
+        "hasMedia": false,
+        "hasVideo": false,
+        "isVerified": false
+      },
+      "shown": {},
+      "length": 10,
+      "total": 0
+    },
+    {
+      "name": "bookmarks do not count",
+      "input": {
+        "text": "saved a lot",
+        "likes": 10,
+        "replies": 0,
+        "reposts": 0,
+        "views": 3000,
+        "bookmarks": 9000,
+        "hasMedia": false,
+        "hasVideo": false,
+        "isVerified": false
+      },
+      "shown": {},
+      "length": 11,
+      "total": 0.02
+    },
+    {
+      "name": "rounding to hundredths",
+      "input": {
+        "text": "round me",
+        "likes": 333,
+        "replies": 7,
+        "reposts": 11,
+        "views": 77777,
+        "bookmarks": 0,
+        "hasMedia": false,
+        "hasVideo": false,
+        "isVerified": false
+      },
+      "shown": {},
+      "length": 8,
+      "total": 0.02
+    },
+    {
+      "name": "hashtags and mentions",
+      "input": {
+        "text": "#tag #タグ @alice https://example.com/a?b=c",
+        "likes": 21,
+        "replies": 3,
+        "reposts": 4,
+        "views": 6100,
+        "bookmarks": 0,
+        "hasMedia": false,
+        "hasVideo": false,
+        "isVerified": false
+      },
+      "shown": {},
+      "length": 41,
+      "total": 0.08
+    },
+    {
+      "name": "huge counts",
+      "input": {
+        "text": "viral",
+        "likes": 9876543,
+        "replies": 123456,
+        "reposts": 654321,
+        "views": 987654321,
+        "bookmarks": 0,
+        "hasMedia": false,
+        "hasVideo": false,
+        "isVerified": false
+      },
+      "shown": {},
+      "length": 5,
+      "total": 0.03
+    }
+  ]
+}

@@ -3,6 +3,47 @@
 This file lists third-party work whose code, or logic rewritten from its
 code, is part of this repository, with the licence it is used under.
 
+## X Score
+
+- Project: X Score (a browser extension; the owner's own work)
+- Source: the extension's folder as the owner has it (`score.js`, `content.js`, `LICENSE`)
+- Copyright: Copyright (c) 2025
+- Licence: MIT (full text below)
+
+The engagement score is ported from `calculateScore` in X Score's `score.js`:
+rewritten in Rust in `crates/app-core/src/clips/score.rs` and in JavaScript in
+`crates/web-pane/src/post_clip/core.js` (`engagementScore`), with the same
+weights and steps. How X's two web clients mark a post and where its badge
+sits (`content.js`) is what the post script reads from. No X Score file is
+included as it is. `crates/app-core/src/clips/score/parity.mjs` runs the
+original `score.js` (read where it is, not copied) to check the port.
+
+### MIT License (as included with X Score)
+
+```text
+MIT License
+
+Copyright (c) 2025
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 ## Flect
 
 - Project: Flect

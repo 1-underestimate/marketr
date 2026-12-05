@@ -18,6 +18,11 @@ What it shows:
 - hostile.html: the page's own scripts try every way to press the button or call the
   binding; nothing arrives. Then a real press arrives once; a press on a button the
   page made invisible does not.
+- ads.html (older client) and ads-xweb.html (newer client): promoted posts are hidden (their
+  timeline cell collapsed), the others stay, also one that only says "Ad" in its text; the
+  script counts what it hid for the app. A score beside each button, none where the X Score
+  extension's badge is in the row (also when the badge comes after the score).
+- the settings off: no hiding, no score, no button, each on its own.
 - covered.html: the page draws a decoy over the button that lets clicks through
   (pointer-events: none) and, under it, makes up presses of its own; then moves the
   button under another decoy. A press through the decoy lands on the button: a known
@@ -38,12 +43,23 @@ $OutputEncoding = [Text.Encoding]::UTF8
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..\..')).Path
 $shot = Join-Path $root 'tools\ui-check\site-shot.mjs'
 $script = 'crates/web-pane/src/post_clip'
-$files = "$script/core.js,$script/x.js,$script/start.js"
 if (-not $Shots) { $Shots = Join-Path ([IO.Path]::GetTempPath()) 'post-clip-check' }
 New-Item -ItemType Directory -Force -Path $Shots | Out-Null
 $failed = 0
 
-function Invoke-Fixture([string]$name, [int]$height, [string[]]$steps) {
+# The line the app puts before the files (post_clip.rs, page_script): the settings when the
+# document starts. One file per set of settings, in the shots folder.
+function Get-Options([bool]$clip, [bool]$ads, [bool]$score) {
+    $name = "options-$([int]$clip)$([int]$ads)$([int]$score).js"
+    $file = Join-Path $Shots $name
+    $flag = { param($b) if ($b) { 'true' } else { 'false' } }
+    Set-Content -Path $file -Encoding utf8NoBOM -Value "const OPTIONS = Object.freeze({ clip: $(& $flag $clip), ads: $(& $flag $ads), score: $(& $flag $score) });"
+    $file
+}
+$all = Get-Options $true $true $true
+
+function Invoke-Fixture([string]$name, [int]$height, [string[]]$steps, [string]$options = $all) {
+    $files = "$options,$script/core.js,$script/x.js,$script/start.js"
     Push-Location $root
     try {
         $out = & node $shot 'https://x.com/home' (Join-Path $Shots $name) --width 700 --height $height `
@@ -65,10 +81,30 @@ function Test-Known([string]$what, [string]$where) {
     "        $where"
 }
 
-# Where each button is: [post id, x, y, in a row, last in its row].
+# Where each button is: [post id, x, y, in a row, last in its row]. The button is the last
+# 34 pixels of its element (the score, when shown, is before it).
 $where = "eval:JSON.stringify([...document.querySelectorAll('web-pane-post-clip')].map(h => { const r = h.getBoundingClientRect(); " +
-    "return [(h.closest('article') || {}).id || '', Math.round(r.x + r.width / 2), Math.round(r.y + r.height / 2), " +
+    "return [(h.closest('article') || {}).id || '', Math.round(r.right - 17), Math.round(r.y + r.height / 2), " +
     "h.parentElement.getAttribute('role') === 'group', h === h.parentElement.lastElementChild]; }))"
+
+# Each post: [id, its cell hidden, the width of its element (0 without one)]. 80 is the score
+# (46) and the button (34); 34 the button alone; 46 the score alone.
+$posts = "eval:JSON.stringify([...document.querySelectorAll('article')].map(a => { const h = a.querySelector('web-pane-post-clip'); " +
+    "let hid = false; for (let e = a; e; e = e.parentElement) if (e.style && e.style.display === 'none') hid = true; " +
+    "return [a.id, hid, h ? Math.round(h.getBoundingClientRect().width) : 0]; }))"
+
+function Get-Posts([string[]]$lines) {
+    $line = $lines | Where-Object { $_ -like 'eval: "`[`[*' } | Select-Object -Last 1
+    $map = @{}
+    if (-not $line) { return $map }
+    $json = $line.Substring(6) | ConvertFrom-Json
+    foreach ($p in ($json | ConvertFrom-Json -NoEnumerate)) { $map[$p[0]] = @{ hidden = [bool]$p[1]; width = [int]$p[2] } }
+    $map
+}
+
+function Get-Answers([string[]]$lines) {
+    @($lines | Where-Object { $_ -like 'answer: *' } | ForEach-Object { $_.Substring(8) })
+}
 
 function Get-Buttons([string[]]$lines) {
     $line = $lines | Where-Object { $_ -like 'eval: "`[*' } | Select-Object -First 1
@@ -106,10 +142,11 @@ if ($buttons.Count -ge 2) {
         Test-That 'who reposted it' ($post.repost.name -eq 'Bob' -and $post.repost.handle -eq 'bob')
         Test-That 'the counts from the labels' ($post.counts.replies -eq 12 -and $post.counts.reposts -eq 1 -and $post.counts.likes -eq 3456 -and $post.counts.views -eq 1234567 -and $null -eq $post.counts.bookmarks)
         Test-That 'a press number' ($post.n -eq 1 -and $post.site -eq 'x')
+        Test-That 'what the score reads besides the counts: the text''s length, pictures, no verified mark' ($post.chars -gt 60 -and $post.media -eq $true -and $post.verified -eq $false)
     }
     Test-That 'the page never saw the clicks' (($run -join "`n") -match 'eval: "opened 0"')
-    # p1 is clipped, p2 and p3 are not: one box for every state.
-    Test-That 'a clipped button keeps the size of the others' (($run -join "`n") -match 'eval: "widths 34,34,34"')
+    # p1 is clipped, p2 and p3 are not: one box for every state (the score and the button).
+    Test-That 'a clipped button keeps the size of the others, with its score beside it' (($run -join "`n") -match 'eval: "widths 80,80,80"')
 }
 
 "xweb.html (X's newer client)"
@@ -200,5 +237,40 @@ if ($buttons.Count -eq 1) {
 } else {
     Test-That 'the covered page has its button' $false
 }
+
+"ads.html (promoted posts and the X Score badge, older client)"
+$run = Invoke-Fixture 'ads' 900 @('wait:1000', 'bind', $posts, 'shot:ads', 'answer:globalThis.__webPanePostClipHidden()',
+    'answer:globalThis.__webPanePostClipHidden()', "eval:'opened ' + window.__opened")
+$seen = Get-Posts $run
+$answers = Get-Answers $run
+Test-That 'the promoted posts are hidden: marked, labelled "Ad", labelled プロモーション after load' ($seen['ad1'].hidden -and $seen['ad2'].hidden -and $seen['ad3'].hidden)
+Test-That 'the others stay: one that says "Ad" in its text with a video, one that says プロモーション' (-not $seen['n1'].hidden -and -not $seen['n2'].hidden -and -not $seen['n3'].hidden)
+Test-That 'a hidden post gets no button' ($seen['ad1'].width -eq 0 -and $seen['ad2'].width -eq 0 -and $seen['ad3'].width -eq 0)
+Test-That 'a score beside the button' ($seen['n1'].width -eq 80)
+Test-That 'no score where the X Score badge is, from the start or added later' ($seen['n3'].width -eq 34 -and $seen['n2'].width -eq 34)
+Test-That 'the app is told 3 hidden, then none until more are' ($answers.Count -eq 2 -and $answers[0] -eq '3' -and $answers[1] -eq '0')
+
+"ads-xweb.html (promoted posts, newer client)"
+$run = Invoke-Fixture 'ads-xweb' 600 @('wait:800', 'bind', $posts, 'answer:globalThis.__webPanePostClipHidden()')
+$seen = Get-Posts $run
+$answers = Get-Answers $run
+Test-That 'the promoted posts are hidden (プロモーション, Ad)' ($seen['x1'].hidden -and $seen['x3'].hidden)
+Test-That 'a post that only says Ad and プロモーション in its text stays, with its score and button' (-not $seen['x2'].hidden -and $seen['x2'].width -eq 80)
+Test-That 'the app is told 2 hidden' ($answers.Count -eq 1 -and $answers[0] -eq '2')
+
+"the settings off, one at a time"
+$run = Invoke-Fixture 'ads' 900 @('wait:1000', 'bind', $posts, 'answer:globalThis.__webPanePostClipHidden()') (Get-Options $true $false $true)
+$seen = Get-Posts $run
+Test-That 'Hide ads off: the promoted posts show, with their buttons' (-not $seen['ad1'].hidden -and -not $seen['ad2'].hidden -and -not $seen['ad3'].hidden -and $seen['ad1'].width -eq 80)
+Test-That 'Hide ads off: nothing is counted' ((Get-Answers $run)[0] -eq '0')
+$run = Invoke-Fixture 'legacy' 900 @('wait:1200', $posts) (Get-Options $true $true $false)
+$seen = Get-Posts $run
+Test-That 'Engagement score off: the button alone' ($seen['p1'].width -eq 34 -and $seen['p2'].width -eq 34)
+$run = Invoke-Fixture 'legacy' 900 @('wait:1200', $posts) (Get-Options $false $true $true)
+$seen = Get-Posts $run
+Test-That 'Clip buttons off: the score alone' ($seen['p1'].width -eq 46 -and $seen['p2'].width -eq 46)
+$run = Invoke-Fixture 'ads' 900 @('wait:1000', $posts) (Get-Options $false $false $false)
+$seen = Get-Posts $run
+Test-That 'all off: nothing added, nothing hidden' (@($seen.Values | Where-Object { $_.hidden -or $_.width -ne 0 }).Count -eq 0 -and $seen.Count -eq 6)
 
 if ($failed) { "FAILED: $failed"; exit 1 } else { 'all passed'; exit 0 }

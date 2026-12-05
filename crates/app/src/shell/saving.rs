@@ -161,6 +161,8 @@ impl Shell {
             developer_mode: self.developer_mode && !self.extensions.developer_for_run(),
             posts_need_approval: self.posts.need_approval,
             post_clip_buttons: self.post_clip_buttons,
+            post_hide_ads: self.post_hide_ads,
+            post_scores: self.post_scores,
             theme: self.theme,
             guide_language: self.guide_language,
             file_tree_visible: self.file_tree_visible,

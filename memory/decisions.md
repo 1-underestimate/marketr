@@ -575,3 +575,12 @@ SNS の列の上の 2 段（全部の列を並べたタブの帯と、列ごと�
 - あとで（指示書どおり残した）: 板に描いた文字は探さない（板の名前と横のテキストは探す）。クリップは Clips のビューではなくクリップのメモとして開く。どの種類も「横に開く」（`Ctrl+Enter`）は無い。最近開いたもの（Recent）は保存せず、アプリを閉じると忘れる。
 - 取り込みの注意: `crates/app-core/tests/review_fixes.rs` の `parent_rules_without_a_repository` は、`TEMP`/`TMP` がリポジトリの中にあると落ちる（`tools/lane/run.ps1` は `.lane/tmp` を渡すので、作業役の環境では落ちる。`tempfile` がその中に作り、上に `.git` が見えるため）。確認は `TEMP`/`TMP` をリポジトリの外（例 `%LOCALAPPDATA%\Temp`）にして行う。コードとテストは正しく、環境のせい。
 - 結果: `pwsh tools/dev/check.ps1 -Lane integrate-search`（`TEMP`/`TMP` をリポジトリの外にして）: `cargo test -p app-core` 全 ok（`lib` 206、`review_fixes` 20 など）、`cargo test -p app` 529 passed・0 failed・4 ignored、`cargo check -p app` warnings 0。
+
+## 2026-12-05: post-insight（X の広告を隠す、投稿のスコア、Clips の右クリック・複数選択・ラベル）
+
+- 広告の見分け方: 古いクライアントは投稿を包む `data-testid="placementTracking"`（投稿の中の動画にも同じ印があるので、投稿の外側にあるものだけ）。それ以外は、投稿自身の（引用の中でない）、本文の外・リンクの外・ボタンの外の、子を持たない要素の文字がちょうど `Ad` / `Promoted` / `プロモーション` / `広告` のとき。隠すのはタイムラインのセル（`cellInnerDiv`、新しいクライアントは `data-href` の行）の `display: none` だけ。X がページの作りや文言を変えると外れる（漏れる方向に外れる。普通の投稿を隠す方向に外れるのは、ボタンでもリンクでもない葉の要素に「Ad」とだけ書いた投稿）。ログインしないと広告は出ないので、本物で確かめられるのは持ち主だけ。
+- 隠した数は、ページを離れるとき（別の文書へ移る `NavigationStarting`、同じ文書の中で URL が変わる `SourceChanged`）にホストがその world に `Runtime.evaluate` で聞く。スクリプトから binding は呼ばない（binding は押下だけ、のままにした）。ペインを閉じたときの最後のページの数は出ない。
+- スコアの文字数は、X Score と同じく本文要素の `textContent` の長さ（UTF-16）を、ページが押下のときに `chars` として送り、ホストはそれで計算する（無ければ本文の長さ）。投稿に見える数が 1 つも無いときはスコアを付けない。
+- 設定は文書の始まりで決まる（`page_script(PostPage)` が `OPTIONS` の行をスクリプトの頭に入れる）。設定を変えると、追加済みのスクリプトを外して入れ直す。開いているページは読み込み直すまでそのまま。
+- Clips の Delete と Move to Recycle Bin は 1 つの項目（Delete）にした。F2・Delete・Enter はレジストリのキーにせず、Clips の一覧が自分で受ける（ファイルツリーが同じキーを持つため）。Menu キーと Shift+F10 はコマンドパレットを開く（右クリックメニューをキーで開く手段が UI キットに無い）。Open Beside と New Post Draft from Clip は、今のアプリに「横に開く」「文から下書きを始める」入口が無いので入れていない。クリップをボードへドラッグする操作も無いので、Put on Board はボードのパネルの「メモを置く」と同じ置き方をする。
+- ラベルの書き方: 新しいキーは `tags: [a, b]`。既にある形（1 行のリスト、複数行のリスト、文字列 1 つ `tags: a, b`）はその形で書き戻す。`tags: #a`（YAML ではコメント）、ネスト、アンカー、2 つの `tags` などは読めないとして書かない。行末の混ざったファイルは TextFile が多い方に揃えて書く（既存の保存と同じ）。
