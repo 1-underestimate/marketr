@@ -627,6 +627,22 @@ pub const POST_REVIEW_MAX_HEIGHT: f32 = 160.;
 /// Between a box's lines, and between the rows of buttons.
 pub const POST_ROW_GAP: f32 = 6.;
 
+// Results: the row a posted post shows, the Add results row, and Analytics.
+/// A number field of the Add results row.
+pub const RESULT_FIELD_WIDTH: f32 = 64.;
+/// The chart of Analytics: its tallest, and the shortest pane that shows it.
+pub const ANALYTICS_CHART_HEIGHT: f32 = 120.;
+pub const ANALYTICS_CHART_MIN_PANE_HEIGHT: f32 = 320.;
+/// Analytics: the list's rows, and the room the filter leaves the numbers.
+pub const ANALYTICS_ROW_HEIGHT: f32 = 28.;
+pub const ANALYTICS_DATE_WIDTH: f32 = 88.;
+pub const ANALYTICS_PLATFORMS_WIDTH: f32 = 96.;
+pub const ANALYTICS_NUMBER_WIDTH: f32 = 76.;
+pub const ANALYTICS_TITLE_MIN_WIDTH: f32 = 120.;
+/// Between the bars of the chart, and their narrowest.
+pub const ANALYTICS_BAR_GAP: f32 = 2.;
+pub const ANALYTICS_BAR_MIN_WIDTH: f32 = 2.;
+
 // Posting through Postiz: the row of a Post Draft, the Posting group of
 // Settings, the schedule form and the clock on a scheduled post's chip.
 /// Between the parts of the row and its channels.

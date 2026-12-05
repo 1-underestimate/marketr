@@ -74,6 +74,8 @@ pub enum Command {
     GoToNote,
     /// Finds notes by their text.
     SearchNotes,
+    /// Opens the row that writes down a posted post's numbers.
+    AddResults,
     /// Switches the section chips between stretched and compact.
     ToggleSectionFill,
     /// Switches between the orange light and dark themes; saved.
@@ -177,6 +179,7 @@ impl Command {
             Command::SaveNote,
             Command::GoToNote,
             Command::SearchNotes,
+            Command::AddResults,
             Command::ToggleSectionFill,
             Command::ToggleTheme,
         ]);
@@ -253,6 +256,7 @@ impl Command {
             Command::SaveNote => "notes.save".into(),
             Command::GoToNote => "notes.go-to".into(),
             Command::SearchNotes => "notes.search".into(),
+            Command::AddResults => "post.add-results".into(),
             Command::ToggleSectionFill => "view.toggle-section-fill".into(),
             Command::ToggleTheme => "view.toggle-theme".into(),
             Command::ToggleDock(side) => format!("dock.toggle.{}", side.id()),
@@ -296,6 +300,7 @@ impl Command {
             | Command::SaveNote
             | Command::GoToNote
             | Command::SearchNotes => "Notes",
+            Command::AddResults => "Post",
             Command::NewTab | Command::ClosePane | Command::NextTab | Command::PreviousTab => "Pane",
             Command::Arrange(_) | Command::TurnSplit | Command::EvenOut => ARRANGE_HEADING,
             Command::NewBrowserTab => "Browser",
@@ -370,6 +375,7 @@ impl Command {
             Command::SaveNote => "Save Note".into(),
             Command::GoToNote => "Go to Note...".into(),
             Command::SearchNotes => "Search in Notes...".into(),
+            Command::AddResults => "Add Results".into(),
             Command::ToggleSectionFill => "Stretch or Compact Sections".into(),
             Command::ToggleTheme => "Toggle Light or Dark Theme".into(),
             Command::ToggleDock(side) => format!("Toggle {}", side.title()),
@@ -473,6 +479,7 @@ impl Command {
             | Command::MoveColumnRight
             | Command::CloseColumn
             | Command::ShowPanel(_)
+            | Command::AddResults
             | Command::NewSection
             | Command::CloseSection
             | Command::ToggleDeveloperMode

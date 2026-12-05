@@ -226,7 +226,8 @@ fn no_section_or_no_table_is_no_results_not_zeros() {
         "---\ntype: post\n---\nbase\n\n## Results\n",
         "---\ntype: post\n---\nbase\n\n## Results\nNothing yet; check on Friday.\n",
     ] {
-        let results = &parse(text).post().results;
+        let file = parse(text);
+        let results = &file.post().results;
         assert_eq!(results.table, Table::None, "{text}");
         assert!(results.is_empty());
         assert_eq!(results.total("views", None), None);

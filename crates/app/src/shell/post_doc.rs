@@ -17,6 +17,7 @@
 //! own page for writing a post (`flow`), where the user presses Post.
 
 mod flow;
+pub(super) mod results;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -142,6 +143,8 @@ pub(super) struct PostDoc {
     /// A post's way out (`flow`): what the folder and the settings say, the
     /// campaign field, the replies, the files, the open helpers.
     way: flow::Way,
+    /// A posted post's numbers, and the row to add one (`results`).
+    pub(super) results: results::ResultsState,
     _watch: Task<()>,
     _subscriptions: Vec<Subscription>,
 }
@@ -200,6 +203,7 @@ impl PostDoc {
     ) -> Self {
         let id = NoteId::next();
         let (way, way_subscription) = flow::Way::new(shared, window, cx);
+        let results = results::ResultsState::new(window, cx);
         let title = cx.new(|cx| InputState::new(window, cx).placeholder("Title"));
         let base = cx.new(|cx| {
             TextareaState::new(window, cx).placeholder("Write the post once here; fit it to each platform in its tab.")
@@ -280,6 +284,7 @@ impl PostDoc {
             save_error: None,
             save_timer: None,
             way,
+            results,
             _watch: watch,
             _subscriptions: subscriptions,
         }
@@ -463,6 +468,11 @@ impl PostDoc {
     }
 
     fn save_later(&mut self, cx: &mut Context<Self>) {
+        // A result is being written: the post's own save would render a
+        // file without it, over the one the writer is making.
+        if self.results.saving {
+            return;
+        }
         self.save_timer = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(SAVE_DELAY).await;
             let _ = this.update(cx, |doc, cx| doc.save(false, cx));
@@ -483,6 +493,11 @@ impl PostDoc {
         if self.load != LoadState::Ready {
             return;
         }
+        // The writer is adding a result to this post: its save would render
+        // a file without the new row, over the one the writer is making.
+        if self.results.saving && !force {
+            return;
+        }
         let Some(path) = self.place() else {
             self.create(cx);
             return;
@@ -491,6 +506,7 @@ impl PostDoc {
             return;
         }
         let revision = self.revision;
+        let generation = self.results.generation;
         let text = match &self.file {
             Some(file) => file.render(&self.post, platforms()),
             None => self.post.to_markdown(platforms()),
@@ -500,14 +516,26 @@ impl PostDoc {
             let Ok(saved) = answer.await else {
                 return;
             };
-            let _ = this.update(cx, |doc, cx| doc.finish_save(revision, text, saved, cx));
+            let _ = this.update(cx, |doc, cx| doc.finish_save(revision, generation, text, saved, cx));
         })
         .detach();
     }
 
-    fn finish_save(&mut self, revision: u64, text: String, saved: Saved, cx: &mut Context<Self>) {
+    fn finish_save(
+        &mut self,
+        revision: u64,
+        generation: u64,
+        text: String,
+        saved: Saved,
+        cx: &mut Context<Self>,
+    ) {
         match saved {
             Saved::Written => {
+                // A row was added while this save was in flight: its text
+                // has no row, and the file now has one. Leave it be.
+                if generation != self.results.generation {
+                    return;
+                }
                 self.saved = self.saved.max(revision);
                 self.file = PostFile::parse(&text, platforms());
                 self.trouble = None;
