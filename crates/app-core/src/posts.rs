@@ -38,12 +38,15 @@
 //! adds to a link and adds campaign tags, [`compose`] knows each
 //! platform's own page for writing a post, and [`checks`] lists what to
 //! look at before a post goes out. [`Workspace::create_review`] writes a
-//! post out for someone to review.
+//! post out for someone to review. `## Results` holds how the post did, as
+//! the user writes it down ([`results`]): read like the review notes, and
+//! written only a row at a time.
 
 pub mod checks;
 pub mod compose;
 pub mod count;
 pub mod links;
+pub mod results;
 mod review;
 pub mod sent;
 
@@ -404,6 +407,10 @@ pub struct Post {
     /// What the `## Review` section says: notes from whoever reviewed the
     /// post. Read only: a save never rewrites it, a new file never has it.
     pub review: Option<String>,
+    /// What the `## Results` table says: how the post did. Read only here:
+    /// a save never rewrites it, a new file never has it; a row is added by
+    /// [`PostFile::with_result`].
+    pub results: results::Results,
 }
 
 impl Post {
@@ -517,13 +524,14 @@ impl Post {
 
     /// A new draft of this post for `day`: the same title, platforms,
     /// texts, replies, campaign and files, made from the post at `path`. The
-    /// review notes stay with the old post.
+    /// review notes and the results stay with the old post.
     pub fn planned_again(&self, path: &str, day: Day) -> Post {
         Post {
             status: PostStatus::Draft,
             date: Some(day),
             from: path.to_owned(),
             review: None,
+            results: results::Results::default(),
             ..self.clone()
         }
     }
@@ -644,6 +652,7 @@ impl Post {
             from: one_line(&self.from),
             replies,
             review: self.review.clone(),
+            results: self.results.clone(),
         }
     }
 }
@@ -764,6 +773,8 @@ struct SectionSpan {
     reply: Option<(Range<usize>, Range<usize>)>,
     /// The first `## Review` section.
     review: bool,
+    /// The first `## Results` section.
+    results: bool,
 }
 
 /// A post file as read: what it says, and where each part of it is in the
@@ -843,6 +854,11 @@ impl PostFile {
             .find(|section| section.review)
             .map(|section| trim_block(&text[section.text.clone()]).to_owned())
             .filter(|review| !review.is_empty());
+        let results = sections
+            .iter()
+            .find(|section| section.results)
+            .map(|section| results::read(&text[section.text.clone()], platforms))
+            .unwrap_or_default();
         let post = Post {
             title: scalar("title").unwrap_or_default().to_owned(),
             status: scalar("status").and_then(PostStatus::parse).unwrap_or_default(),
@@ -855,6 +871,7 @@ impl PostFile {
             from: scalar("from").unwrap_or_default().to_owned(),
             replies,
             review,
+            results,
         }
         .normalized(platforms);
         Some(PostFile {
@@ -1228,15 +1245,17 @@ fn unquote(item: &str) -> String {
 /// The base text's range and the sections after it. A section starts at a
 /// heading of level one or two outside fenced code; the first `## ` heading
 /// that names a platform (by its name or id, ignoring case) or is
-/// `## Review` ends the base text. A platform's second heading is an
-/// ordinary section; so is a second `## Review`. In a platform's section,
-/// the first `### Reply` starts its reply, which runs to the section's end.
+/// `## Review` or `## Results` ends the base text. A platform's second
+/// heading is an ordinary section; so is a second `## Review` or
+/// `## Results`. In a platform's section, the first `### Reply` starts its
+/// reply, which runs to the section's end.
 fn body_spans(text: &str, start: usize, platforms: &[(&str, &str)]) -> (Range<usize>, Vec<SectionSpan>) {
     struct Heading {
         start: usize,
         end: usize,
         platform: Option<String>,
         review: bool,
+        results: bool,
     }
     let mut headings = Vec::new();
     // `### Reply` lines: start and end.
@@ -1274,11 +1293,14 @@ fn body_spans(text: &str, start: usize, platforms: &[(&str, &str)]) -> (Range<us
                         })
                         .flatten();
                     let review = level == 2 && platform.is_none() && name.eq_ignore_ascii_case(REVIEW_HEADING);
+                    let results =
+                        level == 2 && platform.is_none() && name.eq_ignore_ascii_case(results::RESULTS_HEADING);
                     headings.push(Heading {
                         start: at,
                         end,
                         platform,
                         review,
+                        results,
                     });
                 } else if level == 3 && heading && name.eq_ignore_ascii_case(REPLY_HEADING) {
                     replies.push((at, end));
@@ -1289,12 +1311,13 @@ fn body_spans(text: &str, start: usize, platforms: &[(&str, &str)]) -> (Range<us
     }
     let Some(first) = headings
         .iter()
-        .position(|heading| heading.platform.is_some() || heading.review)
+        .position(|heading| heading.platform.is_some() || heading.review || heading.results)
     else {
         return (start..text.len(), Vec::new());
     };
     let mut seen = HashSet::new();
     let mut review_seen = false;
+    let mut results_seen = false;
     let sections = headings[first..]
         .iter()
         .enumerate()
@@ -1305,6 +1328,7 @@ fn body_spans(text: &str, start: usize, platforms: &[(&str, &str)]) -> (Range<us
                 .clone()
                 .filter(|id| seen.insert(id.to_lowercase()));
             let review = heading.review && !std::mem::replace(&mut review_seen, true);
+            let results = heading.results && !std::mem::replace(&mut results_seen, true);
             let reply = platform
                 .as_ref()
                 .and_then(|_| replies.iter().find(|(at, _)| (heading.end..end).contains(at)))
@@ -1316,6 +1340,7 @@ fn body_spans(text: &str, start: usize, platforms: &[(&str, &str)]) -> (Range<us
                 text: heading.end..text_end,
                 reply,
                 review,
+                results,
             }
         })
         .collect();

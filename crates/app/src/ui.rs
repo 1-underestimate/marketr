@@ -640,6 +640,55 @@ pub const POST_REVIEW_MAX_HEIGHT: f32 = 160.;
 /// Between a box's lines, and between the rows of buttons.
 pub const POST_ROW_GAP: f32 = 6.;
 
+// Results: the row a posted post shows, the Add results row, and Analytics.
+/// A number field of the Add results row.
+pub const RESULT_FIELD_WIDTH: f32 = 64.;
+/// Between the lines of a posted post's Results row.
+pub const RESULT_ROW_GAP: f32 = 4.;
+/// Analytics: the view's four sides.
+pub const ANALYTICS_PADDING: f32 = 16.;
+/// Analytics: between the filter row, the totals, the chart and the list.
+pub const ANALYTICS_GAP: f32 = 12.;
+/// Analytics: the chart's tallest (the bars and the line over them).
+pub const ANALYTICS_CHART_HEIGHT: f32 = 120.;
+/// Analytics: a pane shorter than this shows no chart (the list needs
+/// the room).
+pub const ANALYTICS_CHART_MIN_PANE_HEIGHT: f32 = 320.;
+/// Analytics: the height of the bars' area inside the chart (the rest is
+/// the line over it and the days under it).
+pub const ANALYTICS_BARS_HEIGHT: f32 = 80.;
+/// Analytics: a row of the list, and the row of its column names.
+pub const ANALYTICS_ROW_HEIGHT: f32 = 28.;
+/// Analytics: the column of the day a post went out.
+pub const ANALYTICS_DATE_WIDTH: f32 = 88.;
+/// Analytics: the column of a post's platform marks (five marks fit).
+pub const ANALYTICS_PLATFORMS_WIDTH: f32 = 88.;
+/// Analytics: a column of numbers.
+pub const ANALYTICS_NUMBER_WIDTH: f32 = 72.;
+/// Analytics: the least room a post's first line keeps before columns go.
+pub const ANALYTICS_TITLE_MIN_WIDTH: f32 = 96.;
+/// Analytics: between the columns of a row.
+pub const ANALYTICS_COLUMN_GAP: f32 = 8.;
+/// Analytics: inside a row, left and right.
+pub const ANALYTICS_ROW_PADDING_X: f32 = 8.;
+/// Analytics: between the bars of the chart.
+pub const ANALYTICS_BAR_GAP: f32 = 2.;
+/// Analytics: the narrowest bar; fewer weeks show when they would be
+/// narrower.
+pub const ANALYTICS_BAR_MIN_WIDTH: f32 = 4.;
+/// Analytics: the widest bar, so a few weeks do not make slabs.
+pub const ANALYTICS_BAR_MAX_WIDTH: f32 = 28.;
+/// Analytics: the corners of a bar's top.
+pub const ANALYTICS_BAR_RADIUS: f32 = 2.;
+/// Analytics: the widest a filter's label gets before it is cut.
+pub const ANALYTICS_FILTER_MAX_WIDTH: f32 = 140.;
+/// Icon of Export CSV and of Add Results in the palette.
+pub const ANALYTICS_EXPORT_ICON: &str = "icons/download.svg";
+pub const ADD_RESULTS_ICON: &str = "icons/chart-column.svg";
+/// A status bar note that can be clicked (an export: shows the file in the
+/// tree): inside it, left and right, for its hover fill.
+pub const STATUS_NOTE_PADDING_X: f32 = 6.;
+
 // Posting through Postiz: the row of a Post Draft, the Posting group of
 // Settings, the schedule form and the clock on a scheduled post's chip.
 /// Between the parts of the row and its channels.

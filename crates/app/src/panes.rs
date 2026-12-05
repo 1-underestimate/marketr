@@ -158,8 +158,8 @@ impl PaneKind {
             | PaneKind::Converter
             | PaneKind::Preview
             | PaneKind::Clips
-            | PaneKind::Guide => true,
-            PaneKind::Analytics => false,
+            | PaneKind::Guide
+            | PaneKind::Analytics => true,
         }
     }
 
@@ -1522,6 +1522,7 @@ mod tests {
                 PaneKind::Storyboard,
                 PaneKind::Browser,
                 PaneKind::Social,
+                PaneKind::Analytics,
                 PaneKind::Assets,
                 PaneKind::Calendar,
                 PaneKind::PostEditor,
@@ -1531,7 +1532,7 @@ mod tests {
                 PaneKind::Guide,
             ]
         );
-        assert_eq!(sketches, [PaneKind::Analytics]);
+        assert!(sketches.is_empty(), "{sketches:?}");
     }
 
     #[test]

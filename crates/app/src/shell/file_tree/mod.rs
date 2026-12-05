@@ -191,6 +191,22 @@ impl FileTree {
         self.reveal_at_open = Some((expand, select));
     }
 
+    /// Shows `path` (a file the app just wrote, such as an export): the
+    /// folders above it open, and it is selected and scrolled to once it is
+    /// listed.
+    pub fn reveal(&mut self, path: RelPath, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.is_open() {
+            return;
+        }
+        let parent = path.parent().unwrap_or_default();
+        self.model.expand_ancestors(&path);
+        self.model.select_expected(path);
+        self.reveal_pending = true;
+        self.list(parent, window, cx);
+        self.sync(window, cx);
+        cx.notify();
+    }
+
     // --- Opening a folder ---------------------------------------------
 
     /// Asks the system for a folder, then opens it.

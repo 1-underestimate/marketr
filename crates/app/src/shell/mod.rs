@@ -17,6 +17,7 @@
 //! layout in step.
 
 mod actions;
+mod analytics;
 mod arrange;
 mod asset_library;
 mod board;

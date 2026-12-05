@@ -17,6 +17,7 @@
 //! own page for writing a post (`flow`), where the user presses Post.
 
 mod flow;
+pub(super) mod results;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -142,6 +143,8 @@ pub(super) struct PostDoc {
     /// A post's way out (`flow`): what the folder and the settings say, the
     /// campaign field, the replies, the files, the open helpers.
     way: flow::Way,
+    /// The row to add a posted post's numbers (`results`).
+    results: results::ResultsState,
     _watch: Task<()>,
     _subscriptions: Vec<Subscription>,
 }
@@ -200,6 +203,7 @@ impl PostDoc {
     ) -> Self {
         let id = NoteId::next();
         let (way, way_subscription) = flow::Way::new(shared, window, cx);
+        let results = results::ResultsState::new(window, cx);
         let title = cx.new(|cx| InputState::new(window, cx).placeholder("Title"));
         let base = cx.new(|cx| {
             TextareaState::new(window, cx).placeholder("Write the post once here; fit it to each platform in its tab.")
@@ -280,6 +284,7 @@ impl PostDoc {
             save_error: None,
             save_timer: None,
             way,
+            results,
             _watch: watch,
             _subscriptions: subscriptions,
         }
@@ -491,6 +496,7 @@ impl PostDoc {
             return;
         }
         let revision = self.revision;
+        let generation = self.results.generation;
         let text = match &self.file {
             Some(file) => file.render(&self.post, platforms()),
             None => self.post.to_markdown(platforms()),
@@ -500,19 +506,32 @@ impl PostDoc {
             let Ok(saved) = answer.await else {
                 return;
             };
-            let _ = this.update(cx, |doc, cx| doc.finish_save(revision, text, saved, cx));
+            let _ = this.update(cx, |doc, cx| doc.finish_save(revision, generation, text, saved, cx));
         })
         .detach();
     }
 
-    fn finish_save(&mut self, revision: u64, text: String, saved: Saved, cx: &mut Context<Self>) {
+    fn finish_save(
+        &mut self,
+        revision: u64,
+        generation: u64,
+        text: String,
+        saved: Saved,
+        cx: &mut Context<Self>,
+    ) {
         match saved {
             Saved::Written => {
+                // A results row was added after this save was queued: its
+                // text has no row, and the save after it has. Leave it be.
+                if generation != self.results.generation {
+                    return;
+                }
                 self.saved = self.saved.max(revision);
                 self.file = PostFile::parse(&text, platforms());
                 self.trouble = None;
                 self.save_error = None;
                 cx.emit(PostEvent::Saved);
+                self.results_written(revision, cx);
             }
             Saved::Conflict => {
                 let gone = !self.root.join(self.rel.as_deref().unwrap_or_default()).is_file();

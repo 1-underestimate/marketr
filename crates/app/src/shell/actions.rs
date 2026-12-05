@@ -86,6 +86,7 @@ pub fn register_actions(shell: &Entity<Shell>, window: AnyWindowHandle, cx: &mut
     file_tree::bind_keys(cx);
     board::bind_keys(cx);
     asset_library::bind_keys(cx);
+    super::post_doc::results::bind_keys(cx);
 }
 
 /// Every key the registry names, in the order it is bound. A command's
@@ -180,6 +181,7 @@ impl Shell {
             Command::GoToNote => self.open_palette(overlays::PaletteMode::Notes, window, cx),
             Command::SearchNotes => self.open_palette(overlays::PaletteMode::Search, window, cx),
             Command::SearchEverything => self.open_search_everything(window, cx),
+            Command::AddResults => self.add_results_here(window, cx),
             Command::ToggleSectionFill => self.toggle_section_fill(cx),
             Command::ToggleTheme => self.toggle_theme(window, cx),
             Command::ToggleDock(side) => self.toggle_dock(side, cx),

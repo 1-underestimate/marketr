@@ -1056,6 +1056,9 @@ impl PostDoc {
             out.push(self.render_hand_row(site, cx));
         }
         out.push(self.render_post_row(cx));
+        if let Some(results) = self.render_results(cx) {
+            out.push(results);
+        }
         if let Some((picker, _)) = &self.way.again {
             out.push(self.render_again(picker, cx));
         }

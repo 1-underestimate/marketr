@@ -77,6 +77,8 @@ pub enum Command {
     /// One box that finds anything in the folder and the app: notes,
     /// clips, posts, boards, files, commands, guide pages, what is open.
     SearchEverything,
+    /// Opens the row that writes down a posted post's numbers.
+    AddResults,
     /// Switches the section chips between stretched and compact.
     ToggleSectionFill,
     /// Switches between the orange light and dark themes; saved.
@@ -184,6 +186,7 @@ impl Command {
             Command::GoToNote,
             Command::SearchNotes,
             Command::SearchEverything,
+            Command::AddResults,
             Command::ToggleSectionFill,
             Command::ToggleTheme,
         ]);
@@ -262,6 +265,7 @@ impl Command {
             Command::GoToNote => "notes.go-to".into(),
             Command::SearchNotes => "notes.search".into(),
             Command::SearchEverything => "search.everything".into(),
+            Command::AddResults => "post.add-results".into(),
             Command::ToggleSectionFill => "view.toggle-section-fill".into(),
             Command::ToggleTheme => "view.toggle-theme".into(),
             Command::ToggleDock(side) => format!("dock.toggle.{}", side.id()),
@@ -306,6 +310,7 @@ impl Command {
             | Command::SaveNote
             | Command::GoToNote
             | Command::SearchNotes => "Notes",
+            Command::AddResults => "Post",
             Command::NewTab | Command::ClosePane | Command::NextTab | Command::PreviousTab => "Pane",
             Command::Arrange(_) | Command::TurnSplit | Command::EvenOut => ARRANGE_HEADING,
             Command::NewBrowserTab => "Browser",
@@ -383,6 +388,7 @@ impl Command {
             Command::GoToNote => "Go to Note...".into(),
             Command::SearchNotes => "Search in Notes...".into(),
             Command::SearchEverything => "Search Everything...".into(),
+            Command::AddResults => "Add Results".into(),
             Command::ToggleSectionFill => "Stretch or Compact Sections".into(),
             Command::ToggleTheme => "Toggle Light or Dark Theme".into(),
             Command::ToggleDock(side) => format!("Toggle {}", side.title()),
@@ -489,6 +495,7 @@ impl Command {
             | Command::MoveColumnRight
             | Command::CloseColumn
             | Command::ShowPanel(_)
+            | Command::AddResults
             | Command::NewSection
             | Command::CloseSection
             | Command::ToggleDeveloperMode
@@ -557,6 +564,7 @@ impl Command {
             Command::GoToNote => "icons/file-search.svg",
             Command::SearchNotes => "icons/search.svg",
             Command::SearchEverything => "icons/text-search.svg",
+            Command::AddResults => crate::ui::ADD_RESULTS_ICON,
             Command::ToggleSectionFill => "icons/stretch-horizontal.svg",
             Command::ToggleTheme => "icons/sun-moon.svg",
             Command::ToggleDock(side) => side.icon_path(),
@@ -704,7 +712,7 @@ pub fn menus() -> Vec<MenuSpec> {
         menu("View", view),
         menu(
             "Post",
-            vec![c(Open(PaneKind::PostEditor)), c(Open(PaneKind::Calendar))],
+            vec![c(Open(PaneKind::PostEditor)), c(Open(PaneKind::Calendar)), Separator, c(AddResults)],
         ),
         menu("Board", vec![c(Open(PaneKind::Storyboard))]),
         menu("Browser", browser),
