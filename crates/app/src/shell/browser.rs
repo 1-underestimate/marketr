@@ -358,8 +358,9 @@ mod on_windows {
         }
 
         /// Opens a tab in a Browser pane, at `url` or at home, and shows it.
-        /// False when the pane is not a Browser pane or holds as many tabs
-        /// as it can.
+        /// A page the pane has open already shows in its own tab instead
+        /// (`open_where::same_page`). False when the pane is not a Browser
+        /// pane or holds as many tabs as it can.
         pub(in super::super) fn new_browser_tab(
             &mut self,
             section: u32,
@@ -367,6 +368,10 @@ mod on_windows {
             url: Option<String>,
             cx: &mut Context<Self>,
         ) -> bool {
+            if let Some(tab) = url.as_deref().and_then(|url| self.tab_showing(section, pane, url, cx)) {
+                self.activate_browser_tab(section, pane, tab, cx);
+                return true;
+            }
             let Some(id) = self
                 .web
                 .tabs
@@ -380,6 +385,25 @@ mod on_windows {
             }
             cx.notify();
             true
+        }
+
+        /// The tab of a Browser pane that shows `url`'s page, or will once
+        /// it loads.
+        fn tab_showing(&self, section: u32, pane: u32, url: &str, cx: &App) -> Option<usize> {
+            let tabs = self.web.tabs.get(&(section, pane))?;
+            tabs.ids().iter().copied().find(|tab| {
+                let key = (section, pane, *tab);
+                let shown = self.web.panes.get(&key).map(|page| page.view.read(cx).url().to_string());
+                shown
+                    .filter(|shown| !shown.is_empty())
+                    .or_else(|| self.web.start_urls.get(&key).cloned())
+                    .is_some_and(|open| crate::open_where::same_page(&open, url))
+            })
+        }
+
+        /// How many pages a Browser pane holds.
+        pub(in super::super) fn page_count(&self, section: u32, pane: u32) -> usize {
+            self.web.tabs.get(&(section, pane)).map_or(0, TabSet::len)
         }
 
         pub(in super::super) fn activate_browser_tab(
@@ -468,21 +492,37 @@ mod on_windows {
         }
 
         /// New Browser Tab (menu and palette; no key): a new page in the
-        /// focused Browser pane; from any other pane, a Browser pane.
+        /// focused Browser pane; from any other pane, in the section's
+        /// Browser pane if it has one (not one more pane), else a Browser
+        /// pane.
         pub fn new_tab_in_focused(&mut self, cx: &mut Context<Self>) {
             let active = self.sections.active();
             let (section, pane) = (active.id, active.panes.focused());
             if active.panes.kind_of(pane) == Some(PaneKind::Browser) {
                 self.new_browser_tab(section, pane, None, cx);
-            } else {
-                self.open(PaneKind::Browser, cx);
+                return;
+            }
+            let browser = active
+                .panes
+                .leaf_ids()
+                .into_iter()
+                .find(|pane| active.panes.kind_of(*pane) == Some(PaneKind::Browser));
+            match browser {
+                Some(pane) if self.new_browser_tab(section, pane, None, cx) => {
+                    self.sections.active_mut().panes.focus(pane);
+                }
+                _ => self.open(PaneKind::Browser, cx),
             }
         }
 
-        /// Opens a Browser pane at `url`.
+        /// Opens a Browser pane at `url`. When the section has no room for
+        /// one, nothing opens (the status bar says why) and the address is
+        /// not kept for a later pane.
         pub fn browse(&mut self, url: String, cx: &mut Context<Self>) {
             self.web.next_url = Some(url);
-            self.open(PaneKind::Browser, cx);
+            if self.open_view(PaneKind::Browser, cx).is_none() {
+                self.web.next_url = None;
+            }
         }
 
         /// Shows `url` in the active section's SNS column of the site
@@ -537,14 +577,24 @@ mod on_windows {
                 .find(|pane| active.panes.kind_of(*pane) == Some(PaneKind::Browser));
             let (pane, fresh) = match existing {
                 Some(pane) => (pane, false),
-                None => {
-                    let space = self.space(self.sections.active_index(), cx);
-                    (self.sections.active_mut().panes.open_in(PaneKind::Browser, &space), true)
-                }
+                // Within the section's limit, never in place of a view.
+                None => match self.open_view(PaneKind::Browser, cx) {
+                    Some(pane) => (pane, true),
+                    None => return 0,
+                },
             };
+            // A page the pane has open already keeps its tab.
+            let open: Vec<Option<usize>> = urls
+                .iter()
+                .map(|url| if fresh { None } else { self.tab_showing(section, pane, url, cx) })
+                .collect();
             let tabs = self.web.tabs.entry((section, pane)).or_default();
             let mut opened = Vec::new();
             for (index, url) in urls.into_iter().enumerate() {
+                if let Some(tab) = open[index] {
+                    opened.push(tab);
+                    continue;
+                }
                 // A new pane's one tab takes the first page.
                 let tab = if index == 0 && fresh { Some(tabs.active()) } else { tabs.add() };
                 let Some(tab) = tab else {
@@ -1422,6 +1472,10 @@ mod elsewhere {
 
         pub(in super::super) fn browser_tabs(&self, _section: u32, _pane: u32, _cx: &App) -> Option<Vec<PageTab>> {
             None
+        }
+
+        pub(in super::super) fn page_count(&self, _section: u32, _pane: u32) -> usize {
+            0
         }
 
         pub(in super::super) fn new_browser_tab(

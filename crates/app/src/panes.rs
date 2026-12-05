@@ -16,8 +16,10 @@ use std::collections::HashMap;
 mod arrange;
 #[cfg(test)]
 mod plan_tests;
+mod sides;
 
 pub use arrange::{Arrangement, Refusal};
+pub use sides::{Blocked, Side};
 
 /// What a pane shows. Most kinds are placeholders for now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

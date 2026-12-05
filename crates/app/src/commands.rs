@@ -9,6 +9,7 @@
 
 use crate::branding::APP_NAME;
 use crate::docks::{self, DockSide};
+use crate::open_where::Placement;
 use crate::panes::{Arrangement, PaneKind};
 use crate::sections::MAX_SECTIONS;
 use crate::social;
@@ -18,8 +19,14 @@ pub const FILE_TREE_CONTEXT: &str = "FileTree";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Command {
-    /// Opens a view in the focused pane's place (see `PaneTree::open_in`).
+    /// Goes to the view where it is open (this section's pane used last,
+    /// else another section's); opens one only when none is (see
+    /// `open_where::on_click`). The rail's buttons do the same.
     Open(PaneKind),
+    /// Puts a view where the user says, around the focused pane: in its
+    /// place, right of it, under it, or where a new tab would go (the
+    /// rail's Alt+click and right-click menu).
+    OpenAt(PaneKind, Placement),
     /// An empty tab, focused, where the user picks the view it becomes
     /// (see `PaneTree::new_tab`).
     NewTab,
@@ -165,6 +172,11 @@ impl Command {
     /// panes, the file tree and rail, docks and their panels, sections, app.
     pub fn all() -> Vec<Command> {
         let mut all: Vec<Command> = PaneKind::OPENABLE.into_iter().map(Command::Open).collect();
+        all.extend(
+            PaneKind::OPENABLE
+                .into_iter()
+                .flat_map(|kind| Placement::ALL.map(|placement| Command::OpenAt(kind, placement))),
+        );
         all.extend([
             Command::NewTab,
             Command::ClosePane,
@@ -240,6 +252,7 @@ impl Command {
     pub fn id(self) -> String {
         match self {
             Command::Open(kind) => format!("view.open.{}", kind.id()),
+            Command::OpenAt(kind, placement) => format!("view.open-{}.{}", placement.id(), kind.id()),
             Command::NewTab => "pane.new-tab".into(),
             Command::ClosePane => "pane.close".into(),
             Command::NewBrowserTab => "browser.new-tab".into(),
@@ -299,6 +312,7 @@ impl Command {
     pub fn category(self) -> &'static str {
         match self {
             Command::Open(_)
+            | Command::OpenAt(..)
             | Command::ToggleFileTree
             | Command::ToggleNavigation
             | Command::ToggleNotesGraph
@@ -352,6 +366,7 @@ impl Command {
     pub fn title(self, labels: Labels) -> String {
         match self {
             Command::Open(kind) => format!("Open {}", kind.title()),
+            Command::OpenAt(kind, placement) => placement.command_title(kind.title()),
             Command::NewTab => "New Tab".into(),
             Command::ClosePane => "Close Pane".into(),
             // Not "New Tab": that is the empty tab, listed beside it.
@@ -483,6 +498,8 @@ impl Command {
             | Command::RefreshFileTree
             | Command::CollapseAllFolders => None,
             Command::NewBrowserTab
+            // A menu away on the rail, or the palette.
+            | Command::OpenAt(..)
             | Command::Extract(_)
             | Command::ToggleNavigation
             | Command::ToggleSectionFill
@@ -531,7 +548,7 @@ impl Command {
     /// Path of the icon its palette row shows, in the bundled Lucide set.
     pub fn icon_path(self) -> &'static str {
         match self {
-            Command::Open(kind) => kind.icon_path(),
+            Command::Open(kind) | Command::OpenAt(kind, _) => kind.icon_path(),
             Command::NewTab => "icons/square-plus.svg",
             Command::ClosePane => "icons/square-x.svg",
             Command::NewBrowserTab => "icons/plus.svg",
@@ -1204,6 +1221,30 @@ mod tests {
                 assert!(keys.insert(key), "{key} is bound twice");
             }
         }
+    }
+
+    #[test]
+    fn every_view_can_be_put_where_the_user_says_from_the_palette() {
+        let palette = Command::palette(4);
+        for kind in PaneKind::OPENABLE {
+            for placement in Placement::ALL {
+                let command = Command::OpenAt(kind, placement);
+                assert!(palette.contains(&command), "{command:?}");
+                assert_eq!(Command::from_id(&command.id()), Some(command));
+                assert_eq!(command.key(), None);
+                assert_eq!(command.category(), "View");
+                assert_eq!(command.icon_path(), kind.icon_path());
+            }
+        }
+        assert_eq!(
+            Command::OpenAt(PaneKind::Calendar, Placement::Right).id(),
+            "view.open-right.calendar"
+        );
+        assert_eq!(
+            Command::OpenAt(PaneKind::Notes, Placement::NewTab).title(Labels::default()),
+            "Open Notes in New Tab"
+        );
+        assert!(!Command::all().contains(&Command::OpenAt(PaneKind::Welcome, Placement::Here)));
     }
 
     #[test]

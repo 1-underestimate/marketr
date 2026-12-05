@@ -6,6 +6,8 @@ Starts an app copy and drives its own window with posted messages: clicks, drags
 Steps (x,y are pixels in the captured picture):
   click:x,y  fclick:x,y (returns at once)  rclick:x,y  dblclick:x,y
   drag:x1,y1,x2,y2        left-button drag
+  hold:x1,y1,x2,y2        left-button drag that stays pressed at the second point (to shoot
+                          a drag in progress); end it with release:x,y
   mdrag:x1,y1,x2,y2       middle-button drag
   wheel:x,y,delta[,mod]   wheel message (delta 120 = one notch away from the user, -120 toward);
                           mod is ctrl, shift or ctrl+shift: set as flags in the message.
@@ -192,6 +194,28 @@ try {
                 Post $up 0 $x2 $y2
                 Start-Sleep -Milliseconds 900
                 "$kind $arg"
+            }
+            'hold' {
+                # As drag, without letting go: the drag is still on.
+                $x1, $y1, $x2, $y2 = ($arg -split ',') | ForEach-Object { [int]$_ }
+                Post 0x0200 0 $x1 $y1
+                Start-Sleep -Milliseconds 120
+                Post 0x0201 1 $x1 $y1
+                Start-Sleep -Milliseconds 120
+                foreach ($k in 1..12) {
+                    Post 0x0200 1 ([int]($x1 + ($x2 - $x1) * $k / 12)) ([int]($y1 + ($y2 - $y1) * $k / 12))
+                    Start-Sleep -Milliseconds 40
+                }
+                Start-Sleep -Milliseconds 600
+                "hold $arg"
+            }
+            'release' {
+                $x, $y = ($arg -split ',') | ForEach-Object { [int]$_ }
+                Post 0x0200 1 $x $y
+                Start-Sleep -Milliseconds 120
+                Post 0x0202 0 $x $y
+                Start-Sleep -Milliseconds 900
+                "release $arg"
             }
             { $_ -eq 'pclick' -or $_ -eq 'pmove' } {
                 # The deepest visible child window under the point, below this

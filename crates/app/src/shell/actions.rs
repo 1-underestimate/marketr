@@ -155,7 +155,9 @@ impl Shell {
     /// Does what `command` names.
     pub fn run(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
         match command {
-            Command::Open(kind) => self.open(kind, cx),
+            // Goes to the view where it is open (`open_where`).
+            Command::Open(kind) => self.go_to_view(kind, cx),
+            Command::OpenAt(kind, placement) => self.place_view(kind, placement, window, cx),
             Command::NewTab => self.new_tab(window, cx),
             Command::ClosePane => self.close_focused(cx),
             Command::NewBrowserTab => self.new_tab_in_focused(cx),
