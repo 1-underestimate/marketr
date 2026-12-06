@@ -720,12 +720,27 @@ mod on_windows {
                         .child("Your feeds side by side, one column per site."),
                 )
                 .child(
-                    Button::new(SharedString::from(format!("deck-first-column-{section}-{pane}")))
-                        .outline()
-                        .small()
-                        .icon(Icon::default().path("icons/plus.svg"))
-                        .label("Add Column")
-                        .dropdown_menu(|menu, _, _| site_menu(menu)),
+                    h_flex()
+                        .gap(px(ui::DECK_EMPTY_GAP / 2.))
+                        .items_center()
+                        .child(
+                            Button::new(SharedString::from(format!("deck-first-column-{section}-{pane}")))
+                                .outline()
+                                .small()
+                                .icon(Icon::default().path("icons/plus.svg"))
+                                .label("Add Column")
+                                .dropdown_menu(|menu, _, _| site_menu(menu)),
+                        )
+                        // One press per site, beside the menu: each site's own mark.
+                        .children(social::SITES.iter().map(|site| {
+                            let command = Command::AddColumn(site.id);
+                            Button::new(SharedString::from(format!("deck-add-{}-{section}-{pane}", site.id)))
+                                .ghost()
+                                .small()
+                                .icon(Icon::default().path(site.icon))
+                                .tooltip(command.title(Labels::default()))
+                                .on_click(move |_, window, cx| window.dispatch_action(actions::action(command), cx))
+                        })),
                 )
                 .into_any_element()
         }

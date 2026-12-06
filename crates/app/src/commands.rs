@@ -566,7 +566,8 @@ impl Command {
             Command::Arrange(Arrangement::Grid) => crate::ui::ARRANGE_GRID_ICON,
             Command::TurnSplit => crate::ui::TURN_SPLIT_ICON,
             Command::EvenOut => crate::ui::EVEN_OUT_ICON,
-            Command::AddColumn(_) => "icons/columns-3.svg",
+            // The site's own mark, so the Add Column menu reads at a glance.
+            Command::AddColumn(id) => social::site(id).map_or("icons/columns-3.svg", |site| site.icon),
             Command::NextColumn => "icons/chevron-right.svg",
             Command::PreviousColumn => "icons/chevron-left.svg",
             Command::MoveColumnLeft => "icons/move-left.svg",
@@ -958,7 +959,8 @@ mod tests {
         );
         for command in Command::all() {
             assert!(!command.title(labels).is_empty());
-            assert!(command.icon_path().starts_with("icons/"));
+            let path = command.icon_path();
+            assert!(path.starts_with("icons/") || path.starts_with(crate::assets::BRANDS), "{path}");
         }
     }
 
