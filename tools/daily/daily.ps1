@@ -52,7 +52,9 @@ Say "daily routine starts$(if ($DryRun) { ' (dry run)' })"
 
 # 1. The main tree must be clean and level with origin.
 GitOk fetch origin -q | Out-Null
-$dirty = @(GitOk status --porcelain | Where-Object { $_ -and $_ -notmatch '^\?\? Promotion/' })
+# Only tracked changes count: untracked folders (the owner's Promotion/, other
+# tools' own folders) do not stop a fast-forward.
+$dirty = @(GitOk status --porcelain --untracked-files=no | Where-Object { $_ })
 $ahead = (GitOk rev-list --left-right --count 'main...origin/main') -split '\s+'
 if ($dirty.Count -gt 0 -or $ahead[0] -ne '0' -or $ahead[1] -ne '0' -or (Test-Path (Join-Path $root '.git\MERGE_HEAD'))) {
     Say "main tree is busy (changed: $($dirty.Count), ahead/behind: $($ahead -join '/')); nothing done tonight"; exit 0
